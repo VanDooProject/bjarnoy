@@ -48,6 +48,12 @@ export function dryRenderTargetSize(worldW: number, worldH: number, maxSide: num
   return { width: Math.max(1, Math.ceil(worldW * scale)), height: Math.max(1, Math.ceil(worldH * scale)), scale };
 }
 
+/** The matrix that maps world coordinates onto a mask render texture drawn over `rect`: scale, then shift the rect's top-left to the origin. */
+export function maskWorldToTexture(rect: { minX: number; minY: number; maxX: number; maxY: number }, maxSide: number = DRY_RT_MAX_SIDE): Matrix {
+  const { scale } = dryRenderTargetSize(rect.maxX - rect.minX, rect.maxY - rect.minY, maxSide);
+  return new Matrix(scale, 0, 0, scale, -rect.minX * scale, -rect.minY * scale);
+}
+
 /** One sea hex's base art, as drawn: the texture (its `label` is the atlas frame name) and the sprite's top-left in world space. */
 export interface DryEntry {
   texture: Texture;
@@ -157,7 +163,7 @@ export class MaskRenderTarget {
 
   /** Clears the target and draws `placements` into it over `rect`, in order (later ones over earlier ones). Returns the (possibly new) texture to bind. */
   render(renderer: Renderer, rect: { minX: number; minY: number; maxX: number; maxY: number }, placements: readonly MaskPlacement[]): Texture {
-    const { width, height, scale } = dryRenderTargetSize(rect.maxX - rect.minX, rect.maxY - rect.minY, this.maxSide);
+    const { width, height } = dryRenderTargetSize(rect.maxX - rect.minX, rect.maxY - rect.minY, this.maxSide);
     if (!this.target) {
       this.target = RenderTexture.create({ width, height, resolution: 1, scaleMode: 'linear' });
     } else if (this.target.width !== width || this.target.height !== height) {
@@ -180,10 +186,17 @@ export class MaskRenderTarget {
       if (this.pool[i].parent) this.container.removeChild(this.pool[i]);
     }
 
-    // World -> render-texture pixels: scale, then shift the rect's top-left to the origin.
-    const transform = new Matrix(scale, 0, 0, scale, -rect.minX * scale, -rect.minY * scale);
-    renderer.render({ container: this.container, target: this.target, transform, clear: true, clearColor: [0, 0, 0, 0] });
+    renderer.render({ container: this.container, target: this.target, transform: maskWorldToTexture(rect, this.maxSide), clear: true, clearColor: [0, 0, 0, 0] });
     return this.target;
+  }
+
+  /**
+   * Erases `container`'s content (drawn in world space, by its alpha) from the texture that `render` last filled over `rect`, keeping
+   * everything else: the same world -> texture transform, no clear. `container`'s children must erase (`blendMode: 'erase'`).
+   */
+  cut(renderer: Renderer, rect: { minX: number; minY: number; maxX: number; maxY: number }, container: Container): void {
+    if (!this.target) return;
+    renderer.render({ container, target: this.target, transform: maskWorldToTexture(rect, this.maxSide), clear: false });
   }
 
   destroy(): void {
@@ -244,6 +257,11 @@ export class WaterDryLayer {
       else if (this.kind === 'dry') placements.push({ texture: entry.texture, rect: artCanvasWorldRect(entry, tileWidth), tint: 0x000000 });
     }
     return this.target.render(renderer, rect, placements);
+  }
+
+  /** Erases `container`'s content from the texture `draw` last filled over `rect` (see `MaskRenderTarget.cut`). */
+  cut(renderer: Renderer, rect: { minX: number; minY: number; maxX: number; maxY: number }, container: Container): void {
+    this.target.cut(renderer, rect, container);
   }
 
   destroy(): void {

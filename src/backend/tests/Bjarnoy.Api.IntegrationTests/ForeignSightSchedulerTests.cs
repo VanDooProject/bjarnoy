@@ -316,6 +316,13 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
             SettlementId = defender.Id, Q = DefenderCentre.Q + 1, R = DefenderCentre.R, Type = BuildingType.Tower, Level = 1,
         }));
 
+        // A real build writes the island's claims (and so its version) in the same save; the planted tower does it afterwards.
+        await WithDbAsync(async db =>
+        {
+            await new WorldClaims(db).RecomputeWorldAsync(plant.WorldId, Factory.Time.GetUtcNow(), Ct);
+            return await db.SaveChangesAsync(Ct);
+        });
+
         // A building publishes to its owner and the world's camps; the scheduler rescans the world at most every few seconds.
         Factory.Events.Clear();
         Factory.Time.Advance(TimeSpan.FromMinutes(1));
@@ -393,6 +400,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var island = new HexCoord(70, 0);
         var islandChunk = FogChunkLayout.ChunkOf(island);
         await SaveAsync(db => db.Islands.Single(i => i.Id == plant.IslandId).FogChunks = [islandChunk]);
+        WorldIslandCaches.Invalidate(plant.WorldId);
         var home = NewSettlement(plant, Marcher, new HexCoord(30, 6));
         var path = Line(31, 100);
         var army = NewArmy(home, path, [(UnitType.Axeman, 15)]);
@@ -424,7 +432,8 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
 
         var radius = Radius(UnitType.Axeman);
         var claims = await WithDbAsync(async db => RivalClaims.ClaimDiscs(
-            await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == rival.Id, Ct)));
+            await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == rival.Id, Ct),
+            (await PlayerRealms.ResolveWorldAsync(db, plant.WorldId, Factory.Time.GetUtcNow(), cancellationToken: Ct)).Realms[rival.Id]));
         var reachesAt = path.Select((p, i) => (p, i))
             .First(x => claims.Any(c => HexCoord.EuclideanDistance(new HexCoord(x.p.Q, x.p.R), c.Disc.Centre)
                 <= c.Disc.Radius + radius + FogVisionRadii.ArmyMistOpaqueMargin + FogVisionRadii.ReachEpsilon)).i;
@@ -443,6 +452,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var island = new HexCoord(70, 0);
         var islandChunk = FogChunkLayout.ChunkOf(island);
         await SaveAsync(db => db.Islands.Single(i => i.Id == plant.IslandId).FogChunks = [islandChunk]);
+        WorldIslandCaches.Invalidate(plant.WorldId);
         var home = NewSettlement(plant, Marcher, new HexCoord(30, 6));
         var rival = NewSettlement(plant, Defender, new HexCoord(110, 3));
         var path = Line(31, 140);
@@ -453,7 +463,8 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         Assert.Equal(0, await ProcessAsync(plant.WorldId));
         var radius = Radius(UnitType.Axeman);
         var claims = await WithDbAsync(async db => RivalClaims.ClaimDiscs(
-            await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == rival.Id, Ct)));
+            await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == rival.Id, Ct),
+            (await PlayerRealms.ResolveWorldAsync(db, plant.WorldId, Factory.Time.GetUtcNow(), cancellationToken: Ct)).Realms[rival.Id]));
         var rivalAt = path.Select((p, i) => (p, i))
             .First(x => claims.Any(c => HexCoord.EuclideanDistance(new HexCoord(x.p.Q, x.p.R), c.Disc.Centre)
                 <= c.Disc.Radius + radius + FogVisionRadii.ArmyMistOpaqueMargin + FogVisionRadii.ReachEpsilon)).i;

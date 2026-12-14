@@ -61,5 +61,14 @@ internal static class AccountLinks
                 .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<PlayerRenownEntity>(renown =>
+        {
+            // Restrict, like the other player-owned world rows.
+            renown.HasOne<UserEntity>()
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }

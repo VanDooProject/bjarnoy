@@ -42,8 +42,8 @@ public class FogChunkServiceTests : IDisposable
     private Guid AddWorld(int radius)
     {
         var worldId = Guid.NewGuid();
-        _dbContext.Worlds.Add(new WorldEntity { Id = worldId, Name = "Test", Radius = radius });
-        _dbContext.Islands.Add(new IslandEntity { Id = IslandFor(worldId), WorldId = worldId, Name = "Home Isle" });
+        _dbContext.Worlds.Add(new WorldEntity { Id = worldId, Name = "Test", Radius = radius }.WithTerrain());
+        _dbContext.Islands.Add(new IslandEntity { Id = IslandFor(worldId), WorldId = worldId, Name = "Home Isle" }.WithLand());
         return worldId;
     }
 

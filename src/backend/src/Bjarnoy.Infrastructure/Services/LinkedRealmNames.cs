@@ -16,45 +16,39 @@ public readonly record struct RealmLabel(Guid RealmId, string Name);
 public static class LinkedRealmNames
 {
     /// <summary>
-    /// Each settlement of <paramref name="settlements"/> (with its <see cref="SettlementEntity.Buildings"/> loaded) mapped to its realm.
-    /// A realm's members are all in the list (it is the player-and-island group), so the oldest member's name is always at hand.
+    /// Each settlement of <paramref name="settlements"/> mapped to its realm: the stored <see cref="SettlementEntity.RealmId"/> and the
+    /// oldest member's name (read from the list, or from the database when the oldest member is not in it).
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, RealmLabel>> ForAsync(
-        WorldDbContext dbContext, Guid worldId, IReadOnlyCollection<SettlementEntity> settlements, CancellationToken cancellationToken)
+        WorldDbContext dbContext, IReadOnlyCollection<SettlementEntity> settlements, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(settlements);
 
-        var rows = settlements.Select(s => (
-            Key: (PlayerRealms.PlayerKey(s.UserId, s.OwnerId), s.IslandId),
-            Settlement: new RealmSettlement(
-                s.Id, new HexCoord(s.CentreQ, s.CentreR), [.. s.Buildings.Select(b => b.ToPlacedBuilding())]),
-            s.FoundedAt)).ToList();
-
-        // Giants only matter where a player has several settlements on one island.
-        var anyGroup = rows.GroupBy(r => r.Key).Any(g => g.Count() > 1);
-        var giants = anyGroup
-            ? await WorldGiants.IndexAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false)
-            : GiantIndex.Empty;
-
-        var realmIds = LinkedGroups.RealmIds(rows, giants);
         var names = settlements.ToDictionary(s => s.Id, s => s.Name);
-        return settlements.ToDictionary(s => s.Id, s =>
+        var missing = settlements.Select(s => s.RealmId).Where(id => !names.ContainsKey(id)).Distinct().ToList();
+        if (missing.Count > 0)
         {
-            var realmId = realmIds.GetValueOrDefault(s.Id, s.Id);
-            return new RealmLabel(realmId, names.GetValueOrDefault(realmId, s.Name));
-        });
+            var rows = await dbContext.Settlements
+                .AsNoTracking()
+                .Where(s => missing.Contains(s.Id))
+                .Select(s => new { s.Id, s.Name })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                names[row.Id] = row.Name;
+            }
+        }
+
+        return settlements.ToDictionary(s => s.Id, s => new RealmLabel(s.RealmId, names.GetValueOrDefault(s.RealmId, s.Name)));
     }
 
     /// <summary>The realm of one stored settlement (read-only).</summary>
     public static async Task<RealmLabel> ForSettlementAsync(
         WorldDbContext dbContext, SettlementEntity entity, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(entity);
-
-        var group = await PlayerRealms.GroupOf(dbContext, entity).Include(s => s.Buildings).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var labels = await ForAsync(dbContext, entity.WorldId, group, cancellationToken).ConfigureAwait(false);
-        return labels.TryGetValue(entity.Id, out var label) ? label : new RealmLabel(entity.Id, entity.Name);
+        var labels = await ForAsync(dbContext, [entity], cancellationToken).ConfigureAwait(false);
+        return labels[entity.Id];
     }
 }

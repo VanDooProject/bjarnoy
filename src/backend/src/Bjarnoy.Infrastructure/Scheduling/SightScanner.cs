@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Text;
 using Bjarnoy.Domain.Armies;
+using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 
@@ -65,7 +67,7 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
             }
         }
 
-        var load = await LoadAsync(world, full ? null : members, inField, cancellationToken).ConfigureAwait(false);
+        var load = await LoadAsync(world, full ? null : members, inField, gameNow, cancellationToken).ConfigureAwait(false);
         sight ??= index.GetOrAdd(world.Id);
         var hadIndex = !full || sight.Groups.Count > 0;
         return Apply(world.Id, sight, load, full, ownerId, hadIndex, inField, gameNow);
@@ -77,10 +79,11 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
         IReadOnlyDictionary<Guid, Guid> GuildOf,
         IReadOnlyList<IslandEntry>? Islands,
         IReadOnlyList<ZoneEntry>? Zones,
-        IReadOnlyList<(string OwnerId, FogChunkCoord Chunk)> Explored);
+        IReadOnlyList<(string OwnerId, FogChunkCoord Chunk)> Explored,
+        IReadOnlyDictionary<Guid, ConnectedRealm> Realms);
 
     private async Task<Loaded> LoadAsync(
-        WorldEntity world, string[]? members, IReadOnlyList<ArmyEntity> inField, CancellationToken cancellationToken)
+        WorldEntity world, string[]? members, IReadOnlyList<ArmyEntity> inField, DateTimeOffset gameNow, CancellationToken cancellationToken)
     {
         var settlements = await dbContext.Settlements
             .AsNoTracking()
@@ -95,9 +98,12 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
             .ToListAsync(cancellationToken).ConfigureAwait(false))
             .Select(c => (c.OwnerId, new FogChunkCoord(c.ChunkU, c.ChunkV))).ToList();
 
+        // Tower connectivity is the stored claims' (read-only): a tower connects through hexes its realm holds, so the whole world's realms are resolved.
+        var realms = (await PlayerRealms.ResolveWorldAsync(dbContext, world.Id, gameNow, cancellationToken: cancellationToken).ConfigureAwait(false)).Realms;
+
         if (members is not null)
         {
-            return new Loaded(settlements, new Dictionary<Guid, Guid>(), null, null, explored);
+            return new Loaded(settlements, new Dictionary<Guid, Guid>(), null, null, explored, realms);
         }
 
         var guildOf = (await dbContext.GuildMemberships
@@ -107,17 +113,13 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
             .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToDictionary(m => m.UserId, m => m.GuildId);
 
-        var islands = (await dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == world.Id)
-            .Select(i => new { i.Id, i.FogChunks })
-            .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Select(i => new IslandEntry(i.Id, i.FogChunks)).ToList();
+        var islands = (await WorldIslandChunks.AllAsync(dbContext, world.Id, cancellationToken).ConfigureAwait(false))
+            .Select(i => new IslandEntry(i.IslandId, i.Chunks)).ToList();
 
         var zones = new List<ZoneEntry>();
         foreach (var settlement in settlements)
         {
-            zones.AddRange(RivalClaims.ClaimDiscs(settlement).Select(c => new ZoneEntry(settlement.OwnerId, new SightZone(c.Disc.Centre, c.Disc.Radius))));
+            zones.AddRange(RivalClaims.ClaimDiscs(settlement, realms[settlement.Id]).Select(c => new ZoneEntry(settlement.OwnerId, new SightZone(c.Disc.Centre, c.Disc.Radius))));
         }
 
         var ownerless = await dbContext.PlacedBuildings
@@ -127,7 +129,7 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         zones.AddRange(ownerless.Select(b => new ZoneEntry(null, new SightZone(new HexCoord(b.Q, b.R), 0))));
 
-        return new Loaded(settlements, guildOf, islands, zones, explored);
+        return new Loaded(settlements, guildOf, islands, zones, explored, realms);
     }
 
     private static List<DueItem> Apply(
@@ -140,8 +142,6 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
         IReadOnlyList<ArmyEntity> inField,
         DateTimeOffset gameNow)
     {
-        var realms = RealmSight.ResolveRealms(load.Settlements);
-
         lock (sight.Gate)
         {
             var oldGroups = new Dictionary<string, GroupSight>(sight.Groups, StringComparer.Ordinal);
@@ -178,7 +178,7 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
                     vision.Add(RealmSight.For(
                         [.. load.Settlements.Where(s => s.OwnerId == member)],
                         [.. inField.Where(a => a.OwnerId == member)],
-                        realms,
+                        load.Realms,
                         gameNow));
                 }
 

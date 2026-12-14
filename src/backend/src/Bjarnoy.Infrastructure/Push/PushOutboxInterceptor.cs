@@ -116,7 +116,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     outbox.Add(trade.WorldId, trade.AcceptorOwnerId, PushKind.Reports);
                     break;
                 case SettlementEntity settlement when SettlementChangesWorldView(entry):
-                    outbox.AddBroadcast(settlement.WorldId, PushKind.WorldSettlements);
+                    outbox.AddIslandBroadcast(settlement.WorldId, settlement.IslandId, PushKind.WorldSettlements);
                     outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Settlement);
                     outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Renown);
                     break;
@@ -125,8 +125,17 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     // the whole world; the two parties' own lists are added by TradeService, which knows them.
                     outbox.AddBroadcast(offer.WorldId, PushKind.Trade);
                     break;
+                case RealmClaimCoverageEntity coverage when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                    // The outbox folds repeats, so a save that touches many hexes of an island announces it once.
+                    outbox.AddIslandBroadcast(coverage.WorldId, coverage.IslandId, PushKind.Claims, nudge: false);
+                    break;
                 case CampStateEntity campState when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
-                    outbox.AddBroadcast(campState.WorldId, PushKind.Camps);
+                    // The row has no island column: CampService.UpsertStateAsync names it. A row written any other way is a bug.
+                    outbox.AddIslandBroadcast(
+                        campState.WorldId,
+                        campState.IslandId ?? throw new InvalidOperationException(
+                            $"Camp state ({campState.Q}, {campState.R}) of world {campState.WorldId} was written without its island: use CampService.UpsertStateAsync."),
+                        PushKind.Camps);
                     break;
             }
         }
@@ -147,7 +156,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
             return;
         }
 
-        outbox.AddBroadcast(world, PushKind.WorldSettlements);
+        outbox.AddIslandBroadcast(world, building.IslandId, PushKind.WorldSettlements);
         if (settlement is { } owner)
         {
             outbox.Add(world, owner.OwnerId, PushKind.WorldSettlements);
@@ -155,7 +164,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
         if (building.Type is BuildingType.Tower or BuildingType.Longhouse)
         {
-            outbox.AddBroadcast(world, PushKind.Camps);
+            outbox.AddIslandBroadcast(world, building.IslandId, PushKind.Camps);
         }
 
         // The trade radius is 3 + the longhouse level (TradeRange): the board lists the offers in range of the viewer.

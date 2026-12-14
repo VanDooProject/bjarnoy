@@ -1,8 +1,12 @@
 using System.Data.Common;
+using Bjarnoy.Domain.Combat;
+using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -324,7 +328,7 @@ public sealed class PushOutboxTests : IDisposable
     }
 
     [Fact]
-    public async Task A_new_settlement_is_announced_to_the_world_and_its_owner()
+    public async Task A_new_settlement_is_announced_to_its_island_and_its_owner()
     {
         _ = await SeedSettlementAsync();
         _db.Settlements.Add(new SettlementEntity
@@ -335,22 +339,108 @@ public sealed class PushOutboxTests : IDisposable
 
         await _db.SaveChangesAsync(Ct);
 
-        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, _db.Islands.Single().Id));
         Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "other"));
     }
 
     [Fact]
-    public async Task Renaming_or_handing_over_a_settlement_is_announced_to_the_world_but_a_stock_update_is_not()
+    public async Task Renaming_or_handing_over_a_settlement_is_announced_to_its_island_but_a_stock_update_is_not()
     {
         var settlement = await SeedSettlementAsync();
 
         settlement.StockWood += 50;
         await _db.SaveChangesAsync(Ct);
-        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, settlement.IslandId));
 
         settlement.Name = "Nyborg";
         await _db.SaveChangesAsync(Ct);
-        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, settlement.IslandId));
         Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "mine"));
+    }
+
+    [Fact]
+    public async Task A_new_building_is_announced_to_the_subscribers_of_its_island_and_to_its_owner()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        _db.PlacedBuildings.Add(new PlacedBuildingEntity
+        {
+            SettlementId = settlement.Id, IslandId = settlement.IslandId, Type = Bjarnoy.Domain.Buildings.BuildingType.Palisade, Level = 1, Q = 1, R = 1,
+        });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.WorldSettlements, _bus.KindsFor(World, "mine"));
+    }
+
+    [Fact]
+    public async Task A_claim_coverage_change_is_announced_once_to_its_island_and_an_unrelated_save_is_not()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        settlement.StockWood += 50;
+        await _db.SaveChangesAsync(Ct);
+        Assert.DoesNotContain(PushKind.Claims, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+
+        _db.RealmClaimCoverage.AddRange(
+            new RealmClaimCoverageEntity { WorldId = World, IslandId = settlement.IslandId, PlayerKey = "owner:mine", Q = 1, R = 1, Since = DateTimeOffset.UnixEpoch, Held = true },
+            new RealmClaimCoverageEntity { WorldId = World, IslandId = settlement.IslandId, PlayerKey = "owner:mine", Q = 2, R = 1, Since = DateTimeOffset.UnixEpoch, Held = true });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(1, _bus.IslandBroadcastsIn(World, settlement.IslandId).Count(k => k == PushKind.Claims));
+        Assert.DoesNotContain(PushKind.Claims, _bus.BroadcastsIn(World));
+    }
+
+    [Fact]
+    public async Task A_camp_state_upsert_announces_camps_to_its_island_only_and_a_camp_state_without_an_island_is_refused()
+    {
+        var settlement = await SeedSettlementAsync();
+        var island = await _db.Islands.SingleAsync(Ct);
+        island.Camps = [new CampRecord(10, 0, CampFamilies.Wolfden, 1, 0)];
+        await _db.SaveChangesAsync(Ct);
+        WorldIslandCaches.Invalidate(World);
+        _bus.Clear();
+
+        var state = CampState.Pristine(new Camp(new HexCoord(10, 0), CampFamilies.Wolfden, 1, TileOrientation.NE), DateTimeOffset.UnixEpoch);
+        await new CampService(_db).UpsertStateAsync(World, new HexCoord(10, 0), state, Ct);
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.Camps, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _bus.BroadcastsIn(World));
+
+        // A row written around CampService has no island to announce to: a bug, not a world-wide fallback.
+        _db.CampStates.Add(CampStateEntity.FromDomain(World, new HexCoord(11, 0), state));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _db.SaveChangesAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_tower_is_announced_as_camps_to_its_island_only()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        _db.PlacedBuildings.Add(new PlacedBuildingEntity
+        {
+            SettlementId = settlement.Id, IslandId = settlement.IslandId, Type = Bjarnoy.Domain.Buildings.BuildingType.Tower, Level = 1, Q = 1, R = 1,
+        });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.Camps, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _bus.BroadcastsIn(World));
+    }
+
+    [Fact]
+    public async Task An_island_broadcast_queued_twice_for_one_island_is_published_once_and_two_islands_stay_apart()
+    {
+        var one = Guid.CreateVersion7();
+        var two = Guid.CreateVersion7();
+        _db.Worlds.Add(NewWorld("a"));
+        _db.Outbox.AddIslandBroadcast(World, one, PushKind.WorldSettlements);
+        _db.Outbox.AddIslandBroadcast(World, one, PushKind.WorldSettlements);
+        _db.Outbox.AddIslandBroadcast(World, two, PushKind.WorldSettlements);
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(new[] { one, two }.Order(), _bus.Published.Select(e => e.IslandId!.Value).Order());
     }
 }

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { withIslands } from '../lib/islandsQuery';
 import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
 import type { InboxKind } from '../lib/units/inbox';
@@ -46,7 +47,6 @@ import type {
   FogOverviewResponse,
   FoundSettlementRequest,
   GrantResourcesRequest,
-  GrantRuneRequest,
   GuildBoardTopicResponse,
   GuildMemberResponse,
   GuildCapsResponse,
@@ -102,6 +102,7 @@ import type {
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
   SetUserRenownRequest,
+  AdminWorldRenownEntry,
   SetUserExtraQueueSlotsRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
@@ -109,9 +110,9 @@ import type {
   TerrainChunkManifestResponse,
   TerrainChunkResponse,
   SettlementViewResponse,
-  SlotRuneRequest,
   SettlementSummary,
   RivalBuilding,
+  ClaimHoldersResponse,
   OwnBuildOrders,
   ShipmentResponse,
   SimulatorRequest,
@@ -392,10 +393,12 @@ export const api = {
     request<WorldMembershipResponse>(`/worlds/${worldId}/membership`, { headers: ownerHeader(ownerId) }),
   // The camps of /islands and /camps are cut off to the islands the *caller* has seen, and an account-less player is
   // identified by `X-Owner-Id` alone (CallerRealmResolver): without it the server answers no camps at all.
-  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string) =>
-    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, {
-      headers: ownerHeader(ownerId),
-    }),
+  // `islandId` narrows to one island; `islands` to a set (`withIslands`), absent reads every island the caller has seen.
+  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string, islands?: readonly string[]) =>
+    request<CampStateResponse[]>(
+      withIslands(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, islands),
+      { headers: ownerHeader(ownerId) },
+    ),
   getIslands: (worldId: string, ownerId?: string) =>
     request<IslandResponse[]>(`/worlds/${worldId}/islands`, { headers: ownerHeader(ownerId) }),
   // The river and bog tiles of every island, in island order: the manifest says how many chunks there are, then all chunks are
@@ -420,10 +423,14 @@ export const api = {
   // caller's realm from (fog-gated: own settlements plus every explored
   // rival) — see CallerRealmResolver/ExploredAreaService. Omitting it (an
   // anonymous caller with no realm at all) just gets an empty list back.
-  listSettlements: (worldId: string, ownerId?: string) =>
-    request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
-  listRivalBuildings: (worldId: string, ownerId?: string) =>
-    request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
+  // `islands` narrows the read to those islands (`withIslands`); absent reads everything the caller has seen.
+  listSettlements: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<SettlementSummary[]>(withIslands(`/worlds/${worldId}/settlements`, islands), { headers: ownerHeader(ownerId) }),
+  listRivalBuildings: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<RivalBuilding[]>(withIslands(`/worlds/${worldId}/rival-buildings`, islands), { headers: ownerHeader(ownerId) }),
+  // `islands` narrows the read to those islands (and the caller's own, which the server always adds); absent reads every island the caller has seen.
+  getClaimHolders: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<ClaimHoldersResponse>(withIslands(`/worlds/${worldId}/claim-holders`, islands), { headers: ownerHeader(ownerId) }),
   listOwnBuildOrders: (worldId: string, ownerId?: string) =>
     request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildings: (worldId: string, ownerId?: string) =>
@@ -454,18 +461,6 @@ export const api = {
     request<unknown>(`/settlements/${settlementId}/razes`, {
       method: 'POST',
       body: JSON.stringify(body),
-      headers: ownerHeader(ownerId),
-    }),
-  slotRune: (settlementId: string, runeId: string, body: SlotRuneRequest, ownerId?: string) =>
-    request<SettlementResponse>(`/settlements/${settlementId}/runes/${runeId}/slot`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: ownerHeader(ownerId),
-    }),
-  unslotRune: (settlementId: string, runeId: string, ownerId?: string) =>
-    request<SettlementResponse>(`/settlements/${settlementId}/runes/${runeId}/unslot`, {
-      method: 'POST',
-      body: JSON.stringify({}),
       headers: ownerHeader(ownerId),
     }),
   // Refunds the order's cost and, for a brand-new building, clears its
@@ -691,6 +686,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  adminListWorldRenown: (worldId: string) =>
+    request<AdminWorldRenownEntry[]>(`/admin/worlds/${worldId}/renown`),
   adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
     request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
       method: 'POST',
@@ -720,11 +717,6 @@ export const api = {
   adminSetBuildingLevel: (settlementId: string, q: number, r: number, body: SetBuildingLevelRequest) =>
     request<SettlementResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}/level`, {
       method: 'PUT',
-      body: JSON.stringify(body),
-    }),
-  adminGrantRune: (settlementId: string, body: GrantRuneRequest) =>
-    request<SettlementResponse>(`/admin/settlements/${settlementId}/runes`, {
-      method: 'POST',
       body: JSON.stringify(body),
     }),
   adminCompleteQueues: (settlementId: string, body: CompleteQueuesRequest = {}) =>

@@ -28,7 +28,7 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var subscription = bus.Subscribe(World, "a");
+        using var subscription = bus.Subscribe(World, "a", new HashSet<Guid>());
 
         for (var i = 0; i < 5; i++)
         {
@@ -47,7 +47,7 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var subscription = bus.Subscribe(World, "a");
+        using var subscription = bus.Subscribe(World, "a", new HashSet<Guid>());
 
         bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements));
         time.Advance(InProcessEventBus.WorldSettlementsWindow);
@@ -62,9 +62,9 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var here = bus.Subscribe(World, "a");
-        using var elsewhere = bus.Subscribe(OtherWorld, "a");
-        using var probe = bus.Subscribe(World, "probe");
+        using var here = bus.Subscribe(World, "a", new HashSet<Guid>());
+        using var elsewhere = bus.Subscribe(OtherWorld, "a", new HashSet<Guid>());
+        using var probe = bus.Subscribe(World, "probe", new HashSet<Guid>());
 
         bus.Publish(new PushEvent(World, null, PushKind.Camps));
         bus.Publish(new PushEvent(World, null, PushKind.Camps));
@@ -88,7 +88,7 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var subscription = bus.Subscribe(World, "a");
+        using var subscription = bus.Subscribe(World, "a", new HashSet<Guid>());
 
         for (var i = 0; i < 3; i++)
         {
@@ -127,8 +127,8 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var a = bus.Subscribe(World, "a");
-        using var b = bus.Subscribe(World, "b");
+        using var a = bus.Subscribe(World, "a", new HashSet<Guid>());
+        using var b = bus.Subscribe(World, "b", new HashSet<Guid>());
 
         // First immediate; the burst inside the window folds into one trailing event at its end.
         for (var i = 0; i < 5; i++)
@@ -152,7 +152,7 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var subscription = bus.Subscribe(World, "a");
+        using var subscription = bus.Subscribe(World, "a", new HashSet<Guid>());
 
         bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
         bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
@@ -161,5 +161,54 @@ public sealed class BroadcastThrottleTests
         bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
 
         Assert.Equal(3, (await DrainAsync(subscription)).Count);
+    }
+
+    private static readonly Guid IslandA = Guid.CreateVersion7();
+    private static readonly Guid IslandB = Guid.CreateVersion7();
+
+    [Fact]
+    public async Task An_island_broadcast_reaches_only_the_subscriptions_holding_the_island_while_owner_events_and_world_broadcasts_are_unaffected()
+    {
+        var bus = new InProcessEventBus();
+        using var onA = bus.Subscribe(World, "a", new HashSet<Guid> { IslandA });
+        using var onB = bus.Subscribe(World, "b", new HashSet<Guid> { IslandB });
+        using var none = bus.Subscribe(World, "c", new HashSet<Guid>());
+
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: IslandA));
+        bus.Publish(new PushEvent(World, null, PushKind.Trade));
+        bus.Publish(new PushEvent(World, "c", PushKind.Reports, IslandId: IslandA));
+
+        Assert.Equal([PushKind.WorldSettlements, PushKind.Trade], (await DrainAsync(onA)).Select(e => e.Kind));
+        Assert.Equal([PushKind.Trade], (await DrainAsync(onB)).Select(e => e.Kind));
+        Assert.Equal([PushKind.Trade, PushKind.Reports], (await DrainAsync(none)).Select(e => e.Kind));
+    }
+
+    [Fact]
+    public async Task Island_broadcasts_fold_per_island_and_two_islands_do_not_share_a_window()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var both = bus.Subscribe(World, "a", new HashSet<Guid> { IslandA, IslandB });
+
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: IslandA));
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: IslandB));
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: IslandA));
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: IslandA));
+        time.Advance(InProcessEventBus.WorldSettlementsWindow);
+
+        var received = await DrainAsync(both);
+        Assert.Equal([IslandA, IslandB, IslandA], received.Select(e => e.IslandId!.Value));
+    }
+
+    [Fact]
+    public async Task An_island_broadcast_does_not_share_a_window_with_the_world_broadcast()
+    {
+        var bus = new InProcessEventBus(new FakeTimeProvider());
+        using var subscription = bus.Subscribe(World, "a", new HashSet<Guid> { IslandA });
+
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements));
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: IslandA));
+
+        Assert.Equal([null, IslandA], (await DrainAsync(subscription)).Select(e => e.IslandId));
     }
 }

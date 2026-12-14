@@ -302,7 +302,7 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
     private Task SetGarrisonAsync(Guid id, params UnitStack[] stacks) => WithDbAsync(async db =>
     {
         var entity = await db.Settlements
-            .Include(s => s.Buildings).Include(s => s.Queue).Include(s => s.Garrison).Include(s => s.TrainingQueue).Include(s => s.Runes)
+            .Include(s => s.Buildings).Include(s => s.Queue).Include(s => s.Garrison).Include(s => s.TrainingQueue)
             .FirstAsync(s => s.Id == id, Ct);
         entity.ApplyDomain(entity.ToDomain().WithGarrisonAt(new HexCoord(entity.CentreQ, entity.CentreR), stacks));
         await db.SaveChangesAsync(Ct);

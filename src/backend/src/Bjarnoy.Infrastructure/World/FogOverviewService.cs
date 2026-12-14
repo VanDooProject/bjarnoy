@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Bjarnoy.Infrastructure.World;
@@ -41,6 +42,7 @@ public sealed class FogOverviewService(WorldDbContext dbContext, IMemoryCache ca
     private static readonly TimeSpan CacheSlidingExpiration = TimeSpan.FromMinutes(10);
 
     private readonly IMemoryCache _cache = cache;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly ExploredAreaService _exploredArea = new(dbContext, timeProvider);
 
     public async Task<FogOverviewResult> GetAsync(Guid worldId, string ownerId, CancellationToken cancellationToken = default)
@@ -52,6 +54,23 @@ public sealed class FogOverviewService(WorldDbContext dbContext, IMemoryCache ca
         }
 
         var (min, max) = FogChunkLayout.WorldChunkRange(area.WorldRadius);
+
+        // Every stored chunk write sets UpdatedAt, so the row count and the latest write of the owners' rows, with the current discs
+        // and vision sources, say whether anything behind the overview changed: an unchanged one is answered without reading the rows.
+        var stamp = await _dbContext.PlayerExploredChunks
+            .AsNoTracking()
+            .Where(c => c.WorldId == worldId && area.MemberOwnerIds.Contains(c.OwnerId)
+                && c.ChunkU >= min.U && c.ChunkU <= max.U
+                && c.ChunkV >= min.V && c.ChunkV <= max.V)
+            .GroupBy(c => c.WorldId)
+            .Select(g => new { Count = g.Count(), Latest = g.Max(c => c.UpdatedAt) })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var stampKey = $"fog-overview-stamp:{worldId}:{ownerId}:{StampOf(area, stamp?.Count ?? 0, stamp?.Latest)}";
+        if (_cache.TryGetValue<FogOverviewResult>(stampKey, out var unchanged) && unchanged is not null)
+        {
+            return unchanged;
+        }
+
         var history = await _exploredArea.LoadRectAsync(worldId, area.MemberOwnerIds, min, max, cancellationToken).ConfigureAwait(false);
 
         // Read-only: the current discs are laid over the stored history in memory with the same merge the fog chunk read
@@ -77,7 +96,26 @@ public sealed class FogOverviewService(WorldDbContext dbContext, IMemoryCache ca
             _cache.Set(cacheKey, png, new MemoryCacheEntryOptions { SlidingExpiration = CacheSlidingExpiration });
         }
 
-        return new FogOverviewResult(FogOverviewRejection.None, factor, bounds, width, height, version, png);
+        var result = new FogOverviewResult(FogOverviewRejection.None, factor, bounds, width, height, version, png);
+        _cache.Set(stampKey, result, new MemoryCacheEntryOptions { SlidingExpiration = CacheSlidingExpiration });
+        return result;
+    }
+
+    /// <summary>
+    /// Everything besides the stored rows' contents that shapes the overview: the owners whose rows count, the stored rows' count and
+    /// latest write, the current discs and the vision sources (all sorted), hashed.
+    /// </summary>
+    private static string StampOf(ExploredArea area, int rowCount, DateTimeOffset? latestWrite)
+    {
+        var owners = string.Join(',', area.MemberOwnerIds.Order(StringComparer.Ordinal));
+        var discs = string.Join('|', area.Discs
+            .OrderBy(d => d.Centre.Q).ThenBy(d => d.Centre.R).ThenBy(d => d.Radius)
+            .Select(d => $"{d.Centre.Q},{d.Centre.R},{d.Radius}"));
+        var sources = string.Join('|', area.VisionSources
+            .OrderBy(v => v.Coord.Q).ThenBy(v => v.Coord.R).ThenBy(v => v.VisibleRadius)
+            .Select(v => $"{v.Coord.Q},{v.Coord.R},{v.VisibleRadius}"));
+        var canonical = $"{area.WorldRadius}#{owners}#{rowCount}#{latestWrite?.UtcTicks}#{discs}#{sources}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))[..32];
     }
 
     /// <summary>

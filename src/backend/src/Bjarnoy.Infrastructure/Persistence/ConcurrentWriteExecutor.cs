@@ -63,8 +63,8 @@ public sealed class ConcurrentWriteExecutor(
             catch (Exception ex) when (!worldCommitted && IsRetryable(ex))
             {
                 await RollbackAsync().ConfigureAwait(false);
-                worldDb.ChangeTracker.Clear();
-                accountDb.ChangeTracker.Clear();
+                worldDb.ClearTracking();
+                accountDb.ClearTracking();
 
                 if (attempt >= MaxAttempts)
                 {
@@ -129,11 +129,25 @@ public sealed class ConcurrentWriteExecutor(
         "IX_build_orders_SettlementId_Q_R_TargetLevel",
     };
 
+    /// <summary>
+    /// The primary keys of a world's stored claim coverage (<c>docs/tech/realm-claims.md</c>): two requests recomputing the same world
+    /// from the same stored state insert the same new rows (or the world's first state row), and PostgreSQL aborts the batch at the
+    /// INSERT before EF inspects the version check. The re-run reads what the winner stored.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> WorldClaimPrimaryKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "PK_realm_claim_coverage",
+        "PK_world_claim_state",
+    };
+
     /// <summary>The primary key of the stored explored chunks: two writers inserting the same new chunk collide on it.</summary>
     internal const string ExploredChunkPrimaryKey = "PK_player_explored_chunks";
 
     /// <summary>The primary key of a camp's stored state: two first fights at one pristine camp both insert its row and collide on it.</summary>
     internal const string CampStatePrimaryKey = "PK_camp_states";
+
+    /// <summary>The primary key of a player's renown row in a world: two first accruals of one player both insert it and collide on it.</summary>
+    internal const string PlayerRenownPrimaryKey = "PK_player_renown";
 
     internal static bool IsExploredChunkInsertRace(Exception exception)
     {
@@ -154,8 +168,8 @@ public sealed class ConcurrentWriteExecutor(
     /// PostgreSQL serialization failure or deadlock. Provider
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
-    /// which is the same lost race seen through a different error, and one on <see cref="ExploredChunkPrimaryKey"/>
-    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row).
+    /// which is the same lost race seen through a different error, one on <see cref="WorldClaimPrimaryKeys"/> (a concurrent recompute of the world's coverage), and one on <see cref="ExploredChunkPrimaryKey"/>
+    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row), and one on <see cref="PlayerRenownPrimaryKey"/> (a concurrent first renown accrual).
     /// </summary>
     internal static bool IsRetryable(Exception exception)
     {
@@ -168,7 +182,7 @@ public sealed class ConcurrentWriteExecutor(
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey:
+                    when SettlementChildUniqueIndexes.Contains(constraint) || WorldClaimPrimaryKeys.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey or PlayerRenownPrimaryKey:
                     return true;
             }
         }

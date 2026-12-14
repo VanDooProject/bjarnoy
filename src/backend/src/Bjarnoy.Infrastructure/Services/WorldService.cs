@@ -258,7 +258,7 @@ public sealed class WorldService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Creating world {WorldId} failed.", worldId);
-            _dbContext.ChangeTracker.Clear();
+            _dbContext.ClearTracking();
             await FailWorldCreationAsync(worldId, "Generating the map failed; see the server log.", CancellationToken.None)
                 .ConfigureAwait(false);
         }
@@ -543,6 +543,10 @@ public sealed class WorldService(
                 || (a.TargetSettlementId != null && settlementIds.Contains(a.TargetSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
+        // The claims go with the settlements they came from: the world's coverage rows are deleted and its claim version changes, so a
+        // reader holding the resolved claims (ResolvedClaimsCache) resolves again and a founding on the new map starts from no rows.
+        await WorldClaimsStore.ClearAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+
         // The settlements themselves last; their own children (buildings,
         // build orders, garrison stacks, training orders) cascade.
         return await _dbContext.Settlements
@@ -732,7 +736,20 @@ public sealed class WorldService(
                 s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
                 [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        var realms = PlayerRealms.Resolve(settlementRows);
+        // The active discs of the stored claims (connected towers), world by world.
+        var worldOf = settlements.ToDictionary(s => s.Id, s => s.WorldId);
+        var realms = new Dictionary<Guid, ConnectedRealm>();
+        foreach (var inWorld in settlementRows.GroupBy(r => worldOf[r.Id]))
+        {
+            var resolved = await PlayerRealms.ResolveStoredAsync(
+                _dbContext, inWorld.Key, [.. inWorld],
+                await PlayerRealms.GameNowAsync(_dbContext, inWorld.Key, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+                giants: null, cancellationToken).ConfigureAwait(false);
+            foreach (var (id, realm) in resolved.Realms)
+            {
+                realms[id] = realm;
+            }
+        }
 
         var neighboursByIsland = settlementRows
             .GroupBy(s => s.IslandId)
@@ -1132,6 +1149,18 @@ public sealed class WorldService(
             sampler = sampler.WithBogOverlay(bog);
         }
 
+        return GetTiles(sampler, qMin, qMax, rMin, rMax);
+    }
+
+    /// <summary>
+    /// <see cref="GetTiles(WorldEntity, int, int, int, int, IReadOnlyDictionary{HexCoord, Terrain}?)"/> from a sampler the caller
+    /// already holds — the request path passes <see cref="WorldTerrain.UnrevealedSamplerAsync"/>'s cached one, whose island and
+    /// peak-plan caches are already warm.
+    /// </summary>
+    public static IEnumerable<GeneratedTile> GetTiles(TerrainSampler sampler, int qMin, int qMax, int rMin, int rMax)
+    {
+        ArgumentNullException.ThrowIfNull(sampler);
+
         for (var q = qMin; q <= qMax; q++)
         {
             for (var r = rMin; r <= rMax; r++)
@@ -1146,13 +1175,6 @@ public sealed class WorldService(
             }
         }
     }
-
-    /// <summary>
-    /// The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/>. The game rules ask
-    /// <see cref="WorldTerrain.SamplerAsync"/>, which also lays the wasted islands over the terrain once the endboss has triggered.
-    /// </summary>
-    public Task<IReadOnlyDictionary<HexCoord, Terrain>> GetBogOverlayAsync(Guid worldId, CancellationToken cancellationToken = default) =>
-        WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
     /// Most tiles one request may ask for. Roughly a 90x90 window, comfortably

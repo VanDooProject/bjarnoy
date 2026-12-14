@@ -216,6 +216,30 @@ public sealed class FieldBattleServiceTests : IDisposable
         Assert.Empty(db.FieldBattleReports);
     }
 
+    [Fact]
+    public async Task An_army_that_sets_out_after_the_settle_instant_is_not_met_by_it()
+    {
+        using var db = CreateContext();
+        var worldId = AddWorld(db);
+        var islandId = AddIsland(db, worldId);
+        var settlementA = AddSettlement(db, worldId, islandId, AddUser(db), -20, 0);
+        var settlementB = AddSettlement(db, worldId, islandId, AddUser(db), 20, 0);
+
+        var armyA = MakeInTransitArmy(
+            settlementA, [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Axeman, 10));
+        var armyB = MakeInTransitArmy(
+            settlementB, [(2, 0), (1, 0), (0, 0), (-1, 0), (-2, 0)], [0, 1, 2, 3, 4], T0 + TimeSpan.FromHours(2), (UnitType.Spearman, 5));
+        db.AddArmyRows(armyA, armyB);
+        await db.SaveChangesAsync(Ct);
+
+        var service = new FieldBattleService(db, NullLogger<FieldBattleService>.Instance);
+        var loaded = (await LoadAsync(db, armyA.Id, Ct))!;
+
+        // B has not left yet at hour 1; at hour 6 both have crossed.
+        Assert.Equal(FieldBattleOutcome.None, await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(1), Ct));
+        Assert.NotEqual(FieldBattleOutcome.None, await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(6), Ct));
+    }
+
     /// <summary>
     /// Two armies that march through each other's path at hour 3: the user pair is set up by <paramref name="setup"/> (guild
     /// memberships and treaties) and the result is whether a field battle happened.

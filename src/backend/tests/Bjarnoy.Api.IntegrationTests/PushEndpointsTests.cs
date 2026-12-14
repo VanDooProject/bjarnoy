@@ -178,6 +178,134 @@ public sealed class PushEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_stream_holds_the_requested_islands_the_caller_has_seen_and_its_own_and_drops_unseen_ones()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        var ownerId = Unique("owner");
+        client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
+        var islands = (await client.GetFullIslandsAsync(worldId, Ct))!.Where(i => i.StartPositions.Count > 0).Take(3).ToList();
+        var (own, seen, unseen) = (islands[0], islands[1], islands[2]);
+        var plot = own.StartPositions[0];
+        (await client.PostJsonAsync(
+            $"/api/v1/worlds/{worldId}/settlements",
+            new FoundSettlementRequest(own.Id, plot.Q, plot.R, "Bjornstad", "Ulf", ownerId), Ct)).EnsureSuccessStatusCode();
+        var seenPlot = seen.StartPositions[0];
+        await _factory.SeedExploredHexesAsync(worldId, ownerId, [new Bjarnoy.Domain.World.HexCoord(seenPlot.Q, seenPlot.R)], Ct);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        // What founding announced is out of the throttle window by now, so the events below go out at once.
+        _factory.Time.Advance(InProcessEventBus.WorldSettlementsWindow + TimeSpan.FromSeconds(1));
+
+        // Own island not asked for; a seen island and an unseen one asked for.
+        using var response = await client.GetAsync(
+            $"/api/v1/worlds/{worldId}/events?islands={seen.Id},{unseen.Id}", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var events = await EventReader.OpenAsync(response, cts.Token);
+        Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the resync"));
+
+        var bus = _factory.Services.GetRequiredService<IEventBus>();
+        bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: unseen.Id));
+        bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: own.Id));
+        bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
+        bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+
+        // The unseen island's event never arrives: the own and the seen island's do (the seen one may be held until the check is
+        // done, so the trade marker can come before it), and nothing else.
+        var received = new List<string?>();
+        for (var i = 0; i < 3; i++)
+        {
+            received.Add(await WithinAsync(events.NextAsync(cts.Token), "an event"));
+        }
+
+        Assert.Equal(["trade", "worldSettlements", "worldSettlements"], received.Order(StringComparer.Ordinal));
+        bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+        Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the next world broadcast"));
+        await cts.CancelAsync();
+    }
+
+    [Fact]
+    public async Task The_first_resync_does_not_wait_for_the_seen_islands_check_and_island_events_are_held_until_it_is_done()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        var ownerId = Unique("owner");
+        client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
+        var islands = (await client.GetFullIslandsAsync(worldId, Ct))!.Where(i => i.StartPositions.Count > 0).Take(3).ToList();
+        var (own, seen, unseen) = (islands[0], islands[1], islands[2]);
+        var plot = own.StartPositions[0];
+        (await client.PostJsonAsync(
+            $"/api/v1/worlds/{worldId}/settlements",
+            new FoundSettlementRequest(own.Id, plot.Q, plot.R, "Bjornstad", "Ulf", ownerId), Ct)).EnsureSuccessStatusCode();
+        var seenPlot = seen.StartPositions[0];
+        await _factory.SeedExploredHexesAsync(worldId, ownerId, [new Bjarnoy.Domain.World.HexCoord(seenPlot.Q, seenPlot.R)], Ct);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _factory.Time.Advance(InProcessEventBus.WorldSettlementsWindow + TimeSpan.FromSeconds(1));
+
+        _factory.SeenIslandsReads.Arm();
+        try
+        {
+            using var response = await client.GetAsync(
+                $"/api/v1/worlds/{worldId}/events?islands={seen.Id},{unseen.Id}", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var events = await EventReader.OpenAsync(response, cts.Token);
+
+            // The check is held, yet the stream is open and has said resync.
+            await _factory.SeenIslandsReads.Reached.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the resync"));
+
+            // While it runs: the own island's event and a world broadcast are delivered, the requested islands' are held.
+            var bus = _factory.Services.GetRequiredService<IEventBus>();
+            bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
+            bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: unseen.Id));
+            bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: own.Id));
+            bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+            Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the own island's event"));
+            Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the world broadcast"));
+
+            // Once it is done, the seen island's held event arrives and the unseen island's is dropped.
+            _factory.SeenIslandsReads.Release();
+            Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the seen island's held event"));
+            bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+            Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the marker after the unseen island's event"));
+            await cts.CancelAsync();
+        }
+        finally
+        {
+            _factory.SeenIslandsReads.Release();
+        }
+    }
+
+    [Theory]
+    [InlineData("not-a-guid")]
+    [InlineData("00000000-0000-0000-0000-000000000001,")]
+    public async Task A_malformed_islands_query_is_a_400(string islands)
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        client.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+
+        using var response = await client.GetAsync(
+            $"/api/v1/worlds/{worldId}/events?islands={islands}", HttpCompletionOption.ResponseHeadersRead, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task More_than_256_islands_in_the_query_is_a_400()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        client.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+        var many = string.Join(',', Enumerable.Range(0, IslandScope.MaxIslands + 1).Select(_ => Guid.CreateVersion7()));
+
+        using var response = await client.GetAsync(
+            $"/api/v1/worlds/{worldId}/events?islands={many}", HttpCompletionOption.ResponseHeadersRead, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_ping_follows_every_quiet_stretch_of_the_ping_interval()
     {
         using var client = Client();

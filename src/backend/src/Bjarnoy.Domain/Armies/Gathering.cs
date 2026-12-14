@@ -62,6 +62,32 @@ public sealed record Gathering
     /// <summary>The garrison spot the merged army belongs to: the settlement's spot nearest <see cref="Hex"/> that can hold all of its units.</summary>
     public required HexCoord HomeSpot { get; init; }
 
+    /// <summary>The hexes the merged army's routes run between (<see cref="HexArea.ForRoutesAmong"/>): where it meets, its stops, its home and its target.</summary>
+    public IEnumerable<HexCoord> RoutePoints()
+    {
+        yield return Hex;
+        yield return HomeSpot;
+        foreach (var stop in Stops)
+        {
+            yield return stop;
+        }
+
+        if (BoardingHex is { } boarding)
+        {
+            yield return boarding;
+        }
+
+        if (TargetBuildingCoord is { } building)
+        {
+            yield return building;
+        }
+
+        if (TargetCampCoord is { } camp)
+        {
+            yield return camp;
+        }
+    }
+
     /// <summary>The sea meeting the merged army joins when it leaves a boarding gathering; <see langword="null"/> for every other gathering.</summary>
     public Guid? ParentGatheringId { get; init; }
 }
@@ -413,7 +439,7 @@ public sealed partial record Army
         ArmyMission mission = ArmyMission.Move,
         Guid? targetSettlementId = null,
         HexCoord? targetBuildingCoord = null,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs = null,
+        Func<HexCoord, bool>? targetHolds = null,
         Func<HexCoord, bool>? isHexFoundable = null,
         bool renownAndSlotAllowed = true,
         double speedFactor = 1.0,
@@ -445,7 +471,7 @@ public sealed partial record Army
         var isFleet = Army.HoldsShips(union);
 
         var check = ValidateDispatchRequest(
-            mission, union, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
+            mission, union, settlement.Id, targetSettlementId, targetBuildingCoord, targetHolds, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
             renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)

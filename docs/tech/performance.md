@@ -14,17 +14,19 @@ Measured from the vendored `bg_assets_hextile` atlas (pinned at `c70ef8f`):
 | --- | ---: | ---: | ---: | ---: | --- |
 | `terrain` | 3 | 4.0 MB | 0.20 MB | 48 MiB | always, first (landing page, map) |
 | `buildings-static` | 11 | 10.6 MB | 0.68 MB | 176 MiB | settlement view |
-| `buildings-anim` | 19 | 15.6 MB | 5.34 MB | **304 MiB** | only while animations are on |
+| `buildings-anim` | 47 | 46.5 MB | 6.12 MB | **752 MiB** | only while animations are on, and only the pages of the clips the map draws (see "Animations load on demand") |
 | `wasted-terrain` | 2 | 2.9 MB | 0.11 MB | 32 MiB | once the world's endboss has triggered |
 | `wasted-buildings-static` | 3 | 1.9 MB | 0.10 MB | 32 MiB | same |
-| `wasted-buildings-anim` | 9 | 3.8 MB | 0.96 MB | 144 MiB | same, and only while animations are on |
+| `wasted-buildings-anim` | 10 | 3.8 MB | 0.85 MB | 160 MiB | same, and only once the wasted pack is revealed |
 | `frozen-terrain` | 2 | 2.1 MB | 0.09 MB | 32 MiB | worlds with `FrozenIslesEnabled` |
 | `showcase` | 68 | 31.9 MB | 0.88 MB | 1088 MiB | docs pages only, never the game |
 
 A player on a normal world, with animations off, holds terrain plus static
-buildings: about **224 MiB**. Animations add 304 MiB on top (448 MiB more
-once the wasted pack is in). That is why they are the setting this doc is
-mostly about.
+buildings: about **224 MiB**. Loading every animation page would add 752 MiB
+on top (912 MiB with the wasted pack), which is why animations load on
+demand (below) and why they are the setting this doc is mostly about.
+The animation rows are re-measured on the current pin (`3176303`); the other
+rows are from `c70ef8f`.
 
 Every animated clip also has a static frame in the static/terrain atlases,
 so turning animations off never leaves a building without art: the map just
@@ -44,6 +46,43 @@ draws the static frame.
   the world actually has them (see "Packs" below).
 - **Animations on auto** (see below): the anim categories are not loaded at
   all until the device has shown it can afford them.
+- **Animations load on demand** (see "Animations load on demand"): once they
+  are on, only the pages of the clips the map draws are loaded, and the anim
+  webp pages are never prefetched in the background.
+
+### Mipmaps
+
+Every atlas page is uploaded with GPU mipmaps (`enableAtlasMipmaps` in `atlas.ts`). Zoomed out, a tile is drawn at a third of
+its art size or less; without mipmaps each screen pixel reads one texel of the full-size page, which aliases and costs fill:
+20 ms against 8.5 ms GPU per frame at zoom 0.38 on the 2026-12-12 test machine ("Rendering baseline" below). No change at
+zoom 0.81. The mip chain adds a third to each page's GPU memory (the "Decoded" column above, times 4/3).
+
+Mipmaps need the atlas packed for them (`3D_assets` `build_atlas.py`, default since VanDooProject/3D_assets#236):
+
+- an 8 px gutter between cells, so mip levels down to 2–3 (zoom 0.22) don't pull a neighbouring cell's pixels into a sprite's
+  edge;
+- base cells grown 4 px past their hex (edge bleed), so neighbouring ground tiles overlap. Without it the hex's soft edge
+  widens in the smaller mip levels and the tile behind shows through as a thin grey seam.
+
+The water and river masks are cut to the base tile without that bleed (`unbledBaseTrim`, `ATLAS_BASE_EDGE_BLEED = 4` in
+`dryMaskCore.ts`, mirroring `build_atlas.py`'s `DEFAULT_EDGE_BLEED`; the manifest doesn't record it). Cut to the grown trim,
+the river flow solved over a larger cell and the bend seams kinked (`riverSeam.test.ts` (j) 20.8° against a 20° limit).
+
+Measured 2026-12-14 on the re-packed art (bg_assets_hextile a283e35), same machine and harness as the 2026-12-12 baseline
+(Intel UHD, Edge, 1440x900, DPR 1, 10 s windows), A with mipmaps, B with `enableAtlasMipmaps` emptied:
+
+| Scene | A drawn/s | A GPU med/p95 ms | A GPU ms/s | B drawn/s | B GPU med/p95 ms | B GPU ms/s |
+|---|---:|---:|---:|---:|---:|---:|
+| Settlement idle, zoom 0.381 | 11.8 | 22.6/38.5 | 302 | 12.2 | 31.8/48.8 | 391 |
+| Drag pan 5 s | 30.6 | 17.1/43.3 | 583 | 25.8 | 23.2/59.8 | 662 |
+| Wheel zoom 10 s | 28.4 | 22.0/44.9 | 613 | 28.6 | 21.7/50.9 | 666 |
+| World idle, zoom 0.38 | 9.8 | 23.2/24.0 | 209 | 9.8 | 23.4/24.3 | 213 |
+
+- Load time is unchanged (settlement click to first frames 4.47 s in both; page open to map ready 9.9 against 9.2 s, one run).
+- Pixi texture memory (estimated as w×h×4, plus a third for mipmapped textures) settles at 410 against 340 MB, and 679 against
+  542 MB after drag, zoom and world.
+- No grey seams between ground tiles in A. Small sprites (rocks, tufts) are slightly softer than in B.
+- The world map hardly changes: its default view draws little atlas art.
 
 ## Packs
 
@@ -109,18 +148,164 @@ Why these rules:
   in auto. The Settings dialog shows which one is
   why.
 
+### Animations load on demand
+
+Turning animations on does not load the anim categories. The clips of
+`buildings-anim`/`wasted-buildings-anim` are spread over many pages (47 and 10
+today, 752 MiB and 160 MiB decoded), but one family in one orientation sits on
+a handful of them. After each rebuild the settlement view collects the
+*units* it just drew (`family/orientation`, e.g. `forest_taiga/SE`:
+`animUnitFor`, and for giants the family and orientation of the drawn giant
+art) and asks `requestAnimUnits` for the units it has not asked for yet.
+`atlas.ts` maps each unit to the pages whose manifest `clips` block carries
+it (`animUnitPages`; a billboard clip with orientation `*` adds its pages to
+every orientation of its family) and loads just those (`loadAtlasPages`),
+page by page: each page that lands is merged into the map's textures and
+the map rebuilds. Panning to ground with new units loads only their pages.
+
+- A clip's frames and its rest image are always on one page, so a page is
+  complete in itself. A loaded page also carries the clips of other units
+  that share it; they play too.
+- Pages stay loaded until animations are turned off; nothing is evicted while
+  they may still be on screen. Pages are cached per page, so a page is loaded
+  once whether it was requested alone or as part of its category.
+- The anim webp pages are not prefetched in the background any more
+  (`isPrefetchedCategory` is false for `buildings-anim` and
+  `*-buildings-anim`); the manifests still are, they are small.
+- Once the wasted pack is revealed, every unit requested so far (and each
+  later one) is also asked of `wasted-buildings-anim`.
+- The intro's "animations" progress row counts the pages requested so far, so
+  its total grows as the map asks for more.
+- Measured 2026-12-12 (demo world, fresh settlement, animations On, three
+  pans): 12 `buildings-anim` pages requested (192 MiB decoded), against all 47
+  (752 MiB) plus the 10 `wasted-buildings-anim` pages the background prefetch
+  downloaded before. Ten of the twelve are forest sway (mixed, taiga, birch),
+  which nearly every view has.
+- One loader serves every map on the page (the landing page's founding
+  preview and the settlement view are two). A request for a unit whose pages
+  another map already loaded hands out the loaded clips once, and a request
+  for pages another map is still loading waits for them and hands them out
+  too; otherwise the second map would never get its clips.
+- Run 7 (2026-12-13, Intel UHD, Edge, 1440 × 900, demo settlement, animations
+  On, 10 s after the settlement is drawn), main → this change: 216 → 171 atlas
+  pages requested (155.5 → 118.3 MB downloaded), of which `buildings-anim`
+  57 → 12 (50.3 → 13.0 MB); a pan added no pages on either; settlement click
+  to drawn 4.2 s on both; Pixi's managed textures (w × h × 4) 461 → 277 MB.
+  The 122 showcase pages (59 MB) load in the background on both. That build
+  still had the bug above (no clip played); the fix changes which caller gets
+  the clips, not which pages load.
+
 Turning animations off (by setting, or auto dropping them) releases the
-anim pages' textures (`unloadAtlasCategory`, `Assets.unload`), so the memory
-really comes back rather than just stopping playback. The code is in
+anim pages' textures (`unloadAtlasCategory`, `Assets.unload` for the pages
+that were loaded), so the memory really comes back rather than just stopping
+playback. The code is in
 `src/frontend/src/lib/perf/animationPreference.ts` (setting, governor,
-resolution), `HexMapRenderer.setAnimationsEnabled`/`syncAnimationAtlases`
-(load and unload) and `components/settings/AnimationPreferences.vue` (shown
+resolution), `HexMapRenderer.setAnimationsEnabled`/`requestDrawnAnimUnits`/
+`syncAnimationAtlases` (load and unload) and `components/settings/AnimationPreferences.vue` (shown
 in the Settings dialog, `components/settings/SettingsModal.vue` →
 `components/settings/DeviceSettings.vue`).
 
 Docs pages (the tile docs, the wasted lands page) play their own clips with
 `useAnimationClock`: frozen under Off, and under reduced motion unless the
 setting is On. They don't run the fps governor.
+
+## Redraws and motion rates
+
+The map draws a frame only when something visible changed (`renderOnChange.ts`): a camera move, hover, markers, a
+texture or a shader uniform. Its motion steps at capped rates, each a `MotionClock`:
+
+| Motion | Steps per second |
+| --- | ---: |
+| Shared step: building clips, sea, river flow, the world map's wave squiggles, lake gusts, fog drift, while a building clip plays (`CLIP_MOTION_STEP_MS`) | 12 |
+| The same step while no building clip plays: animations off, the world map, no animated building in view (`SLOW_MOTION_STEP_MS`) | 10 |
+| The fog's reveal cross-fade (`MOTION_STEP_MS`) | 30 |
+
+Every step that changes something on screen redraws the whole map, so the rate of the motion that is always on decides how often
+an untouched map redraws. One step for all of it means a redraw carries every kind of motion at once instead of the clips and the
+water each forcing their own. 12 fps is a multiple of the clips' common 6, 4 and 12 fps, and while clips play they advance by whole
+steps (`wholeSteps`), so a 6 fps clip changes frame on exactly every second step. Without clips the step drops to 10 fps: all of
+the slow motion moves slowly (the river's ripples at 0.4 periods per second, the lake gust once every 2.7 s, the forest it follows
+steps at 6 fps), so 10 steps a second read as smooth. A frame drawn for another reason (a pan, a hover) still draws it as of its
+last step.
+
+Measured 2026-12-12 (same machine and method as "Rendering baseline" below, settlement at zoom 0.38, idle, 20 s windows), clips at
+30 fps and water at 10 against the shared step:
+
+| View | Redraws/s before → after | GPU busy ms/s before → after |
+| --- | ---: | ---: |
+| Settlement, animations on | 17.7 → 11.5 | 526 → 357 |
+| Settlement, animations off | 9.8 → 9.8 | 311 → 301 |
+| World map | 14.1 → 13.9 | 290 → 289 |
+
+A drawn frame costs the same (about 31 ms GPU on that machine); the saving is entirely fewer frames. With the clips on the 30 fps
+grid, about 1 clip frame in 10 came early (133 ms instead of 167); on the shared step 6 fps clips hold for 167 ms.
+
+## Cached layers
+
+The settlement view is fill-bound, and most of what is drawn is static between camera moves. A `LayerCache` (`layerCache.ts`) shades a
+group of nodes into one texture that covers the viewport plus a 10% margin on each side, and every frame that does not need new pixels
+draws that texture as one sprite in the group's layer slot. There are three, in this order (bottom to top; world mode has none of the
+ground and top caches and keeps its own order):
+
+| Cache | Nodes | Slot | On when | Debug flag (Water debug panel) | Texture sampling |
+|---|---|---|---|---|---|
+| ground | `terrainBase`, bog edge fringe | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
+| water | bog lake gust, sea mesh, river flow mesh | `water` | always | `waterCache`, "Cached water texture" | nearest |
+| top | `realmWash`, `borders`, `terrainTop` | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
+
+Between the ground and the water sits the hover outline; above the top cache the reach wash, mill reach, pinned highlight and build
+ghost stay live, as do the fog filter, the mist and the markers.
+
+- A cache is shaded again when its output can have changed: Pixi reports a pending change in one of its nodes (a texture swap, a
+  sprite's visibility or alpha, a Graphics redraw), a shader or mask it watches changed (a uniform, a bound texture), `invalidate()` (a
+  resize, a mode switch, a mask redrawn in place), a pan past the margin, and a zoom: while zooming at most 10 times a second (the old
+  texture is shown stretched in between), and once more when the zoom settles.
+- Every other frame (a hover change, a fog drift step, a pan inside the margin) draws the textures: one texture copy each.
+- The top cache stays on while building clips play. In the demo settlement at 1440 × 900, 142 clips are in view (141 of them the
+  trees' shared-clock wind sway), all at 6 fps on the shared 12 fps step: every clip changes its frame on the same steps, every second
+  one. So the texture is shaded 6 times a second and drawn as is on the 6 steps between, instead of every top sprite being drawn 12
+  times a second. (Drawing only the animated sprites live over a cache of the rest does not work here: a sprite in front of an animated
+  one has to be drawn after it, and that chain covered 836 of the 1238 top sprites.)
+- With a flag off (or in world mode for ground and top) the nodes sit in the slot, in the world container, and are drawn directly.
+- The caches' textures are multisampled when the canvas is (`antialiasPreference`), so vector strokes (borders, bog edges) keep their
+  edges; the water texture has none.
+- Memory: one RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes per cache, three in all, about 30 MB each on a 1440x900 screen at 2x (more with
+  multisampling).
+- `HexMapRenderer` exposes `waterShadeCount`, `groundShadeCount` and `topShadeCount` for benchmarks.
+
+### Bog edges cut out of the lake mask
+
+The bog lake gust used to sit under the bog edge fringe (`bogEdges`), because the fringe paints moss over a lake tile's rim and the lake
+mask is baked from the tile art alone. That kept the gust out of the water cache. Now `refreshBogLake` draws the lake wet masks and then
+erases the fringe (both halves, peat rims and moss) from the same render texture (`MaskRenderTarget.cut`: `blendMode: 'erase'`, no
+clear, the transform the mask was drawn with), so the gust is the first mesh in the water cache. It runs from `rebuildAll` after
+`rebuildBogEdges`, so it follows both changes of lake entries and of bog edges.
+
+### Measurements
+
+- Water cache alone, measured on the 2026-12-12 baseline machine (Intel UHD, 1440 × 900, DPR 1, GPU timer query, one 10 s window each),
+  cache on vs off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle
+  36.5 → 29.3 ms; the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no
+  shades while the camera stands still.
+- All three caches, run 7 (2026-12-13, same machine, Edge, 10 s windows, the drag 5 s; top cache on while clips play), all on vs all off
+  vs only the top cache off:
+
+  | Scene | All on: drawn/s, GPU median/p95 ms, GPU ms/s | All off | Top cache off | Shades/s ground / top / water (all on) |
+  |---|---|---|---|---|
+  | settlement idle, animations On | 11.8, 32.6/56.5, 399 | 11.8, 34.3/57.8, 411 | 11.8, 30.9/41.4, 356 | 0 / 5.8 / 11.8 |
+  | settlement idle, animations Off | 9.9, 37.7/47.0, 354 | 9.8, 43.4/53.4, 378 | 9.8, 31.6/52.2, 315 | 0 / 0 / 9.9 |
+  | drag pan | 40.9, 9.9/41.5, 737 | 25.5, 29.7/46.1, 790 | 35.8, 18.6/36.0, 768 | 3.7 / 10.4 / 15.4 |
+  | wheel zoom | 41.6, 10.7/38.8, 724 | 34.3, 20.8/35.9, 747 | 34.9, 21.4/41.9, 741 | 4.3 / 10.3 / 17.2 |
+  | world map idle | 13.0, 28.8/61.0, 388 | 12.3, 28.6/46.6, 352 | 13.1, 27.8/57.3, 367 | 0 / 0 / 9.8 |
+
+  A moving camera is where the caches pay: a drag draws 41 instead of 25 frames a second at a third of the GPU time per frame, a zoom
+  42 instead of 34 at half; the top cache carries most of it. Idle, the water is shaded on every drawn frame and the top cache 6 times
+  a second with the clips playing, and the three variants lie within the run's noise (one repeated base window in the same run moved
+  from 22.5 to 15.8 ms); "top off" came out lowest in all three idle rows, which is not explained yet. The world map has no ground or
+  top cache.
+- Visual parity (software renderer, flags on vs off, fog off, water clock frozen): mean difference below 0.3 of 255 per channel, from 8-bit
+  rounding of the extra render pass; stroke edges (realm border, river banks) differ by up to 40 on a few hundred pixels (multisample
+  resolve pattern), nothing else above 10.
 
 ## Hidden tabs and covered maps
 
@@ -181,6 +366,48 @@ These parts only change when a world is reseeded, so they are served from memory
 - The river index that army orders, field battles and bridge placement ask for is cached per world too, instead of reading
   all river tiles for every order. The cache also keeps which river hexes lie on wasted islands, so a bridge placement
   does not read any island row either.
+
+## API under load (measured 2026-12-13)
+
+Measured with the load benchmark (`scripts/load-bench`, branch `perf/load-benchmark`, `--no-browser`): 20 simulated players
+polling the live read set every 4 s, then one burst of 60 `POST /settlements/{id}/builds` per settlement within 3 s. Release
+API and a fresh `postgres:18-alpine` per run, in a 4-core Linux cloud sandbox. Absolute numbers are not comparable with the
+desktop runs; compare the rows with each other. The idle phase after a fresh start varies a lot between runs (cold per-world
+caches), so a single run's `players` row is a rough figure.
+
+| Build | `players` p50 / p95 | `players` 5xx | API CPU (`players`) | Burst: accepted / 409 / 5xx / timed out | Burst done in |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `main` (`5f9c770`) | 536 ms / 15.4 s | 7 | 76 % | 0 / 0 / 245 / 955 of 1,200 | 32 s (client timeout) |
+| + fog encode, camp, giant and endgame-site fixes (#1018) | 106 ms / 1.3 s | 0 | 73 % | 10 / 1 / 597 / 592 of 1,200 | 32 s (client timeout) |
+| + terrain sampler cache and per-settlement write gate (#1019) | 37 ms / 127 ms | 0 | 19 % | 345 / 912 / 3 / 0 of 1,260 | 12.7 s |
+
+The 409s in the last row are the game's own answers (876 `AlreadyQueuedOnHex`: the bench fires all 60 builds at the same
+few hexes; 30 `TerrainNotAllowed`; 6 `NotEnoughResources`), not lost write races.
+
+### What was hot, and why
+
+CPU-profiled with `dotnet-trace` (sampled, 60 s across the `players` phase and the burst) plus `pg_stat_statements` and the
+Npgsql/ASP.NET counters (`dotnet-counters`):
+
+- **Terrain sampler per request** (37 % of API CPU on `main`, 57 % once the fog encode was gone): every settlement load built a
+  fresh `TerrainSampler`, so every island's mountain peak plan was computed again on every request
+  (`SettlementEntity.ToDomain` → `TerrainSampler.MountainAt` → `PeakRule`). Fixed in #1019: the samplers are kept per world
+  next to the bog overlay (`WorldTerrain`), cleared on reseed.
+- **Fog PNG encode** (about 19 %): `SKBitmap.SetPixel` creates and disposes an `SKCanvas` per pixel, and each canvas takes
+  SkiaSharp's process-wide handle-dictionary write lock, so concurrent fog-overview and fog-chunk encodes queued on that lock.
+  `FogMaskPngEncoder` now fills one byte buffer and encodes it once: same PNG bytes, a 1024 × 1024 encode 1.5 s → 0.5 s
+  alone and 9.4 s → 0.6 s wall with four in parallel.
+- **Whole-world reads on every build**: a build order read and parsed every island's river tiles (#1019 uses the cached river
+  index), every island's camp list, every camp state and the whole world's realm (all settlements with their buildings) to
+  check one hex for a guarded camp, every island's giants and every wasted island's Utgard walls and Jötun towers. The last
+  two were the two most expensive statements during a burst. The camp layout (`WorldCamps`), giants (`WorldGiants`) and
+  endgame sites (`WorldEndgameSites`) are now cached per world like the rivers, and the camp state and realm are only read
+  when a camp stands on the build hex.
+- **Connection pool under a burst**: with 1,200 build requests in flight every one of them waits for the 100-connection
+  Npgsql pool once per query, so all of them reach the 15 s pool timeout or the client's 30 s timeout instead of most
+  finishing. That stays the case as long as each build holds a connection for long reads; with the reads above gone and
+  #1019's per-settlement write gate, the burst finishes in 12.7 s with 3 errors. On `main` the pool (100) plus the push
+  listener and sender also exceed Postgres's default `max_connections` (100), which shows as `53300: sorry, too many clients`.
 
 ## Rendering baseline (measured 2026-11-26)
 
@@ -479,6 +706,247 @@ checked and rejected:
 So the filter stays. Its look was tuned in the same change instead (greying ramp 1.5, darken 0.50; `map-fog-v2.md`), which
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
+
+## Load baseline: backend, database and frames under many players (measured 2026-12-13)
+
+`scripts/load-bench` (see its README) runs the Release API against a fresh Postgres 18 with the built frontend in `wwwroot`,
+like `deploy/Dockerfile`. It sets up N simulated players (premium, +20 queue slots, founded, 1e6 of each resource) and runs
+these phases: polling only, then two **build bursts** (every settlement fires 60 `POST /settlements/{id}/builds` within 3 s),
+then recovery. One real browser (Edge, headed, real GPU) sits on a settlement and records frame times. Simulated players act
+like today's client:
+
+- They hold the push stream (`GET /worlds/{id}/events`) and refetch what `startEventStream()` refetches per event.
+- They poll what the browser still polls.
+- Each player has 6 sockets (a browser's per-host limit) and its own client address.
+
+### Setup
+
+- **Machine:** the same desktop as the rendering baseline above: Windows 11, Intel N100 (4 logical cores), 16 GB, UHD
+  Graphics (ANGLE D3D11), Node 22.
+- **Database:** Postgres 18.3 from the EnterpriseDB Windows binaries on the same machine (`stack.ps1 -PgBin`; Docker
+  Desktop had no WSL). `max_connections` 100, `pg_stat_statements` preloaded.
+- **Host is not idle.** The desktop sits at **63–68 % CPU before the benchmark starts** (Reolink, Steam, Firefox). Bursts
+  take it to 92–100 %. So every number here is relative: past 10 players the host, not the API or Postgres, is the limit.
+  The report's "Machine CPU" column is there to show this.
+- **World:** the default world (Kettil Sea, 1,317 islands), fresh for each sweep. The 10/50/100 player runs follow one
+  another on the same database.
+- **Art:** vendored at its pin `3176303`.
+
+### Before and after
+
+"main" is `5f9c770e`, which already has the push channel (#972, #973). "Fixed" is main plus PR 1018 (fog PNG encode, camp
+check on the build hex, giants and endgame sites cached) plus PR 1019 (terrain samplers and river index cached, one order
+at a time per settlement). "Answered" means the generator got a response within its 30 s timeout. A 409 such as
+`AlreadyQueuedOnHex` counts as an answer: the generator's targets overlap on purpose.
+
+| Players | | Builds answered | Builds accepted (202) | Burst first→last response | API CPU in bursts (cores, mean / max) | Machine CPU in bursts |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | main | 33 / 1,320 (2.5 %) | 33 | 16–30 s | 1.8 / 2.6 | 97–99 % |
+| 10 | fixed | **1,080 / 1,080 (100 %)** | 296 | 9–11 s | 0.4 / 1.1 | 82–85 % |
+| 50 | main | 0 / 6,000 | 0 | all time out | 1.4 / 2.7 | 92–93 % |
+| 50 | fixed | 2,811 / 5,880 (48 %) | 1,607 | 30–34 s | 0.5 / 1.2 | 91–97 % |
+| 100 | main | 2 / 11,400 | 0 | all time out | 1.6 / 2.6 | 91–99 % |
+| 100 | fixed | 4,360 / 11,760 (37 %) | 3,210 | 33–34 s | 0.6 / 1.2 | 90–93 % |
+
+The API uses a quarter to a third of the CPU it used before. With main, 10 players' bursts already saturated it,
+and its requests ran out the clock before any of them answered.
+
+Reads while players only poll and listen (`GET /settlements/{id}` p50 / p95, ms):
+
+| Players | main | fixed |
+| ---: | ---: | ---: |
+| 10 | 140 / 167 | 122 / 148 |
+| 50 | 603 / 716 | 717 / 829 |
+| 100 | 1,366 / 2,151 | 1,161 / 1,299 |
+
+Without bursts the load is light (push instead of polling), so these reads are mostly the busy host's scheduling. On an
+idle host one read is 18 ms after the fixes, down from 200–640 ms (below).
+
+**Frames.** The browser player held 60 fps in every phase of every run (median 17.0 ms, p95 ≤ 17.8 ms). During bursts the
+p99 rose to at most 34 ms with a few long tasks, and recovery was back at p99 17.6 ms. The load is a backend matter; the map
+itself keeps up.
+
+**Before the push channel.** The same scenario on the polling client (`afaad917`, every player polling 18 URLs every 4 s) gave
+these settlement read p50s: 0.6 s at 10 players, 12 s at 50, 25 s at 100. Its bursts were 0–5 % answered. The terrain
+sampler fix alone took the 50 player read to 2 s.
+
+### What the profile showed, and what was fixed
+
+The data came from `dotnet-trace` (`dotnet-sampled-thread-time`) of the API under load, `pg_stat_statements` over a whole
+sweep, and `dotnet-counters`.
+
+- **Peak plans rebuilt per request (PR 1019).** Every request built a new `TerrainSampler`, so each settlement read and
+  build order re-ran the mountain peak plan of the islands it touched. That was 64 % of API CPU. Samplers are now kept per
+  world, which took one build from 770 ms to 65 ms and one settlement read from 200–640 ms to 18 ms (idle host).
+- **Every island's rivers per build order.** Before PR 1019, each build order read every island's `RiverTiles`: 56.8 % of
+  all Postgres time on main, 1.4 s mean, up to 6 s. The fix reads the cached river index instead. The camp check had the
+  same shape (10.3 %, 0.3 s mean) and is fixed by PR 1018.
+- **Plot suggestion read every island (fix on `claude/project-thread-0kw8zh`).** `GET /worlds/{id}/plot-suggestion` loaded
+  and tracked every green island with every column. With the two above gone, it was **94.8 % of all Postgres time**: 2.2 s
+  mean, 4.7 s max. Every visitor on the landing page and every founding pays this. It now reads id, centre and foundable
+  start positions once per world.
+- **Fog overview PNG (PR 1018).** `SKBitmap.SetPixel` per texel took 1.25 s for a player's 502 × 1002 overview. Writing the
+  pixel buffer directly takes 26 ms and gives byte-identical output.
+- **Write races in bursts (PR 1019).** 60 orders on one settlement within 3 s raced on its version. 44 of 60 lost three times
+  and got 409 "modified concurrently" after triple the work. `SettlementWriteGate` now queues orders (not reads) per
+  settlement in each instance. The version check still covers other instances.
+
+### Still open
+
+- **Connection pool against `max_connections`.** Npgsql's default pool is 100, the same as Postgres's
+  `max_connections`. Under the bursts the pool filled every slot, and the extra connections (push listener, `psql`) were
+  refused with `53300 too many clients`. Those refusals were the only 5xx in the runs. The deployed connection string
+  (`deploy/docker-compose.yaml`) sets no `Maximum Pool Size`. A smaller pool was also a little faster here, with no 5xx:
+  50 players, the fixes, build latency p50 in the first burst:
+
+  | Maximum Pool Size | Build p50 | Postgres connections (max) |
+  | ---: | ---: | ---: |
+  | 100 (default) | 12.6 s | 95 |
+  | 30 | 9.6 s | 33 |
+  | 12 | 8.8 s | 15 |
+
+  Too small fails the other way: with 12 and the old polling client, requests waited out the pool's 15 s timeout. Something
+  like 30–40 per app instance, kept well under `max_connections` across all instances, is the likely fit.
+- **Trade broadcast fan-out.** A longhouse that appears or changes level broadcasts `trade` to the whole world, unthrottled
+  (unlike `worldSettlements`, 5 s, and `camps`, 30 s). Each player then refetches three trade reads. With 100 players,
+  admin queue completions produced 19,012 `trade` events, about 190 per player, and 18,000 refetches in one run. Real play
+  completes longhouses less often, but the cost grows with players × longhouses.
+- **A busy host.** The numbers here are relative. A clean server (or this desktop with the other programs closed) would move
+  the 50 and 100 player rows a long way.
+
+Raw `summary.md` / `results.json` of every run are in `C:\Users\user\bjarnoy-bench\results\` on the desktop (`base-*` is the
+polling client, `main-*` and `fixed-*` the table above, `pool-*` the pool sizes). Re-run with
+`powershell -File scripts\load-bench\stack.ps1 -PgBin …` and `node scripts/load-bench/run.mjs --users N --bursts 2 --channel msedge`.
+
+## Intro smoke (measured 2026-12-12)
+
+The landing intro's smoke columns were a flat colour masked by the rising fog texture, masked again by the swaying
+puffs. Both masks have moving content, so Chrome re-rasters both mask regions on the CPU every frame. They are now
+drawn into one small canvas per layer (`src/frontend/src/intro/smokeCanvas.ts`, `IntroSmoke.vue`): puffs as alpha,
+the texture kept where they are (`source-in`), then tinted (`source-atop`); half the screen resolution, at most
+0.5 canvas px per scene unit (the texture's own), at most 30 redraws a second. The picture is the same (screenshots
+at a fixed animation time differ only in the loading button).
+
+Headless Chromium (software raster), 5 s of tracing, summed thread time in ms:
+
+| Scene, window | Raster before | Raster after | Main frame before | Main frame after |
+|---|---|---|---|---|
+| Hall behind the landing page, 1440×900 @1 | 9322 | 31 | 727 | 1326 |
+| Hall behind the landing page, 412×915 @2.6 | 9422 | 19 | 964 | 1811 |
+| Sending beat, 1440×900 @1 | 2214 | 1036 | 618 | 1213 |
+| Sending beat, 412×915 @2.6 | 7065 | 2806 | 2310 | 3464 |
+
+The main-frame time that comes back is mostly `Commit` (the canvas bitmaps handed to the compositor), which software
+compositing pays in copies; on a GPU it is a texture handoff. The sending beat keeps its other masks (the horizon and
+shore fog bands), which is the raster left there.
+
+Run 7 (2026-12-13, Intel UHD, headed Edge, 1440 × 900, DPR 1, 5 s CDP traces, sums in ms):
+
+| Scene, build | fps | RasterTask | Commit | GPU process tasks | style, layout, paint, layerize | rAF scripts |
+|---|---|---|---|---|---|---|
+| landing page, main | 53.7 | 151.1 | 97.0 | 2888 | 953 | 702 |
+| landing page, canvas | 59.0 | 1.4 | 109.1 | 238 | 644 | 618 |
+| sending beat, main | 44.1 | 192.5 | 153.4 | 2850 | 1856 | 1308 |
+| sending beat, canvas | 48.6 | 196.7 | 176.6 | 2325 | 1879 | 1453 |
+
+With GPU raster the masks' cost shows up in the GPU process, which does a tenth of the work on the landing page with the canvas. The
+sending beat's raster is its other layers (thousands of small tasks), unchanged; its GPU process work drops 18%. The intro has no WebGL
+context, so the GPU timer query does not apply.
+
+## Fog out of view
+
+The fog costs about 5 ms GPU per frame even when no hex in view has any fog. While the view provably has none, the renderer skips all three fog passes: the dark tier's full-screen desaturate filter on `underFogLayer`, the white mist mesh, and the fog field re-render for the drift (`fogField.update`). `fogField.tick` (CPU only) keeps running.
+
+- Condition (`HexMapRenderer.fogInView`): fog coverage exists, no founding reveal cross-fade is running (`fogField.revealing`), no raw/effective mask debug view is on, and `FogCoverage.allFogFreeIn` holds for the visible rect widened by one hex on each side. A hex counts as fog-free when its mask texel and every texel within 2 hex steps lie inside the mask window with R and G both 0 (a raw 0 is alpha 0 in the shader, live army vision only lowers the mask). Anything outside the window, overview-only ground included, counts as fog.
+- With alpha 0 the desaturate filter is the identity, so no pixel changes. The result is cached per camera, viewport, coverage object and reveal state.
+- When fog comes back into view the field is invalidated and re-renders in full on that frame, because the drift advanced while it was skipped.
+- Debug: the fog debug panel flag "Skip fog when none is in view" (`fogDebugFlags.skipOutOfView`, default on) turns it off for comparison; `HexMapRenderer.fogSkipped` reports the state.
+
+Measured in run 7 (2026-12-13, Intel UHD, Edge, 1440 × 900, DPR 1, settlement idle, animations On, 10 s windows):
+
+| Build, scene | drawn/s | GPU median / p95 per frame | GPU ms/s |
+|---|---|---|---|
+| base, home zoomed in (no fog on screen) | 11.8 | 22.5 / 26.0 (a repeat: 15.8 / 26.0) | 224 (200) |
+| this change, same view, skip on | 11.8 | 17.5 / 25.9 | 216 |
+| this change, same view, skip off | 11.7 | 17.8 / 26.1 | 212 |
+| this change, same view, `allFogFreeIn` forced true | 11.7 | 8.9 / 9.1 | 99 |
+| base, default view (fog on screen) | 11.7 | 31.1 / 42.4 (32.7 / 47.6) | 361 (383) |
+| this change, default view, skip on | 11.7 | 29.9 / 43.8 | 355 |
+| this change, default view, skip off | 11.8 | 31.4 / 48.8 | 388 |
+
+The demo world's vision is only a few hexes, so no real camera position there has a fog-free view: even at the zoom-in limit on the
+longhouse `allFogFreeIn` is false. The forced row runs the real skip path on a view without fog on screen and shows what it saves
+there: about half the GPU time. With fog in view nothing changes, as intended.
+
+## Rendering baseline (measured 2026-12-12)
+
+The same desktop as the 2026-11-26 baseline, measured again after the map started drawing only on change and the fog target
+became screen-sized, this time with GPU time per frame instead of frame intervals alone.
+
+### Setup
+
+| | |
+| --- | --- |
+| Machine | Windows 11, Intel UHD Graphics (0x46D1), driver 32.0.101.7088 |
+| Browser | Edge 158, headed, driven by Playwright; WebGL 2 via ANGLE (Direct3D 11) |
+| Viewport | 1440 × 900 CSS px, device pixel ratio 1 |
+| Build | Production build (`vite build` + `vite preview`) of `main` at about 07:00 CET (after `ef4f46f`; no rendering change since), demo mode, `?debug=1`, art `ca75daf` |
+| Settings | Defaults (building animations on Auto), or water motion Off (`bjarnoy.motion.water` = `off`) |
+
+Each row is one 10 s window. Settlement is the default settlement view after the art loaded. World is the same island zoomed out
+until the view switched to the world map (z = 0.38), with `idleDrift` off. The drag is a scripted mouse drag back and forth
+(±250 px, 40 steps per leg), which also triggers rebuilds. GPU time comes from `EXT_disjoint_timer_query_webgl2` wrapped
+around every `app.renderer.render` call, summed per tick; there were no disjoint events.
+
+### Results
+
+| Settings | Scene | Frames drawn per 10 s | Frame interval, median / p95 (ms) | GPU per drawn frame, median / p95 (ms) | GPU busy (ms per s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Default | Settlement, idle | 214 | 33.9 / 56.2 | 32.8 / 47.5 | 733 |
+| Default | Settlement, drag | 203 | 34.0 / 101.5 | 37.0 / 56.3 | 751 |
+| Default | World, idle | 291 | 17.0 / 34.3 | 22.2 / 35.1 | 676 |
+| Default | World, drag | 293 | 33.9 / 51.3 | 22.3 / 37.1 | 691 |
+| Water motion Off | Settlement, idle | 216 | 33.8 / 66.9 | 31.9 / 47.4 | 727 |
+| Water motion Off | Settlement, drag | 206 | 33.8 / 101.4 | 36.8 / 54.0 | 741 |
+| Water motion Off | World, idle | 292 | 17.0 / 34.3 | 21.2 / 34.9 | 678 |
+| Water motion Off | World, drag | 292 | 33.9 / 51.5 | 22.5 / 36.8 | 683 |
+
+### Reading
+
+- The settlement view is GPU-bound on this machine: about 32–37 ms of GPU per drawn frame, the GPU busy 70–75 % of the time,
+  about 21 frames drawn per second even while nothing is touched. Idle does not mean cheap: fog drift and the other 30 fps
+  motion keep asking for frames, and each one pays the whole stage.
+- The world map costs about 22 ms per frame and draws about 29 frames per second when idle.
+- Water motion Off changes nothing: the frozen water is still shaded on every drawn frame.
+- The frame-interval median flips between about 34 and 50 ms from run to run (frame pacer state), so compare GPU time,
+  not intervals.
+- Single windows: treat differences under about 5 % as noise.
+
+The measuring script is not in the repo; it lives with the run's raw numbers on the measuring machine.
+
+## Landing load behind the intro (measured 2026-12-13)
+
+The landing intro plays while the founding-preview map behind it loads its terrain and building pages; the intro exits once
+they are in. The page bytes of the other categories are warmed into the HTTP cache in the same window (`startBackgroundAtlasLoad`,
+fetch only, no decode). Pixi decodes atlas pages in a worker (`createImageBitmap`); the GPU upload happens at the map's first draw.
+
+Desktop (Intel UHD, Edge, 1440 × 900, cold cache, demo build, 3 runs of 20 s each), main at 3a83854: 12–16 long animation frames over 50 ms in the first
+20 s, about 2.1 s together. The large ones:
+
+| When | Length | What |
+|---|---|---|
+| ~0.4 s | ~450 ms | the intro's first style and layout (no script) |
+| ~4 s | 340–375 ms | `LandingView` setup; ~200 ms of it is the demo world (`buildDemoModel`), demo mode only |
+| ~5 s | 120–150 ms | the map's WebGL context (`createContext`) |
+| ~7.5–9.5 s | 300–345 ms | the map's first draw: shader compiles (~half), page uploads (~70 ms), scene build |
+
+After about 10 s the landing holds 45–53 fps, limited by the intro's painting; the smoke canvas (PR 1015) takes it to 59.
+
+- The guidance arrow's placement loop (`GuidancePointer`) measured layout every frame behind the intro: 1.0–1.5 s self time per 20 s.
+  It now does nothing while the intro is mounted. Fps on the desktop did not change (45–53 either way).
+- Uploading each page to the GPU as it arrives (instead of at the first draw) was tried and dropped: it uploaded pages the landing
+  never draws (all animation pages), `uploadImageWebGL2` went from 65–75 ms to 490–575 ms, and the first-draw frame stayed at
+  330–350 ms because uploads are a small part of it.
 
 ## Possible next steps
 

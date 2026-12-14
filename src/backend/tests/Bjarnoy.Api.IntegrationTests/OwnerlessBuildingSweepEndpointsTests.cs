@@ -5,6 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,7 +13,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// Buildings that belong to no one (<c>docs/design/economy.md</c> section 5) in the realm sweep: a realm that reaches one takes it over and its
-/// decay stops, the oldest covering settlement winning an overlap; outside every realm it decays and is gone at level 0; a tower that
+/// decay stops, the realm that holds the hex winning an overlap (the one that claimed it first, else the older settlement); outside every realm it decays and is gone at level 0; a tower that
 /// belongs to no one claims nothing. Planted straight into the database, on the test clock.
 /// </summary>
 public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
@@ -50,7 +51,7 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100 };
         world.ApplyGenerationOptions(new WorldGenerationOptions { Seed = 14, Radius = 500 });
         db.Worlds.Add(world);
-        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 };
+        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 }.WithLand();
         db.Islands.Add(island);
         var now = _factory.Time.GetUtcNow();
         var older = Realm(world.Id, island.Id, "older-owner", OlderCentre, now - TimeSpan.FromDays(3));
@@ -64,6 +65,8 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
     {
         var settlement = new SettlementEntity
         {
+            // Ids are time-ordered like in production (the older settlement has the smaller id), whatever the order they are created in.
+            Id = Guid.CreateVersion7(foundedAt),
             WorldId = worldId,
             IslandId = islandId,
             Name = $"s-{Guid.CreateVersion7():N}",
@@ -101,27 +104,6 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         return building.Id;
     }
 
-    /// <summary>An ownerless rune slotted in the ownerless building <paramref name="buildingId"/> standing on <paramref name="at"/>.</summary>
-    private async Task<Guid> PlantRuneAsync(Guid buildingId, HexCoord at)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var rune = new RuneInstanceEntity
-        {
-            SettlementId = null, BuildingId = buildingId, Type = RuneType.Fehu, Rarity = RuneRarity.Bound, SlottedAtQ = at.Q, SlottedAtR = at.R,
-        };
-        db.Runes.Add(rune);
-        await db.SaveChangesAsync(Ct);
-        return rune.Id;
-    }
-
-    private async Task<RuneInstanceEntity?> StoredRuneAsync(Guid id)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<GameDbContext>().Runes.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == id, Ct);
-    }
-
     private async Task SweepAsync()
     {
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -136,7 +118,39 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_building_inside_two_realms_goes_to_the_oldest_settlement_and_stops_decaying()
+    public async Task A_realm_reconcile_takes_over_ownerless_buildings_of_its_own_island_only_the_sweep_takes_the_rest()
+    {
+        var scene = await PlantRealmsAsync();
+        Guid otherIslandId, otherSettlementId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = new IslandEntity { WorldId = scene.WorldId, Name = "Other", Index = 1, CentreQ = 200, CentreR = 200 }.WithLandAround(new HexCoord(200, 200), replace: true);
+            db.Islands.Add(island);
+            var realm = Realm(scene.WorldId, island.Id, "other-owner", new HexCoord(200, 200), _factory.Time.GetUtcNow() - TimeSpan.FromDays(2));
+            db.Settlements.Add(realm);
+            await db.SaveChangesAsync(Ct);
+            (otherIslandId, otherSettlementId) = (island.Id, realm.Id);
+        }
+
+        var here = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
+        var there = await PlantOwnerlessAsync(scene with { IslandId = otherIslandId }, new HexCoord(203, 200), BuildingType.Lumberjack, LumberjackLevel);
+
+        _factory.Time.Advance(Interval * 0.5);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SettlementService>().ReconcileRealmAsync(scene.OlderId, Ct);
+        }
+
+        Assert.Equal(scene.OlderId, (await StoredAsync(here))!.SettlementId);
+        Assert.Null((await StoredAsync(there))!.SettlementId);
+
+        await SweepAsync();
+        Assert.Equal(otherSettlementId, (await StoredAsync(there))!.SettlementId);
+    }
+
+    [Fact]
+    public async Task A_building_inside_two_realms_claimed_at_once_goes_to_the_older_settlement_and_stops_decaying()
     {
         var scene = await PlantRealmsAsync();
         var id = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
@@ -155,6 +169,32 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         Assert.Equal(scene.OlderId, later!.SettlementId);
         Assert.Equal(LumberjackLevel, later.Level);
         Assert.Null(later.OutsideRealmSince);
+    }
+
+    [Fact]
+    public async Task A_building_inside_two_realms_goes_to_the_realm_that_covered_the_hex_first_not_the_older_settlement()
+    {
+        var scene = await PlantRealmsAsync();
+        // The younger realm has covered the shared hex since long before the older settlement's claim reached it (no rows for the older one).
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.RealmClaimCoverage.AddRange(YoungerCentre.WithinRadius(3).Select(h => new RealmClaimCoverageEntity
+            {
+                WorldId = scene.WorldId, IslandId = scene.IslandId, PlayerKey = PlayerRealms.PlayerKey(SystemUserIds.Abandoned, "younger-owner"),
+                Q = h.Q, R = h.R, Since = DateTimeOffset.UnixEpoch,
+            }));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var id = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
+
+        _factory.Time.Advance(Interval * 0.5);
+        await SweepAsync();
+
+        var taken = await StoredAsync(id);
+        Assert.Equal(scene.YoungerId, taken!.SettlementId);
+        Assert.Null(taken.OutsideRealmSince);
     }
 
     [Fact]
@@ -189,38 +229,5 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         Assert.Null(stored!.SettlementId);
         Assert.Equal(LumberjackLevel - 1, stored.Level);
         Assert.Null((await StoredAsync(tower))!.SettlementId);
-    }
-
-    [Fact]
-    public async Task The_realm_that_takes_a_building_over_gets_the_rune_slotted_in_it()
-    {
-        var scene = await PlantRealmsAsync();
-        var id = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
-        var runeId = await PlantRuneAsync(id, Shared);
-
-        _factory.Time.Advance(Interval * 0.5);
-        await SweepAsync();
-
-        var rune = await StoredRuneAsync(runeId);
-        Assert.Equal(scene.OlderId, rune!.SettlementId);
-        Assert.Null(rune.BuildingId);
-        Assert.Equal((Shared.Q, Shared.R), (rune.SlottedAtQ, rune.SlottedAtR));
-    }
-
-    [Fact]
-    public async Task A_building_that_decays_to_level_0_takes_its_rune_with_it()
-    {
-        var scene = await PlantRealmsAsync();
-        var id = await PlantOwnerlessAsync(scene, Far, BuildingType.Lumberjack, LumberjackLevel);
-        var runeId = await PlantRuneAsync(id, Far);
-
-        _factory.Time.Advance(Interval * 1.5);
-        await SweepAsync();
-        Assert.NotNull(await StoredRuneAsync(runeId));
-
-        _factory.Time.Advance(Interval * 2);
-        await SweepAsync();
-        Assert.Null(await StoredAsync(id));
-        Assert.Null(await StoredRuneAsync(runeId));
     }
 }

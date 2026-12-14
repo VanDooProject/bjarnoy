@@ -44,15 +44,19 @@ public static class WorldPalisades
     /// <item>the standing Utgard wall hexes of the world's wasted islands (<c>islands.UtgardWalls</c>, level 1 or more; a breached
     /// level-0 hex is passable) since always, owned by <see cref="EndgameRules.JotnarOwnerKey"/>.</item>
     /// </list>
-    /// Three small queries; a world with no wall returns an empty list.
+    /// Three small queries; a world with no wall returns an empty list. With <paramref name="area"/> only the walls inside it are read (what the
+    /// routes of <see cref="HexArea.ForRoutesAmong"/> can meet); <see langword="null"/> reads the whole world.
     /// </summary>
-    public static async Task<IReadOnlyList<TimedWall>> TimelineAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<TimedWall>> TimelineAsync(
+        WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default, HexArea? area = null)
     {
         ArgumentNullException.ThrowIfNull(db);
+        var (qMin, qMax, rMin, rMax) = Bounds(area);
         var rows = await db.PlacedBuildings
             .AsNoTracking()
             .Where(b => b.Island!.WorldId == worldId
-                && (b.Type == BuildingType.Palisade || b.Type == BuildingType.PalisadeGate))
+                && (b.Type == BuildingType.Palisade || b.Type == BuildingType.PalisadeGate)
+                && b.Q >= qMin && b.Q <= qMax && b.R >= rMin && b.R <= rMax)
             .Select(b => new { b.Q, b.R, b.Type, b.Level, b.SettlementId, UserId = (Guid?)b.Settlement!.UserId, OutsideRealm = b.OutsideRealmSince != null, b.StandingSince })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -61,7 +65,8 @@ public static class WorldPalisades
             .Where(o => o.Settlement!.WorldId == worldId
                 && (o.Type == BuildingType.Palisade || o.Type == BuildingType.PalisadeGate)
                 && ((o.Kind == BuildOrderKind.Build && o.TargetLevel >= 1) || (o.Kind == BuildOrderKind.Raze && o.TargetLevel < 1))
-                && o.CompletesAt != null)
+                && o.CompletesAt != null
+                && o.Q >= qMin && o.Q <= qMax && o.R >= rMin && o.R <= rMax)
             .Select(o => new { o.Q, o.R, o.Type, o.Kind, o.SettlementId, o.Settlement!.UserId, o.CompletesAt })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -109,6 +114,11 @@ public static class WorldPalisades
         foreach (var wall in utgardWalls.SelectMany(w => w).Where(w => w.Level >= 1))
         {
             var coord = new HexCoord(wall.Q, wall.R);
+            if (area is { } box && !box.Contains(coord))
+            {
+                continue;
+            }
+
             walls.TryAdd(coord, new TimedWall(new StandingWall(coord, wall.IsGate, EndgameRules.JotnarOwnerKey), DateTimeOffset.MinValue));
         }
 
@@ -122,11 +132,15 @@ public static class WorldPalisades
     /// </summary>
     public static async Task<PalisadeIndex> IndexAsync(
         WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, DateTimeOffset now,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, HexArea? area = null)
     {
-        var timeline = await TimelineAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        var timeline = await TimelineAsync(db, worldId, cancellationToken, area).ConfigureAwait(false);
         return await IndexAtAsync(db, worldId, timeline, now, terrainAt, isWideRiver, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>The box <paramref name="area"/> as SQL bounds; no area is the whole (int) plane.</summary>
+    internal static (int QMin, int QMax, int RMin, int RMax) Bounds(HexArea? area) =>
+        area is { } box ? (box.QMin, box.QMax, box.RMin, box.RMax) : (int.MinValue, int.MaxValue, int.MinValue, int.MaxValue);
 
     /// <summary>The walls of <paramref name="timeline"/> standing at <paramref name="at"/> as a <see cref="PalisadeIndex"/>, with the world's friendships for its gates.</summary>
     public static async Task<PalisadeIndex> IndexAtAsync(
@@ -139,7 +153,7 @@ public static class WorldPalisades
 
         // Only a gate cares who the friends are, so a world without one skips the guild queries.
         var areFriends = standing.Any(w => w.IsGate)
-            ? await FriendsAsync(db, worldId, cancellationToken).ConfigureAwait(false)
+            ? await FriendsAsync(db, worldId, standing.Where(w => w.IsGate).Select(w => w.OwnerKey), cancellationToken).ConfigureAwait(false)
             : null;
 
         var rivers = await WorldRivers.IndexAsync(db, worldId, cancellationToken).ConfigureAwait(false);
@@ -150,9 +164,11 @@ public static class WorldPalisades
     /// Who a gate (or a guarded bridge) also opens for besides its owner: two accounts are friends when they are in the same guild or in guilds with an active
     /// peace treaty. An anonymous settlement's key (the settlement itself) is in no guild and so nobody's friend.
     /// </summary>
-    internal static async Task<Func<Guid, Guid, bool>> FriendsAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
+    /// <param name="gateOwners">The owner keys of the gates (or guarded bridges) asked about: every pair a wall rule asks has one of them, so only their guilds are read.</param>
+    internal static async Task<Func<Guid, Guid, bool>> FriendsAsync(
+        WorldDbContext db, Guid worldId, IEnumerable<Guid> gateOwners, CancellationToken cancellationToken)
     {
-        var relationOf = await GuildRelations.LoadAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        var relationOf = await GuildRelations.LoadForAsync(db, worldId, gateOwners, cancellationToken).ConfigureAwait(false);
         return (a, b) => relationOf(a, b) != GuildRelation.None;
     }
 

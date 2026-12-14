@@ -150,6 +150,44 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Registering_with_a_guest_island_keeps_its_realms_claim_times()
+    {
+        var guestOwnerId = Unique("guest-");
+        var since = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        Guid worldId, islandId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
+            var world = new WorldEntity { Name = Unique("w-"), MaxPlayers = 100 };
+            var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "Isle", CentreQ = 0, CentreR = 0 };
+            db.Worlds.Add(world);
+            db.Islands.Add(island);
+            db.Settlements.Add(new SettlementEntity
+            {
+                WorldId = world.Id, IslandId = island.Id, Name = "Home", OwnerName = guestOwnerId, OwnerId = guestOwnerId,
+                UserId = SystemUserIds.Abandoned, CentreQ = 0, CentreR = 0,
+            });
+            db.RealmClaimCoverage.AddRange(
+                new RealmClaimCoverageEntity { WorldId = world.Id, IslandId = island.Id, PlayerKey = "owner:" + guestOwnerId, Q = 0, R = 0, Since = since },
+                new RealmClaimCoverageEntity { WorldId = world.Id, IslandId = island.Id, PlayerKey = "owner:" + guestOwnerId, Q = 1, R = 0, Since = since.AddHours(1) });
+            await db.SaveChangesAsync(Ct);
+            (worldId, islandId) = (world.Id, island.Id);
+        }
+
+        using var client = Client();
+        var registered = await RegisterAsync(client, existingOwnerId: guestOwnerId);
+
+        await using var verify = _factory.Services.CreateAsyncScope();
+        var worldDb = verify.ServiceProvider.GetRequiredService<WorldDbContext>();
+        var rows = await worldDb.RealmClaimCoverage.AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.IslandId == islandId)
+            .OrderBy(r => r.Q)
+            .ToListAsync(Ct);
+        Assert.All(rows, r => Assert.Equal("user:" + registered.User.Id, r.PlayerKey));
+        Assert.Equal([since, since.AddHours(1)], rows.Select(r => r.Since));
+    }
+
+    [Fact]
     public async Task Registering_the_same_username_twice_is_refused_with_a_machine_readable_reason()
     {
         using var client = Client();

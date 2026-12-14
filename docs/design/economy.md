@@ -271,9 +271,12 @@ play.
   art keeps that ground round it, so each ground has its own version of the
   tower.
 - **The Druid Hut and the Shrine of Ullr stand in the forest** (not on grass); the other land shrines stand on grass.
+- **A claim stays on its island.** A longhouse or tower disc claims only the island's own land and its lakes and the sea hexes bordering it; the part of a disc that reaches past that, over open sea or onto another island, claims nothing.
 - **Towers have to be chained to a longhouse.** A tower claims its ground only
-  while it is connected: it stands on ground claimed by one of your
-  longhouses, or by a tower that is itself connected. All of your longhouses
+  while it is connected: a path of hexes your realm holds leads from one of
+  your longhouses to the tower. A claim spreads only through such a path, from
+  the longhouse outwards; ground a claim disc covers beyond a hex another realm
+  holds stays unclaimed unless another path of your hexes reaches it. All of your longhouses
   on an island count, so a chain that a longhouse reaches from either end stays
   connected when a tower in the middle falls. A cut-off tower claims nothing and
   sees nothing until the link is rebuilt; it still counts for prerequisites. It
@@ -283,10 +286,8 @@ play.
 - A destroyed Longhouse ends its settlement. Its spot is free again, like any hex without a building.
 - The settlement's other buildings, towers included, belong to no one and decay like any building outside a realm. A realm
   that reaches such a building, yours or any other player's, takes it over and its decay stops. Where two realms overlap,
-  the older settlement takes it.
+  the realm that holds the hex takes it.
 - A tower that belongs to no one claims nothing.
-- A rune slotted in such a building stays in it and goes to the realm that takes the building over. The settlement's other
-  runes are lost.
 - Trade carts on their way to a settlement that no longer exists still travel the whole way; their goods are lost when
   they arrive.
 - **How a tower claims:** a tower claims every hex within its level of
@@ -312,7 +313,7 @@ play.
   days or more than 30. Longhouses never decay: they make the realm.
   When a building leaves the realm, its queued upgrade, the training orders in its queue
   and a foundation still under construction there are cancelled and
-  refunded; a rune slotted in it stays on the hex; a harbour or shipyard outside the
+  refunded; a harbour or shipyard outside the
   realm is no fleet home or dock. In faster worlds decay runs on world speed:
   the time to gone is max level × 24 h ÷ world speed, clamped between a
   minimum and a maximum that shrink with world speed on a log scale, from
@@ -577,8 +578,8 @@ A new settlement needs:
 
 1. a Cart Workshop (LH 10, Town Square 3), so troops come first (T6);
 2. 5 Settlers, at the same price for every settlement;
-3. **renown**: +1 per building level per hour (× world speed only where `RenownFollowsSpeed` is on), across all settlements
-   (`Renown.cs`), never spent. Thresholds: **80 000** for the 2nd, then
+3. **renown**: +1 per building level per hour (× world speed only where `RenownFollowsSpeed` is on), across all your settlements in that world
+   (`Renown.cs`), never spent. Each world keeps its own renown total per player. Thresholds: **80 000** for the 2nd, then
    ×2 per settlement.
 
 Ships and land escorts may travel with the settlers, overland and by sea. With a ship in it the convoy is a fleet: it
@@ -590,7 +591,7 @@ Travian's celebrations.
 
 - A feast needs a standing Town Square; its level TS sets the numbers.
 - It costs `800 · 1.25^(TS−1)` of each of wood, brick and food, paid up front.
-- It runs for 12 h and then grants `3 500 · 1.15^(TS−1)` renown to the account.
+- It runs for 12 h and then grants `3 500 · 1.15^(TS−1)` renown to the player in that world.
 - Only one feast can run at a time per settlement. It does not use a
   construction slot.
 
@@ -989,9 +990,12 @@ peaceful NPC villages.
 
 ### Keeping snowballing in check
 
-- **Size-gap protection with revenge.** A player can't attack a settlement
-  whose Longhouse is more than 5 levels below theirs, unless that settlement
-  attacked them in the last 48 hours. Inactive players (§ above) are exempt.
+- **Size-gap protection with revenge.** An account's first settlement can't
+  be attacked or raided by a player whose highest Longhouse is more than 5
+  levels above its Longhouse, as long as it is the account's only settlement.
+  Every settlement of an account with two or more has no size-gap protection.
+  The protection doesn't apply against a settlement that attacked you in the
+  last 48 hours. Players inactive for 7 days are exempt.
 - **Hideout.** Storage buildings hide a share of the stock from plunder
   (10% by default, growing with the storage house level) — Travian's cranny,
   built into the storage houses rather than a separate building.

@@ -250,6 +250,50 @@ public sealed class ArmyDueSchedulerTests : ArmyScenarioBase
         await AssertSettledForGoodAsync(plant.WorldId);
     }
 
+    private async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var world = await scope.ServiceProvider.GetRequiredService<WorldDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct);
+        return await scope.ServiceProvider.GetRequiredService<ArmyDueSource>()
+            .ScanAsync(worldId, ownerId, world.ToClock().ToGameTime(Factory.Time.GetUtcNow()), Ct);
+    }
+
+    private static string[] Signature(IEnumerable<DueItem> items, string? ownerId) =>
+        [.. items.Where(i => ownerId is null || i.OwnerId == ownerId).Select(i => $"{i.Kind}|{i.Key}|{i.DueAt:O}").Order()];
+
+    [Fact]
+    public async Task An_owner_scan_finds_the_ambush_of_a_camp_near_its_armys_route_as_the_world_scan_does()
+    {
+        var camp = new CampRecord(0, 2, CampFamilies.Wolfden, 1, 0);
+        var plant = await PlantWorldAsync(camp);
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var army = NewArmy(home, Line(-10, 10), [(UnitType.Spearman, 5)]);
+        await PlantAsync([home], army);
+
+        var world = await ScanAsync(plant.WorldId, null);
+        var owner = await ScanAsync(plant.WorldId, Marcher);
+
+        Assert.Contains(owner, i => i.Kind == ArmyDueKinds.Ambush && i.Key == army.Id.ToString());
+        Assert.Equal(Signature(world, Marcher), Signature(owner, Marcher));
+    }
+
+    [Fact]
+    public async Task An_owner_scan_finds_a_fleets_arrival_at_a_foreign_harbour_as_the_world_scan_does()
+    {
+        var plant = await PlantWorldAsync();
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var own = NewSettlement(plant, Marcher, new HexCoord(0, 0));
+        own.Buildings.Add(new PlacedBuildingEntity { SettlementId = own.Id, Q = 0, R = 1, Type = BuildingType.Harbour, Level = 1 });
+        var army = NewArmy(home, Line(-10, 0), [(UnitType.Karve, 3)], standHours: 5);
+        await PlantAsync([home, own], army);
+
+        var world = await ScanAsync(plant.WorldId, null);
+        var owner = await ScanAsync(plant.WorldId, Marcher);
+
+        Assert.Equal(Signature(world, Marcher), Signature(owner, Marcher));
+        Assert.Contains(owner, i => i.Key == army.Id.ToString());
+    }
+
     [Fact]
     public async Task A_fleet_that_reaches_the_centre_of_a_guildmates_harbour_settlement_is_not_indexed_as_due_and_turns_round_on_time()
     {

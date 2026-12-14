@@ -140,7 +140,7 @@ public sealed class LeaderboardService(
         Guid worldId, List<(SettlementEntity Settlement, double Score)> scored, CancellationToken cancellationToken)
     {
         var labels = await LinkedRealmNames.ForAsync(
-            _dbContext, worldId, [.. scored.Select(x => x.Settlement)], cancellationToken).ConfigureAwait(false);
+            _dbContext, [.. scored.Select(x => x.Settlement)], cancellationToken).ConfigureAwait(false);
 
         return
         [

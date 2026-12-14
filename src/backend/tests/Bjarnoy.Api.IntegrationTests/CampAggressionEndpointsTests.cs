@@ -101,14 +101,16 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         var island = await db.Islands.SingleAsync(i => i.Id == setup.IslandId, Ct);
         island.Camps = [.. island.Camps, new CampRecord(hex.Q, hex.R, family, level, 0)];
         await db.SaveChangesAsync(Ct);
+
+        // Camps are cached per world and only change on reseed, which invalidates; planting one straight in the DB must do the same.
+        WorldIslandCaches.Invalidate(setup.WorldId);
     }
 
     private async Task SetCampStateAsync(Guid worldId, HexCoord hex, CampState state)
     {
         using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        db.CampStates.Add(CampStateEntity.FromDomain(worldId, hex, state));
-        await db.SaveChangesAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<CampService>().UpsertStateAsync(worldId, hex, state, Ct);
+        await scope.ServiceProvider.GetRequiredService<WorldDbContext>().SaveChangesAsync(Ct);
     }
 
     private static bool IsLand(string terrain) => terrain is "grass" or "forest" or "sand";
@@ -349,6 +351,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         var army = await MarchFarAsync(client, setup, count: 5);
         var campHex = new HexCoord(army.Movement!.Path[5].Q, army.Movement.Path[5].R);
         var camp = new Camp(campHex, CampFamilies.Wolfden, 1, TileOrientation.E);
+        await PlantCampAsync(setup, campHex);
         await SetCampStateAsync(setup.WorldId, campHex,
             CampState.Pristine(camp, GameNow()) with { CalmUntil = GameNow() + TimeSpan.FromHours(24) });
         await AmbushSiteAsync(setup, army);

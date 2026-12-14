@@ -124,7 +124,7 @@ public sealed class SettlementDueSource(
         }
         finally
         {
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class SettlementDueSource(
                 }
             }
 
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 
@@ -315,7 +315,7 @@ public sealed class SettlementDueSource(
         RealmIndex? realm = null;
         foreach (var camp in worldCamps)
         {
-            var next = await NextCampChangeAsync(world.Id, camp, now, realm, cancellationToken).ConfigureAwait(false);
+            var next = await NextCampChangeAsync(world.Id, camp, now, realm, null, cancellationToken).ConfigureAwait(false);
             realm = next.Realm;
             if (next.At is { } at)
             {
@@ -328,31 +328,33 @@ public sealed class SettlementDueSource(
     {
         // Nothing to write: the camp's garrison and calm are a function of time. The event tells the viewers to read them again.
         // Not a nudge: this pass returns the camp's replacement itself, a rescan would only find the same.
-        dbContext.Outbox.AddBroadcast(worldId, PushKind.Camps, nudge: false);
+        var islandId = item.RefId ?? throw new InvalidOperationException("A camp due item names its island.");
+        dbContext.Outbox.AddIslandBroadcast(worldId, islandId, PushKind.Camps, nudge: false);
         dbContext.Outbox.PublishNow();
 
-        var camp = (await camps.LoadCampsAsync(worldId, gameNow, item.RefId, cancellationToken: cancellationToken).ConfigureAwait(false))
+        var camp = (await camps.LoadCampsAsync(worldId, gameNow, islandId, cancellationToken: cancellationToken).ConfigureAwait(false))
             .FirstOrDefault(c => CampKey(c.Camp) == item.Key);
         if (camp is null)
         {
             return new DueOutcome(true, []);
         }
 
-        var next = await NextCampChangeAsync(worldId, camp, gameNow, null, cancellationToken).ConfigureAwait(false);
+        var next = await NextCampChangeAsync(worldId, camp, gameNow, null, camp.IslandId, cancellationToken).ConfigureAwait(false);
         return new DueOutcome(true, next.At is { } at ? [CampItem(camp, at)] : []);
     }
 
     /// <summary>
     /// The next change of <paramref name="camp"/> after <paramref name="now"/>. Whether a cleared camp is inside a realm decides if
-    /// it regrows, so the realm is loaded (once, and handed back for the next camp) only when the camp is cleared and empty.
+    /// it regrows, so the realm is loaded (once, and handed back for the next camp; <paramref name="realmIslandId"/> limits its buildings to the camp's island, null reads the world's) only when the camp is cleared and empty.
     /// </summary>
     private async Task<(DateTimeOffset? At, RealmIndex? Realm)> NextCampChangeAsync(
-        Guid worldId, WorldCamp camp, DateTimeOffset now, RealmIndex? realm, CancellationToken cancellationToken)
+        Guid worldId, WorldCamp camp, DateTimeOffset now, RealmIndex? realm, Guid? realmIslandId, CancellationToken cancellationToken)
     {
         var inside = false;
         if (camp.State.Snapshot.IsEmpty && camp.State.ClearedAt is not null)
         {
-            realm ??= await camps.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+            realm ??= await camps.LoadRealmAsync(
+                worldId, now, cancellationToken, realmIslandId is { } island ? [island] : null).ConfigureAwait(false);
             inside = realm.InsideRealm(camp.Camp.Coord);
         }
 

@@ -109,12 +109,11 @@ function detail(overrides: Partial<SettlementResponse> = {}): SettlementResponse
       { kind: 'tower', q: 2, r: 1, stacks: [], guests: [], holdsLand: true, holdsShips: false },
     ],
     trainingQueue: [],
-    runes: [],
     feast: null,
     nextFeast: null,
     quests: [],
     world: { state: 'running', running: true, acceptsCommands: true, gameTime: '2026-01-01T00:00:00Z' },
-    realm: [{ settlementId: 'settlement-1', discs: [{ q: 0, r: 0, radius: 1 }] }],
+    realm: [{ settlementId: 'settlement-1', discs: [{ q: 0, r: 0, radius: 1 }], held: [] }],
     ...overrides,
   };
 }

@@ -83,7 +83,7 @@ public sealed record Settlement
     public const int MaxTrainingPartsPerBuilding = 5;
 
     /// <summary>
-    /// The stacking cap on a shrine/rune bonus (issue #53): additive, then
+    /// The stacking cap on a shrine bonus: additive, then
     /// capped — no multiplicative chains, no diminishing returns in v1.
     /// </summary>
     public const double MaxEffectBonus = 0.5;
@@ -218,12 +218,6 @@ public sealed record Settlement
         [.. stacks.Where(s => s.Count > 0).GroupBy(s => s.Type).OrderBy(g => (int)g.Key).Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))];
 
     public IReadOnlyList<TrainingOrder> TrainingQueue { get; init; } = [];
-
-    /// <summary>
-    /// Runes this settlement holds — slotted into a shrine (<see cref="RuneInstance.SlottedAt"/>
-    /// is that shrine's hex) or sitting unslotted in storage.
-    /// </summary>
-    public IReadOnlyList<RuneInstance> Runes { get; init; } = [];
 
     /// <summary>
     /// The Town Square feast in progress, if any (<see cref="Feasts"/>). One at
@@ -837,7 +831,7 @@ public sealed record Settlement
             // Each completion changes the rate from its own instant, so a
             // building (or batch) finished an hour ago has applied for that
             // hour.
-            var (production, capacity) = BoostedTotals(buildings, Runes, terrainAt);
+            var (production, capacity) = BoostedTotals(buildings, terrainAt);
             resources = resources.WithRate(ApplyUpkeep(production * speedFactor, TotalOf(spotStacks), guestPool), capacity, eventTime);
 
             // A finished raze pays its refund after the re-rate, so it is capped by the storage left standing.
@@ -881,7 +875,7 @@ public sealed record Settlement
             }
         }
 
-        var (finalProduction, finalCapacity) = BoostedTotals(buildings, Runes, terrainAt);
+        var (finalProduction, finalCapacity) = BoostedTotals(buildings, terrainAt);
         finalProduction *= speedFactor;
 
         // Starvation is checked every settle, not only when something
@@ -1438,7 +1432,7 @@ public sealed record Settlement
     /// </param>
     /// <param name="realm">
     /// This settlement together with the same player's other settlements on its island, resolved by the chain rule
-    /// (<see cref="ConnectedRealm"/>): the hex has to lie inside the realm's connected discs, and only connected towers count
+    /// (<see cref="ConnectedRealm"/>): the realm has to hold the hex (<see cref="ConnectedRealm.Holds"/>), and only connected towers count
     /// against the tower limit. <see langword="null"/> resolves this settlement alone. When given, it must contain this
     /// settlement in its current state.
     /// </param>
@@ -1529,7 +1523,7 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.HexOccupiedByEndgameSite);
         }
 
-        if (!Territory.Claims(connected.AllDiscs, coord, giantIndex))
+        if (!connected.Holds(coord, giantIndex))
         {
             return BuildDecision.Rejected(BuildRejection.HexNotInSettlement);
         }
@@ -2047,7 +2041,7 @@ public sealed record Settlement
 
         buildings[index] = buildings[index] with { Level = level };
 
-        var (production, capacity) = BoostedTotals(buildings, Runes, terrainAt);
+        var (production, capacity) = BoostedTotals(buildings, terrainAt);
         var resources = Resources.WithRate(
             ApplyUpkeep(production * speedFactor, Garrison, guestStacks ?? []), capacity, now);
 
@@ -2195,7 +2189,7 @@ public sealed record Settlement
             return AdminBuildingEditResult.Rejected(AdminBuildingEditRejection.HexOccupiedByGiant);
         }
 
-        if (!Territory.Claims((realm ?? ConnectedRealm.Resolve([AsRealmSettlement()])).AllDiscs, coord, giantIndex))
+        if (!(realm ?? ConnectedRealm.Resolve([AsRealmSettlement()])).Holds(coord, giantIndex))
         {
             return AdminBuildingEditResult.Rejected(AdminBuildingEditRejection.HexNotInSettlement);
         }
@@ -2314,7 +2308,7 @@ public sealed record Settlement
 
         var edited = WithGarrisonAt(spot, target.Stacks.Where(s => s.Type != type).Append(new UnitStack(type, standing + delta)));
 
-        var (production, capacity) = BoostedTotals(Buildings, Runes, terrainAt);
+        var (production, capacity) = BoostedTotals(Buildings, terrainAt);
         var resources = Resources.WithRate(
             ApplyUpkeep(production * speedFactor, edited.Garrison.ToList(), guestStacks ?? []), capacity, now);
 
@@ -2352,7 +2346,7 @@ public sealed record Settlement
     {
         ArgumentNullException.ThrowIfNull(buildings);
 
-        var (production, capacity) = BoostedTotals(buildings, Runes, terrainAt);
+        var (production, capacity) = BoostedTotals(buildings, terrainAt);
         var resources = Resources.WithRate(
             ApplyUpkeep(production * speedFactor, Garrison, guestStacks ?? []), capacity, now);
 
@@ -2471,7 +2465,7 @@ public sealed record Settlement
         var resources = Resources;
         if (functionChanged)
         {
-            var (production, capacity) = BoostedTotals(buildings, Runes, terrainAt);
+            var (production, capacity) = BoostedTotals(buildings, terrainAt);
             resources = resources.WithRate(ApplyUpkeep(production * speedFactor, Garrison, guestStacks ?? []), capacity, now);
         }
 
@@ -2529,7 +2523,7 @@ public sealed record Settlement
         IReadOnlyList<UnitStack>? guestStacks,
         Func<HexCoord, Terrain>? terrainAt)
     {
-        var (production, capacity) = BoostedTotals(buildings, Runes, terrainAt);
+        var (production, capacity) = BoostedTotals(buildings, terrainAt);
         var resources = Resources.WithRate(
             ApplyUpkeep(production * speedFactor, Garrison, guestStacks ?? []), capacity, now);
 
@@ -2543,7 +2537,7 @@ public sealed record Settlement
 
     /// <summary>
     /// Net production (after garrison and guest upkeep) and capacity implied
-    /// by what currently stands, shrine favour and slotted runes included.
+    /// by what currently stands, shrine favour included.
     /// </summary>
     public (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) CurrentTotals(
         double speedFactor = 1.0, IReadOnlyList<UnitStack>? guestStacks = null, Func<HexCoord, Terrain>? terrainAt = null)
@@ -2552,132 +2546,18 @@ public sealed record Settlement
         return (ApplyUpkeep(production, Garrison, guestStacks ?? []), capacity);
     }
 
-    /// <summary>Boosted production and capacity of what stands (runes and terrain included), production times <paramref name="speedFactor"/>, before any upkeep.</summary>
+    /// <summary>Boosted production and capacity of what stands (terrain included), production times <paramref name="speedFactor"/>, before any upkeep.</summary>
     internal (ResourceAmounts GrossProduction, ResourceAmounts Capacity) GrossTotals(double speedFactor, Func<HexCoord, Terrain>? terrainAt)
     {
-        var (production, capacity) = BoostedTotals(Buildings, Runes, terrainAt);
+        var (production, capacity) = BoostedTotals(Buildings, terrainAt);
         return (production * speedFactor, capacity);
     }
 
-    /// <summary>Adds an unslotted rune to storage — a raid's spoils, a hex find, an offering's reward.</summary>
-    public Settlement GrantRune(RuneInstance rune)
-    {
-        ArgumentNullException.ThrowIfNull(rune);
-
-        return this with { Runes = [.. Runes, rune with { SlottedAt = null }] };
-    }
-
     /// <summary>
-    /// Slots an unslotted rune into the shrine standing on
-    /// <paramref name="shrineCoord"/>, and re-rates production/capacity from
-    /// <paramref name="now"/> exactly as a normal build completion would —
-    /// a slotted rune's boost must show up immediately, not only on the next
-    /// unrelated settle.
+    /// The combined favour of every shrine standing, capped at
+    /// <see cref="MaxEffectBonus"/> per kind.
     /// </summary>
-    /// <remarks>
-    /// v1 does not restrict which rune fits which god's shrine (issue #53's
-    /// "Odin accepts any rune" rule is, for now, every shrine's rule) —
-    /// domain-matching is deferred until there are enough gods for the choice
-    /// to matter. Call on an already-settled settlement, same as
-    /// <see cref="SetBuildingLevel"/>.
-    /// </remarks>
-    public SlotRuneResult SlotRune(
-        Guid runeId,
-        HexCoord shrineCoord,
-        DateTimeOffset now,
-        double speedFactor = 1.0,
-        IReadOnlyList<UnitStack>? guestStacks = null,
-        Func<HexCoord, Terrain>? terrainAt = null)
-    {
-        var rune = Runes.FirstOrDefault(r => r.Id == runeId);
-        if (rune is null)
-        {
-            return SlotRuneResult.Rejected(SlotRuneRejection.RuneNotFound);
-        }
-
-        if (rune.SlottedAt is not null)
-        {
-            return SlotRuneResult.Rejected(SlotRuneRejection.RuneAlreadySlotted);
-        }
-
-        var shrine = Buildings.FirstOrDefault(b => b.Coord == shrineCoord);
-        var occupied = Buildings.Any(b => b.Coord == shrineCoord);
-        if (!occupied || BuildingCatalogue.GodOf(shrine.Type) is null || shrine.Level < 1 || !shrine.IsFunctioning)
-        {
-            // Level 0 is the foundation stub Enqueue places while the shrine
-            // is still under construction (see BuildingCatalogue.Totals's own
-            // level < 1 skip) — it grants no favour yet, so it isn't a shrine
-            // to slot into.
-            return SlotRuneResult.Rejected(SlotRuneRejection.NoShrineOnHex);
-        }
-
-        var slots = ShrineCatalogue.Slots(shrine.Level);
-        var slottedCount = Runes.Count(r => r.SlottedAt == shrineCoord);
-        if (slottedCount >= slots)
-        {
-            return SlotRuneResult.Rejected(SlotRuneRejection.ShrineSlotsFull);
-        }
-
-        var runes = Runes
-            .Select(r => r.Id == runeId ? r with { SlottedAt = shrineCoord } : r)
-            .ToList();
-
-        return SlotRuneResult.Accept(WithRunes(runes, now, speedFactor, guestStacks, terrainAt));
-    }
-
-    /// <summary>
-    /// Returns a slotted rune to storage, and re-rates production/capacity
-    /// from <paramref name="now"/> — the counterpart to <see cref="SlotRune"/>.
-    /// </summary>
-    public UnslotRuneResult UnslotRune(
-        Guid runeId,
-        DateTimeOffset now,
-        double speedFactor = 1.0,
-        IReadOnlyList<UnitStack>? guestStacks = null,
-        Func<HexCoord, Terrain>? terrainAt = null)
-    {
-        var rune = Runes.FirstOrDefault(r => r.Id == runeId);
-        if (rune is null)
-        {
-            return UnslotRuneResult.Rejected(UnslotRuneRejection.RuneNotFound);
-        }
-
-        if (rune.SlottedAt is null)
-        {
-            return UnslotRuneResult.Rejected(UnslotRuneRejection.RuneNotSlotted);
-        }
-
-        var runes = Runes
-            .Select(r => r.Id == runeId ? r with { SlottedAt = null } : r)
-            .ToList();
-
-        return UnslotRuneResult.Accept(WithRunes(runes, now, speedFactor, guestStacks, terrainAt));
-    }
-
-    /// <summary>
-    /// Swaps in a new rune list and re-rates production/capacity from
-    /// <paramref name="now"/> — the shared tail of <see cref="SlotRune"/> and
-    /// <see cref="UnslotRune"/>, mirroring <see cref="WithBuildings"/>.
-    /// </summary>
-    private Settlement WithRunes(
-        List<RuneInstance> runes,
-        DateTimeOffset now,
-        double speedFactor,
-        IReadOnlyList<UnitStack>? guestStacks,
-        Func<HexCoord, Terrain>? terrainAt)
-    {
-        var (production, capacity) = BoostedTotals(Buildings, runes, terrainAt);
-        var resources = Resources.WithRate(
-            ApplyUpkeep(production * speedFactor, Garrison, guestStacks ?? []), capacity, now);
-
-        return this with { Runes = runes, Resources = resources };
-    }
-
-    /// <summary>
-    /// The combined favour of every shrine standing, plus every rune slotted
-    /// into one, capped at <see cref="MaxEffectBonus"/> per kind.
-    /// </summary>
-    private static ShrineEffect ActiveEffect(IEnumerable<PlacedBuilding> buildings, IReadOnlyList<RuneInstance> runes)
+    private static ShrineEffect ActiveEffect(IEnumerable<PlacedBuilding> buildings)
     {
         var total = ShrineEffect.Zero;
 
@@ -2685,9 +2565,9 @@ public sealed record Settlement
         {
             // Level 0 is the foundation stub while a shrine is still under
             // construction — BuildingCatalogue.Totals skips it the same way;
-            // ShrineCatalogue.Favour/Slots clamp their level argument to
-            // [1,5], so without this check a stub would grant full level-1
-            // favour and a rune slot before the shrine is actually built.
+            // ShrineCatalogue.Favour clamps its level argument to [1,5], so
+            // without this check a stub would grant full level-1 favour
+            // before the shrine is actually built.
             if (building.Level < 1 || !building.IsFunctioning)
             {
                 continue;
@@ -2700,12 +2580,6 @@ public sealed record Settlement
             }
 
             total += ShrineCatalogue.Favour(god.Value, building.Level);
-
-            var slots = ShrineCatalogue.Slots(building.Level);
-            foreach (var rune in runes.Where(r => r.SlottedAt == building.Coord).Take(slots))
-            {
-                total += RuneCatalogue.Effect(rune.Type, rune.Rarity);
-            }
         }
 
         return total.Capped(MaxEffectBonus, MaxEffectBonus, MaxEffectBonus);
@@ -2730,7 +2604,7 @@ public sealed record Settlement
     /// order that starts at once, at promotion for a waiting one — so the level
     /// at that moment counts and an order already running is never rescaled.
     /// </summary>
-    public double BuildTimeFactor => 1.0 - ActiveEffect(Buildings, []).BuildTimeReduction;
+    public double BuildTimeFactor => 1.0 - ActiveEffect(Buildings).BuildTimeReduction;
 
     /// <summary>
     /// Extra rings of fog vision from Odin's Ravens (<c>2 · level</c> of the
@@ -2738,32 +2612,32 @@ public sealed record Settlement
     /// settlement's own vision disc, to each tower's and to its travelling
     /// armies' (<see cref="World.FogVisionRadii"/>).
     /// </summary>
-    public int VisionBonusRings => ActiveEffect(Buildings, []).VisionBonusRings;
+    public int VisionBonusRings => ActiveEffect(Buildings).VisionBonusRings;
 
     /// <summary>
     /// This settlement's current attack bonus, as a percentage — the
     /// attacker-side counterpart to <see cref="BuildingCatalogue.TowerDefenseBonusPercent"/>,
-    /// sourced from standing shrine favour and slotted runes (Thor for land
+    /// sourced from standing shrine favour (Thor for land
     /// units, Njörd for ships — see <see cref="Shrines.ShrineCatalogue.Favour"/>).
     /// </summary>
     public double AttackBonusPercent(UnitClass unitClass)
     {
-        var effect = ActiveEffect(Buildings, Runes);
+        var effect = ActiveEffect(Buildings);
         return (unitClass == UnitClass.Ship ? effect.ShipAttackBonus : effect.LandAttackBonus) * 100;
     }
 
     /// <summary>
     /// <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>,
-    /// with shrine favour and slotted runes applied as a percentage on top —
+    /// with shrine favour applied as a percentage on top —
     /// the multiplicative layer, evaluated after that method's own
     /// radius boosts.
     /// </summary>
     private static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) BoostedTotals(
-        IEnumerable<PlacedBuilding> buildings, IReadOnlyList<RuneInstance> runes, Func<HexCoord, Terrain>? terrainAt)
+        IEnumerable<PlacedBuilding> buildings, Func<HexCoord, Terrain>? terrainAt)
     {
         var placed = buildings as IReadOnlyCollection<PlacedBuilding> ?? buildings.ToList();
         var (production, capacity) = BuildingCatalogue.Totals(placed, terrainAt);
-        var effect = ActiveEffect(placed, runes);
+        var effect = ActiveEffect(placed);
 
         var boostedProduction = new ResourceAmounts(
             production.Wood * (1 + effect.ProductionBonus.Wood),

@@ -127,18 +127,6 @@
     "hunt": "Hunt",
     "setupcamp": "Set up camp"
   },
-  "runes": {
-    "types": {
-      "fehu": "Fehu",
-      "jera": "Jera",
-      "othala": "Othala"
-    },
-    "rarities": {
-      "carved": "Carved",
-      "bound": "Bound",
-      "blooded": "Blooded"
-    }
-  },
   "guild": {
     "roles": {
       "leader": "Leader",

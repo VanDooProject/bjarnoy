@@ -29,7 +29,6 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
     public DbSet<TrainingOrderEntity> TrainingOrders => Set<TrainingOrderEntity>();
 
-    public DbSet<RuneInstanceEntity> Runes => Set<RuneInstanceEntity>();
 
     public DbSet<ArmyEntity> Armies => Set<ArmyEntity>();
 
@@ -127,6 +126,12 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     public DbSet<UserActivitySessionEntity> UserActivitySessions => Set<UserActivitySessionEntity>();
 
     public DbSet<PlayerExploredChunkEntity> PlayerExploredChunks => Set<PlayerExploredChunkEntity>();
+
+    public DbSet<RealmClaimCoverageEntity> RealmClaimCoverage => Set<RealmClaimCoverageEntity>();
+
+    public DbSet<WorldClaimStateEntity> WorldClaimStates => Set<WorldClaimStateEntity>();
+
+    public DbSet<PlayerRenownEntity> PlayerRenown => Set<PlayerRenownEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
