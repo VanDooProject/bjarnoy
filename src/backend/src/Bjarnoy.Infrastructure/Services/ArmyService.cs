@@ -2429,9 +2429,11 @@ public sealed class ArmyService(
             .Where(s => s.Id == targetId)
             .Select(s => new { s.UserId })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        // Read once: the same relations decide the friend check here and the ground of the fight below.
+        Func<Guid, Guid, GuildRelation>? relationOf = null;
         if (targetOwner is not null)
         {
-            var relationOf = await GuildRelations.LoadAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false);
+            relationOf = await GuildRelations.LoadAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false);
             if (!GuildRelations.AreHostile(relationOf, armyEntity.UserId, targetOwner.UserId))
             {
                 _logger.LogInformation(
@@ -2474,10 +2476,11 @@ public sealed class ArmyService(
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, armyEntity.World!, cancellationToken).ConfigureAwait(false);
 
         // Who holds the fight hex (the territory rule shared with field battles) decides which stat each side fights with.
-        var territory = await WorldTerritory.LoadAsync(
-            _dbContext, armyEntity.WorldId, await WorldGiants.IndexAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false), now, cancellationToken)
-            .ConfigureAwait(false);
         var defenderEntity = session.EntityOf(targetId);
+        var territory = await WorldTerritory.LoadAsync(
+            _dbContext, armyEntity.WorldId, await WorldGiants.IndexAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false), now,
+            [domain.FightHex(new HexCoord(defenderEntity.CentreQ, defenderEntity.CentreR))], cancellationToken, relationOf)
+            .ConfigureAwait(false);
 
         var seed = Random.Shared.Next();
         var arrival = Army.SettleArrival(

@@ -80,18 +80,20 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
         var worldId = army.WorldId;
         var homeA = domain.HomeSpot;
 
+        // Only armies that had left by now can have met this one by now (a meeting is never earlier than either army's departure),
+        // and only their units are needed: not their world or home settlement. Tracked, so a row already changed or removed
+        // earlier in this request shows as it stands.
         var candidates = await _dbContext.Armies
             .Include(a => a.Stacks)
-            .Include(a => a.World)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Buildings)
-            .AsSplitQuery()
             .Where(a => a.Id != army.Id
                 && !a.AtHome
                 && !a.IsSupporting
-                && a.WorldId == worldId)
+                && a.WorldId == worldId
+                && a.DepartedAt <= now)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        // Read only once a pair's routes actually meet.
+        Func<Guid, Guid, GuildRelation>? relationOf = null;
 
         (ArmyEntity Other, Army OtherDomain, Movement OtherMovement, HexCoord Hex, DateTimeOffset At)? earliest = null;
 
@@ -100,11 +102,6 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
             // Removed earlier in this request (wiped out in another battle or an ambush) but not saved yet: the query still returns
             // the tracked row, with the units it had before it fell.
             if (_dbContext.IsGone(other))
-            {
-                continue;
-            }
-
-            if (!GuildRelations.AreHostile(relationOf, army.UserId, other.UserId))
             {
                 continue;
             }
@@ -130,6 +127,12 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
                 continue;
             }
 
+            relationOf ??= await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+            if (!GuildRelations.AreHostile(relationOf, army.UserId, other.UserId))
+            {
+                continue;
+            }
+
             if (earliest is null || found.At < earliest.Value.At
                 || (found.At == earliest.Value.At && other.Id < earliest.Value.Other.Id))
             {
@@ -151,14 +154,14 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
         }
 
         var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, now, cancellationToken).ConfigureAwait(false);
+        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, now, [chosen.Hex], cancellationToken, relationOf).ConfigureAwait(false);
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var walls = await WorldBridges.RouteIndexAsync(
             _dbContext, worldId, sampler.TerrainAt,
             rivers.IsWide, chosen.At, cancellationToken).ConfigureAwait(false);
         var destroyed = Resolve(
-            army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, territory, sampler, rivers, walls);
+            army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, territory, sampler, army.World!.SpeedFactor, rivers, walls);
         return destroyed ? FieldBattleOutcome.ArmyDestroyed : FieldBattleOutcome.Fought;
     }
 
@@ -219,7 +222,7 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
     private bool Resolve(
         ArmyEntity armyA, Army domainA, Movement movementA,
         ArmyEntity armyB, Army domainB, Movement movementB,
-        HexCoord hex, DateTimeOffset at, WorldTerritory territory, TerrainSampler sampler,
+        HexCoord hex, DateTimeOffset at, WorldTerritory territory, TerrainSampler sampler, double speedFactor,
         RiverIndex rivers, LandRouteIndex walls)
     {
         var claimA = ClaimOf(armyA, hex, territory);
@@ -238,13 +241,13 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
             : plan.Winner == FieldBattleWinner.SideA
                 ? ApplyWin(domainA, movementA, plan.SideASurvivors, plan.LootTakenByWinner, plan.FoodRefillToWinner, at)
                 : ApplyLoss(armyA, domainA, hex, at, plan.SideASurvivors,
-                    plan.Winner == FieldBattleWinner.SideB ? TakenFromLoser(plan) : ResourceAmounts.Zero, sampler, rivers, walls);
+                    plan.Winner == FieldBattleWinner.SideB ? TakenFromLoser(plan) : ResourceAmounts.Zero, sampler, speedFactor, rivers, walls);
         Army? updatedB = plan.SideBSurvivors.Sum(u => u.Count) <= 0
             ? null
             : plan.Winner == FieldBattleWinner.SideB
                 ? ApplyWin(domainB, movementB, plan.SideBSurvivors, plan.LootTakenByWinner, plan.FoodRefillToWinner, at)
                 : ApplyLoss(armyB, domainB, hex, at, plan.SideBSurvivors,
-                    plan.Winner == FieldBattleWinner.SideA ? TakenFromLoser(plan) : ResourceAmounts.Zero, sampler, rivers, walls);
+                    plan.Winner == FieldBattleWinner.SideA ? TakenFromLoser(plan) : ResourceAmounts.Zero, sampler, speedFactor, rivers, walls);
 
         var destroyedA = ApplyOrRemove(armyA, updatedA, movementA, at);
         var destroyedB = ApplyOrRemove(armyB, updatedB, movementB, at);
@@ -324,7 +327,7 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
         ArmyEntity loser,
         Army domain, HexCoord hex, DateTimeOffset at,
         IReadOnlyList<UnitStack> survivors, ResourceAmounts lootTakenFromThisSide,
-        TerrainSampler sampler, RiverIndex rivers, LandRouteIndex walls)
+        TerrainSampler sampler, double speedFactor, RiverIndex rivers, LandRouteIndex walls)
     {
         var home = domain.Home;
 
@@ -334,7 +337,7 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
             Loot = (domain.Loot - lootTakenFromThisSide).ClampToZero(),
         };
 
-        return afterLosses.ForceFieldRetreat(at, hex, home, sampler.TerrainAt, loser.World!.SpeedFactor, rivers.IsRiver, rivers.IsWide,
+        return afterLosses.ForceFieldRetreat(at, hex, home, sampler.TerrainAt, speedFactor, rivers.IsRiver, rivers.IsWide,
             walls.ForOwner(loser.WallOwnerKey),
             provisionsAtBattle: domain.ProvisionsAt(at));
     }
