@@ -157,12 +157,12 @@ public sealed class ClaimHoldersEndpointsTests : IAsyncLifetime
         await PlantAsync(worldId, otherIsland.Id, new HexCoord(otherIsland.StartPositions[0].Q, otherIsland.StartPositions[0].R), 2);
 
         // An island the caller has not seen adds nothing; the own island is always read, whatever the query names.
-        var resolvesBefore = ResolvedClaimsCache.Shared.IslandResolves;
         var response = await HoldersAsync(client, worldId, Guid.NewGuid().ToString());
 
         Assert.Contains(response.Holders, h => h.SettlementId == own.Id);
         Assert.Contains(response.Holders, h => h.SettlementId == neighbourId);
-        Assert.Equal(1, ResolvedClaimsCache.Shared.IslandResolves - resolvesBefore);
+        // The other island has no claim state row: a resolve of it would be cached under the empty version.
+        Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, otherIsland.Id, Guid.Empty, out var other));
 
         // An empty query names no extra island: the caller's own island alone.
         var none = await HoldersAsync(client, worldId, "");
