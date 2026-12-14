@@ -208,8 +208,11 @@ its `EntityResources` did exactly this — and it buys three things:
 - **Downtime is harmless.** A process that was dead for six hours comes back to
   a world exactly as far along as the clock says. There are no missed ticks to
   reconcile because there were never any ticks.
-- **An idle world costs nothing.** Ten thousand settlements nobody is looking at
-  do no work. Cost scales with reads, not with world size.
+- **An idle world costs very little.** Settling stays a read-time calculation, so
+  a world nobody looks at is never recomputed on a timer. The only standing work
+  is the due schedulers (see "Due schedulers"): one index of the next due instant per
+  world, rescanned every 10 minutes, which wakes the same settle code a read would
+  have run. Cost scales with what is actually due, not with world size.
 - **Offline players are not special-cased.** Someone returning after two days is
   one subtraction away from the right answer.
 
@@ -293,6 +296,144 @@ terms, and production resumes only once the credited time is served. It does
 the last settled stock when asked for an earlier instant, so a player never
 watches resources disappear. Grace is a delay, not a confiscation.
 
+## Push stream
+
+`GET /api/v1/worlds/{worldId}/events` is a server-sent event stream per (world, owner). It carries invalidations only,
+never data: the client refetches through the existing endpoints. The caller is resolved like the report endpoints
+(`X-Owner-Id` or the signed-in account's realm; 400 / 403 / 404 otherwise). It starts with `resync`, sends a `ping` after
+25 s of quiet (both carry the server's clock, unix ms, as their data; the client keeps its offset to it and projects army
+legs, e.g. the fog trail timer, with the server's time; other events have no data), and ends when the JWT or the API key it was opened with expires (a request whose JWT has already run out
+gets a 401 before streaming; the client refreshes the token once and reconnects). Limits: 5 streams per realm and 32 per
+client address (after forwarded headers); one more is refused with a 429 and the open ones stay. An API key that is
+revoked while its stream is open is not noticed; the stream ends at the key's expiry.
+
+Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`,
+`fog` (what the owner sees and has explored: the fog window and its overview) and `resync` ("refresh everything", also sent
+when a subscriber's queue of 64 overflowed). `foreignArmies` is published by the army scheduler's sight items and by
+`GuildService` when a treaty is made or broken and when a member of a guild with a treaty joins, leaves or is kicked (to the partner guilds' realms); owner `foreignArmies` events are throttled to one per second per (world,
+owner), the first immediate and later ones folded into one trailing event.
+
+Phase 1 removed the reports poll, phase 2a the renown and trade polls (trade deliveries and offer expiry are now settled by
+the settlement due scheduler, which publishes `trade`), phase 3 the live poll (settlements, armies, camps, fog) and the 30 s fog
+overview poll: live mode polls nothing. The client refetches the fog overview on `fog`, `armies` and `resync`, and the fog
+window also at the next hex an army of its own or a guildmate's crosses inside it (the server publishes no event per hex; the
+window is refetched at least 1 s apart). The client projects the renown total from `perHour`
+between refetches. `worldSettlements` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
+world (leading edge immediate, later ones folded into one trailing event); the other owner events are never throttled. The reports badge on the `/docs` pages loads on mount
+only and is not refreshed by the stream.
+
+How an event gets out:
+
+- `IEventBus` routes by world and owner; a `null` owner is a world broadcast. `Push:Bus` picks the implementation (below).
+- Services never publish straight to the bus. They add events to the context's `db.Outbox` (one outbox per context:
+  world and account). A `PushOutboxInterceptor` (an EF `SaveChangesInterceptor`) hands them over after a successful
+  `SaveChanges`; inside a unit of work they wait for the commit and are dropped on rollback; a failed save keeps them
+  for the save that follows (a caller may catch the failure and save again), and a context disposed with events waiting
+  takes them along. A unit of work commits both contexts (world first, then account) before either publishes, so a
+  client that refetches on a push sees the account rows too; then the world's, then the account's events go out. If the
+  account commit fails after the world commit, the world's events (and after-commit actions) still go out, the
+  account's are dropped. In each context the events are published before the after-commit actions run. Row changes that always mean an event (new reports, settlements, trade offers,
+  camp rows) are derived from the change tracker in the same interceptor.
+- `ExecuteUpdate` bypasses the change tracker: add the event and call `db.Outbox.PublishNow()` after it.
+- The shared settle path (`LinkedGroupSession.WriteBackCore`) publishes only when something was really due. A read that
+  finds nothing to settle must publish nothing, otherwise the client's refetch would trigger itself.
+
+Bus (`Push:Bus`): `PgNotify` (default in `Bjarnoy.Api/appsettings.json`) or `InProcess` (the API integration test factory and
+the unit tests; synchronous delivery, `RecordingEventBus` decorates whichever bus is registered).
+
+- `PgNotifyEventBus.Publish` only queues: one sender loop (`PgNotifySender`, bounded queue of 10,000) sends the events with
+  `SELECT pg_notify(@c, @p)` in an `NpgsqlBatch` on a pooled connection (`Application Name=bjarnoy-push-send`), after the
+  commit that made them true (outbox semantics unchanged). The publisher delivers nothing locally.
+- `PgNotifyListener` holds a dedicated, unpooled connection (`bjarnoy-push-listen`, keepalive 15 s) that `LISTEN`s on the
+  channel `bjarnoy_push` (`Push:Channel`) and runs every received event through the node's `InProcessEventBus`: nudges for the
+  due schedulers (`DueNudges`, so a nudge from one node reaches the schedulers of every node; the `Nudge` flag travels in the
+  payload), the throttles (receiving side only: a client gets at most one leading and one trailing event per window however
+  many nodes publish) and delivery to the local streams. Stream limits stay per node.
+- Payload: `{"v":1,"n":"<node>","t":<unixMs>,"e":[["<world>","<owner|null>","<kind>",1|0],...]}`, packed below 7,500 bytes
+  (PostgreSQL refuses 8,000), split above. An unknown `v` or an unreadable payload is counted, logged and answered with a
+  `resync` for the worlds it names (all local worlds when none can be read) and a rescan by the schedulers.
+- Failures: the listener reconnects at once, then with a backoff of 1 s doubling to 30 s; once LISTEN is back after a failure
+  the schedulers rescan every world (`DueNudges.NotifyAllWorlds`, still held to the scan interval) and every local stream gets
+  a `resync`. The first successful LISTEN raises the same signal, because streams can open before it completes. When a send fails the sender retries the batch with the same
+  backoff while the queue fills; what overflows is dropped and, after the next successful send, one `resync` broadcast per lost
+  world is sent. On shutdown the queue is flushed for up to 2 s. A crash between commit and NOTIFY loses those events; the next
+  event, a reconnect `resync` or the 10-minute reconcile covers it.
+- LISTEN needs a direct or session-pooled connection: behind a transaction-pooling PgBouncer the listener would never hear
+  anything. The listener must use the primary (a NOTIFY can beat a read replica's replay).
+- Metrics (meter `Bjarnoy.Push`): `notify_sent`, `notify_bytes`, `notify_failures`, `send_queue`, `events_lost`,
+  `listener_connected`, `listener_reconnects`, `notify_received`, `payload_rejected`, `notify_lag` (`origin` self or other),
+  `events_delivered`; `events_published` is counted once per event in the cluster, by the publishing node.
+- Health: the check `push-bus` is Degraded (not Unhealthy, not tagged `live`) when the listener has been down for more than 30 s.
+- Until the `world-worker` exists, extra API replicas set `DueSchedulers__Enabled=false`; one node runs the schedulers.
+
+Adding a publisher: call `db.Outbox.Add(worldId, ownerId, PushKind.X)` (or `AddBroadcast`) in the service method that
+writes. Every mutating endpoint needs a test that the event is published: use `RecordingEventBus` (`factory.Events`) in the
+integration tests, see `PushPublishTests`. Metrics are in the `Bjarnoy.Push` meter.
+
+### Due schedulers
+
+Lazy settling means nothing happens until somebody reads. To push an event when something becomes due without a client
+reading (a build finishing, a shipment arriving), a `DueScheduler<TSource>` (`BackgroundService`, `Bjarnoy.Infrastructure/Scheduling`)
+keeps an in-memory index of the next due instants per world and, when one passes, runs the same settle code a read would
+and publishes the resulting events. It never settles by any rule of its own.
+
+- An `IDueSource` has `ScanAsync(worldId, ownerId?)` (which items will become due, as `DueItem(kind, key, dueAt)`) and
+  `ProcessAsync(worldId, item, gameNow)` (settle it; return a replacement item if the next step is known).
+  `SettlementDueSource` covers build, train, feast, starve, linked (pooled food of a linked realm), decay, shipment,
+  lostshipment, offer and camp items; settle paths are `SettlementService.GetGroupAsync` (all realm kinds), `TradeService.SettleDeliveriesAsync`,
+  `SettleExpiriesAsync`, and a `camps` broadcast for camps.
+- Triggers: a 30 s wake cap, a full rescan every 10 minutes (reconcile) and nudges from the bus (`DueNudges`): an owner event
+  rescans that owner; a `resync` or a `trade` or `camps` broadcast rescans the world, at most once per 10 s (a
+  `worldSettlements` broadcast and the scheduler's own camp announcement nudge nothing, army events do not nudge the settlement
+  scheduler). Worlds whose clock `FreezesTime` are skipped; Locked worlds run.
+- Per item: its own scope, `ConcurrentWriteExecutor` for the write, `ChangeTracker.Clear`; at most 200 items per world and
+  iteration; failing items back off from 5 s to 5 min. Worlds are isolated from each other's failures.
+- `LinkedStore.NextEventAt()` and `CampState.NextChangeAt` are the pure predictions; `LinkedStore.SettleTo` steps by the same
+  `NextEventAt`. Feast ends, decay and a lone settlement's starvation are predicted from their rows with the same domain
+  functions, and the scan of several settlements on one island is not a link: it loads them at their latest `SettledAt`, adds a
+  `linked` item only for a real component and a `starve` item for each member that is in none. A prediction can still be
+  wrong; an item that is due again right after it was settled backs off and counts in `.stuck`.
+- Config: `DueSchedulers:Enabled` (default true; the API integration test factory sets it false, `DueSchedulersEnabled = true`
+  turns it on). Tests call `ProcessWorldAsync(worldId)` of the scoped service or `DueEngine.IterateAsync` with a `FakeTimeProvider`.
+- Metrics, meter `Bjarnoy.Scheduling` (tag `scheduler`): `bjarnoy.due.settled` (kind), `.conflicts`, `.failures`, `.stuck`,
+  `.wakeups` (reason due, cap, nudge), `.lag` (game seconds late), `.scan_duration` (scope full or owner), `.pending` (gauge).
+
+The army scheduler (`ArmyDueSource`, scheduler name `army`, no second loop) uses the same engine. `ScanAsync` loads the
+world's in-field armies, gatherings, guild relations, camps, docks and risen land and takes each army's next instant from the
+pure `Bjarnoy.Domain.Armies.ArmyDue.NextAt`, which composes the existing predictors (`Army.SettleTo` edges, `Army.StarvesAt`,
+`MovementOccupancy.EarliestMeeting`, `CampAmbush.FindEarliest`, `WallEncounters.FindEarliest`, `Movement.RisenLandEncounterAt`,
+`BeachCamp.ScaledBuildDuration`). Kinds: `battle` (attack and raid arrival), `hunt`, `found`, `camp` (arrival plus build time),
+`support`, `arrive`, `join`, `turn`, `fold` (return home), `starve`, `field` (field battle), `ambush`, `wall`, `risen`, `gather`
+(gathering departure). Every army kind settles through `ArmyService.SettleDueAsync(worldId, armyIds, now)` (each army in its
+own executor attempt, then `SettleAndFoldAsync` and `SaveAsync`, which publishes); `gather` uses `SettleDueGatheringsAsync`.
+Field-battle pair times are cached in `ArmyDueCache` keyed by both armies' `Version`, after a route bounding-box and
+time-window prefilter. An army owner event rescans that owner; `resync`, `camps` and `worldSettlements` broadcasts rescan
+the world (a wall encounter for an already-standing wall is due at once).
+
+Sight (`SightIndex`, `SightScanner`, phase 3; `docs/plans/push-channel-phase3.md`): the same scans also fill a per-world index of
+the sight groups (`SightGroups`: a guild, or an owner alone), their standing sight (`RealmSight`: settlement and connected
+tower rings), the armies in the field with their active leg, the fog chunks they touch, the unseen islands and the rival claim
+zones. Only the scheduler writes it; request paths never read it. Items: `sight` (key armyId; due at the next instant the
+army enters, crosses an edge inside, or leaves somebody's sight, `ArmySight.Next`; publishes `foreignArmies` to the viewers
+before and after), `seen` (an indexed army's `Version` changed or it vanished: `foreignArmies` to the groups that saw its old
+or see its new position), `explore` (the army's disc reaches an unseen island or a rival zone: `camps` or `worldSettlements`
+to its group) and `vision` (a group's standing sight or members changed: `foreignArmies`, `fog`, `camps`, `worldSettlements`
+to the old and new members). They write nothing: they publish straight through `IEventBus` with `Nudge: false`, outside
+`ConcurrentWriteExecutor`, and `fog` never nudges a scheduler. Metric `bjarnoy.sight.published` (tag `kind`). A guild change
+reaches the index with the world rescan its broadcast causes, so a membership change takes effect with up to 10 s lag.
+
+`ArmyEntity.Version` and `CampStateEntity.Version` are concurrency tokens, bumped in `GameDbContext.BumpConcurrencyTokens` like
+`SettlementEntity.Version` (a changed unit stack counts as a change of its army). Two settles of the same army, a request and the
+scheduler, race on them: the loser retries in `ConcurrentWriteExecutor`, sees the army already settled and writes nothing, so a
+hunt or an ambush yields exactly one report. The `camp_states` primary key violation is retryable
+too (two settles creating the same camp state).
+
+Adding a due kind: add the item to `SettlementDueSource.ScanAsync` (or a new `IDueSource` registered with
+`AddDueScheduler<T>` for another scheduler such as the army one), settle it in `ProcessAsync` through the existing service
+method, make sure that method publishes through `db.Outbox`, and add a scenario to `DueSchedulerTests`. Not covered by
+the settlement source: ownerless-building decay (the 15-minute `RealmStateHostedService` handles it). Shipments whose
+destination was deleted are a `lostshipment` item (`TradeService.SettleLostShipmentsAsync` for the sender, due at `ArrivesAt`).
+
 ## API
 
 `/api/v1/…`, with an OpenAPI document and a Scalar UI at `/scalar` in
@@ -315,10 +456,18 @@ development.
 | `GET /api/v1/settlements/{id}` | a settlement as of now, completing what its queue owed; owner only. `realm` lists every settlement of its realm (the owner's settlements on that island, itself first) with the connected claim discs the chain rule gives each (`ConnectedRealm`, economy.md section 5); the live client draws the realm's border from it. For the oldest member of a linked realm the read is the whole realm: pooled stock, summed construction slots, every member's buildings, the merged queue; a newer member's read has its own buildings and garrison, the pooled stock and `realmId` of the oldest (the client redirects to it). `linkedMemberIds` lists the group |
 | `POST /api/v1/settlements/{id}/builds` | queue a building |
 | `GET /api/v1/buildings` | the catalogue: costs, durations, allowed terrain |
-| `POST /api/v1/messages` | send a direct message to another player |
-| `GET /api/v1/messages/conversations` | the caller's conversations, most recently active first |
-| `GET /api/v1/messages/conversations/{userId}` | message history with one other player |
-| `POST /api/v1/messages/conversations/{userId}/read` | mark that player's messages as read |
+| `GET /api/v1/conversations` | the caller's conversations (guild chat, groups, direct chats), newest message first; unread per row |
+| `GET /api/v1/conversations/unread-count` | unread messages over all conversations |
+| `POST /api/v1/conversations/direct` | the direct chat with another player, created on first use |
+| `POST /api/v1/conversations/groups` | start a group (members of the caller's guild and of allied guilds, at most 20 with the caller), or get the existing one for the same members |
+| `POST /api/v1/conversations/report-previews` | the cards a message with these reports would show (same builder as the message list, same checks as sending, at most 10); nothing is sent |
+| `GET /api/v1/conversations/group-candidates` | the players a group may be started with: members of the caller's guild and of guilds allied to it, with their guild's tag; 403 without a guild |
+| `GET /api/v1/conversations/{id}` | one conversation, with every member |
+| `DELETE /api/v1/conversations/{id}/members/me` | leave a group |
+| `GET /api/v1/conversations/{id}/messages` | the messages, newest first, with shared report cards |
+| `POST /api/v1/conversations/{id}/messages` | send a message, optionally with shared reports |
+| `POST /api/v1/conversations/{id}/read` | mark the conversation read |
+| `GET /api/v1/conversations/{id}/attachments/{attachmentId}` | a shared report in full, from the sharer's side |
 | `POST /api/v1/messages/{id}/report` | report a message to moderation |
 | `GET /api/v1/admin/reports` | the moderation queue (Admin only) |
 | `POST /api/v1/admin/reports/{id}/resolve` | resolve or dismiss a report (Admin only) |
@@ -439,8 +588,27 @@ Three things feed it, from most to least authoritative:
   and focused but isn't triggering any other API call — the other two
   signals cover everything else.
 
-All three write through the same `IUserActivityTracker` (`UserActivityService`),
-so there is one code path, one throttle, one session-boundary rule.
+All three go through the same `IUserActivityTracker` (`UserActivityService`),
+so there is one code path and one session-boundary rule.
+
+`TrackAsync` does not touch the database. It records the ping in
+`UserActivityBuffer`, a singleton in-memory dictionary that keeps, per user, the
+first and the last instant seen since the last flush. `UserActivityFlusher`
+writes the buffer in one batch: it loads the affected users' `UserActivityEntity`
+rows and their newest session rows with one query each, applies the rules above
+(`LastActiveAtUtc` only moves forward; a session is extended when the batch's
+first ping is within `GapThreshold` of its `LastSeenAtUtc`, otherwise a new
+session opens) and commits once. Nothing is queried when the buffer is empty.
+If the write fails (a database error, or another API node inserting the same
+user's row first), the entries go back into the buffer and the next flush
+retries them.
+
+`UserActivityFlushHostedService` runs the flusher every `FlushInterval` and once
+more on graceful shutdown, so a clean stop loses nothing. The buffer exists once
+per API node and is lost on a crash or kill: at most one `FlushInterval` of
+last-active data. Only the admin statistics read this data, so that loss is
+accepted. `UserActivity:FlushEnabled=false` switches the hosted loop off (the
+integration test host does, and calls `UserActivityFlusher.FlushAsync` by hand).
 
 ### Configuration
 
@@ -450,7 +618,7 @@ convention as `JwtOptions`):
 | Option | Default | Meaning |
 |---|---|---|
 | `GapThreshold` | 30 minutes | How long a gap between pings still counts as the same session. |
-| `ThrottleInterval` | 60 seconds | At most one database write per user per interval — every `TrackAsync` call inside the window is a no-op. |
+| `FlushInterval` | 60 seconds | How often the in-memory pings are written to the database in one batch. A crash loses at most this much last-active data. |
 | `RetentionDays` | 180 days | How long a session row survives before `UserActivityRetentionService` may prune it. |
 
 Override any of them the usual way, e.g. in `appsettings.json` or via
@@ -462,10 +630,10 @@ environment variables:
 
 `UserActivityRetentionHostedService` sweeps hourly and deletes sessions past
 `RetentionDays`; it never touches `UserActivityEntity`, which has no age to
-prune — it is just overwritten by the next ping. Per this repo's CLAUDE.md,
-the throttle and the retention sweep are real production behavior, not a
-branch on whether this is a test run: a test that wants to see a second write
-advances the injected `TimeProvider` past the interval instead.
+prune — it is just overwritten by the next flush. Per this repo's CLAUDE.md,
+the batching and the retention sweep are real production behavior, not a
+branch on whether this is a test run: a test that wants to see the write calls
+`UserActivityFlusher.FlushAsync` and moves time with the injected `TimeProvider`.
 
 ### Admin UI and endpoints
 

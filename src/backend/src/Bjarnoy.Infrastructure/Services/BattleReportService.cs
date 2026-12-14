@@ -18,9 +18,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// data-availability level the issue's design doc asks for, not a full
 /// unread-count/inbox UX (that is frontend work, out of scope).
 /// </remarks>
-public sealed class BattleReportService(GameDbContext dbContext)
+public sealed class BattleReportService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     public Task<BattleReportEntity?> GetAsync(Guid reportId, CancellationToken cancellationToken = default) =>
         _dbContext.BattleReports

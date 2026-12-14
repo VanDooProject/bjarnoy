@@ -22,28 +22,14 @@ namespace Bjarnoy.Infrastructure.Services;
 /// practice without needing a continuous accrual model.
 /// </para>
 /// <para>
-/// Deliberate v1 scope decision, worth calling out: issue #55 §3 describes
-/// renown as "account-level", read here (matching Travian's own per-server
-/// culture points) as "one account-wide figure per world a player plays in",
-/// not literally summed across every world on the server —
-/// <see cref="Entities.UserEntity.RenownTotal"/> is a single column with no
-/// per-world split, so <see cref="AccrueAsync"/> always scopes both the
-/// building-level sum and the elapsed-time checkpoint to
-/// <paramref name="worldId"/>'s own settlements and game clock. A player
-/// who founds settlements in <em>more than one</em> world at once (rare, and
-/// nothing else in this codebase's "one settlement per player per world"
-/// model particularly anticipates it either) shares one checkpoint across
-/// both worlds' independently-speed-factored clocks: whichever world's clock
-/// last advanced the checkpoint effectively "wins" until the other catches
-/// up to it, which under- rather than over-counts renown — never incorrectly
-/// grants an extra settlement slot. A real per-(user, world) row is the
-/// straightforward fix if simultaneous multi-world play turns out to matter;
-/// not built here to avoid a second migration/entity for a narrow edge case.
+/// Renown is kept per player per world (<see cref="PlayerRenownEntity"/>, table <c>player_renown</c>): the building-level
+/// sum, the feasts and the elapsed-time checkpoint all belong to one world, so a player in two worlds has two independent
+/// totals. A missing row means a total of 0 accruing from the player's first settlement in the world; the first accrual creates it.
 /// </para>
 /// </remarks>
-public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProvider)
+public sealed class RenownService(WorldDbContext worldDb, TimeProvider timeProvider)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _worldDb = worldDb;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
@@ -59,11 +45,8 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
     /// </summary>
     public async Task<double> AccrueAsync(Guid userId, Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken).ConfigureAwait(false);
-        if (user is null)
-        {
-            return 0;
-        }
+        var row = await _worldDb.PlayerRenown
+            .FirstOrDefaultAsync(r => r.WorldId == worldId && r.UserId == userId, cancellationToken).ConfigureAwait(false);
 
         var totalLevels = await CountBuildingLevelsAsync(userId, worldId, cancellationToken).ConfigureAwait(false);
 
@@ -71,26 +54,54 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
 
         var speedFactor = await GetSpeedFactorAsync(worldId, cancellationToken).ConfigureAwait(false);
 
-        var account = new RenownAccount { Total = user.RenownTotal, SettledAt = user.RenownSettledAt == default ? now : user.RenownSettledAt };
+        var account = new RenownAccount { Total = row?.Total ?? 0, SettledAt = row?.SettledAt ?? await FirstFoundedAtAsync(userId, worldId, now, cancellationToken).ConfigureAwait(false) };
         var settled = account.SettleTo(now, totalLevels, speedFactor);
         settled = settled with { Total = settled.Total + feastRenown };
 
-        // One SaveChanges carries both the account's new total and the
-        // settlements' zeroed PendingFeastRenown (CollectFeastRenownAsync), so
-        // a feast's renown is credited exactly once.
-        if (settled.Total != user.RenownTotal || settled.SettledAt != user.RenownSettledAt || _dbContext.ChangeTracker.HasChanges())
+        // The row and the settlements' zeroed PendingFeastRenown (CollectFeastRenownAsync) live in the same world
+        // context: one save, and only when something changed.
+        if (row is null)
         {
-            user.RenownTotal = settled.Total;
-            user.RenownSettledAt = settled.SettledAt;
-            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            _worldDb.PlayerRenown.Add(new PlayerRenownEntity
+            {
+                WorldId = worldId,
+                UserId = userId,
+                Total = settled.Total,
+                SettledAt = settled.SettledAt,
+            });
+        }
+        else
+        {
+            row.Total = settled.Total;
+            row.SettledAt = settled.SettledAt;
+        }
+
+        if (_worldDb.ChangeTracker.HasChanges())
+        {
+            await _worldDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return settled.Total;
     }
 
+    /// <summary>
+    /// Where a player's accrual starts when they have no renown row yet: the founding of their oldest settlement in
+    /// <paramref name="worldId"/> (so renown does not wait for the first read to start counting), else <paramref name="now"/>.
+    /// </summary>
+    private async Task<DateTimeOffset> FirstFoundedAtAsync(Guid userId, Guid worldId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var founded = await _worldDb.Settlements.AsNoTracking()
+            .Where(s => s.UserId == userId && s.WorldId == worldId)
+            .Select(s => (DateTimeOffset?)s.FoundedAt)
+            .OrderBy(f => f)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+        return founded is { } at && at < now ? at : now;
+    }
+
     /// <summary>Total building levels across the player's settlements in <paramref name="worldId"/> — what renown accrues against.</summary>
     private async Task<int> CountBuildingLevelsAsync(Guid userId, Guid worldId, CancellationToken cancellationToken) =>
-        await _dbContext.Settlements
+        await _worldDb.Settlements
             .Where(s => s.UserId == userId && s.WorldId == worldId)
             .SelectMany(s => s.Buildings)
             .SumAsync(b => (int?)b.Level, cancellationToken).ConfigureAwait(false) ?? 0;
@@ -101,7 +112,7 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
     /// 1.0 (also when the world is not found).
     /// </summary>
     private async Task<double> GetSpeedFactorAsync(Guid worldId, CancellationToken cancellationToken) =>
-        await _dbContext.Worlds.AsNoTracking()
+        await _worldDb.Worlds.AsNoTracking()
             .Where(w => w.Id == worldId)
             .Select(w => (double?)(w.RenownFollowsSpeed ? w.SpeedFactor : 1.0))
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) ?? 1.0;
@@ -127,7 +138,7 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
     /// </summary>
     public async Task<double> GetPendingFeastRenownAsync(Guid userId, Guid worldId, CancellationToken cancellationToken = default)
     {
-        var rows = await _dbContext.Settlements
+        var rows = await _worldDb.Settlements
             .AsNoTracking()
             .Where(s => s.UserId == userId && s.WorldId == worldId)
             .Select(s => new { s.PendingFeastRenown, s.FeastEndsAt, s.FeastRenownGain })
@@ -148,7 +159,7 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
     {
         // The end instant is compared here, not in the query (a leftover
         // from SQLite support; can move into SQL).
-        var owed = await _dbContext.Settlements
+        var owed = await _worldDb.Settlements
             .Where(s => s.UserId == userId && s.WorldId == worldId
                 && (s.PendingFeastRenown > 0 || s.FeastEndsAt != null))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -171,12 +182,12 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
         return total;
     }
 
-    /// <summary>Renown total, without accruing further — for display alongside other already-fresh data.</summary>
-    public async Task<double> GetAsync(Guid userId, CancellationToken cancellationToken = default)
+    /// <summary>The player's stored renown total in <paramref name="worldId"/>, without accruing further — for display alongside other already-fresh data.</summary>
+    public async Task<double> GetAsync(Guid userId, Guid worldId, CancellationToken cancellationToken = default)
     {
-        var total = await _dbContext.Users
-            .Where(u => u.Id == userId)
-            .Select(u => (double?)u.RenownTotal)
+        var total = await _worldDb.PlayerRenown.AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.UserId == userId)
+            .Select(r => (double?)r.Total)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         return total ?? 0;
@@ -187,7 +198,7 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
     {
         // Feasts end in the world's game time, so the wall clock is mapped
         // through the world's clock (identical at speed 1.0).
-        var world = await _dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken)
+        var world = await _worldDb.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken)
             .ConfigureAwait(false);
         var wall = _timeProvider.GetUtcNow();
         var now = world is null ? wall : world.ToClock().ToGameTime(wall);

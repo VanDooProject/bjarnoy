@@ -33,8 +33,8 @@ public sealed class CampServiceTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private static WorldEntity NewWorld() => new() { Name = $"w-{Guid.NewGuid():N}", MaxPlayers = 100 };
 
@@ -181,11 +181,11 @@ public sealed class CampServiceTests : IDisposable
         var (home, homeUser) = NewSettlement(world.Id, island.Id, 0, 0,
             new PlacedBuildingEntity { Q = 1, R = 0, Type = BuildingType.Farm, Level = 1 });
         var (far, farUser) = NewSettlement(world.Id, island.Id, 100, 0);
-        db.Users.AddRange(homeUser, farUser);
+        db.AddUsers(homeUser, farUser);
         db.Settlements.AddRange(home, far);
         await db.SaveChangesAsync(Ct);
 
-        var realm = await new CampService(db).LoadRealmAsync(world.Id, Ct);
+        var realm = await new CampService(db).LoadRealmAsync(world.Id, DateTimeOffset.UtcNow, Ct);
 
         Assert.True(realm.InsideRealm(new HexCoord(2, 0)));
         Assert.True(realm.InsideRealm(new HexCoord(101, 0)));
@@ -203,7 +203,7 @@ public sealed class CampServiceTests : IDisposable
         db.Worlds.Add(world);
         db.Islands.Add(island);
         var (home, user) = NewSettlement(world.Id, island.Id, 0, 0);
-        db.Users.Add(user);
+        db.AddUsers(user);
         db.Settlements.Add(home);
         db.CampStates.Add(CampStateEntity.FromDomain(
             world.Id, new HexCoord(1, 0), new CampState(CampGarrison.Empty, T0, T0, T0.AddHours(24), 1)));
@@ -238,6 +238,8 @@ public sealed class CampServiceTests : IDisposable
 
         await using (var db = CreateContext())
         {
+            // The state is read tracked, as a fight does, before it is written.
+            await new CampService(db).FindCampAsync(world.Id, coord, T0, Ct, trackStates: true);
             await new CampService(db).UpsertStateAsync(world.Id, coord, second, Ct);
             await db.SaveChangesAsync(Ct);
         }
@@ -280,7 +282,7 @@ public sealed class CampServiceTests : IDisposable
         {
             db.Worlds.Add(world);
             db.Islands.Add(island);
-            db.Users.Add(user);
+            db.AddUsers(user);
             db.Settlements.Add(home);
             var reportEntity = CampReportEntity.FromDomain(report);
             reportEntity.OwnerId = home.OwnerId;

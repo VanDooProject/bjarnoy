@@ -14,7 +14,7 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <para>
 /// Works together with <see cref="SettlementEntity.Version"/>'s concurrency
 /// token, which turns a lost update into a <see cref="DbUpdateConcurrencyException"/>,
-/// and with <see cref="GameDbContext"/>'s lazy transaction, which makes a
+/// and with the lazy transaction of <see cref="WorldDbContext"/> and <see cref="GameDbContext"/> (the unit of work covers both: world commits first, then account), which makes a
 /// request that saves more than once (army arrival, trade, founding, renown
 /// collection) commit all-or-nothing when the attempt ends. A request that
 /// only reads never opens a transaction.
@@ -26,7 +26,8 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// is left alone — this only commits a transaction it began itself.
 /// </para>
 /// </remarks>
-public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<ConcurrentWriteExecutor> logger)
+public sealed class ConcurrentWriteExecutor(
+    WorldDbContext worldDb, GameDbContext accountDb, ILogger<ConcurrentWriteExecutor> logger)
 {
     /// <summary>Attempts before giving up with <see cref="ConcurrentUpdateException"/>.</summary>
     public const int MaxAttempts = 3;
@@ -37,17 +38,33 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
 
         for (var attempt = 1; ; attempt++)
         {
-            dbContext.UnitOfWorkActive = true;
+            worldDb.UnitOfWorkActive = true;
+            accountDb.UnitOfWorkActive = true;
+            var worldCommitted = false;
+            var worldPublished = false;
             try
             {
                 var result = await action(cancellationToken).ConfigureAwait(false);
-                await dbContext.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+
+                // World first, then account: the world rows are the ones a lost write race is about, so a retry
+                // is still possible while nothing has been committed. Once the world side is committed the request
+                // cannot be re-run safely any more, so a failing account commit is not retried.
+                await worldDb.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+                worldCommitted = true;
+                await accountDb.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+                // Only now, with both sides committed, push events and after-commit actions go out: a client that
+                // refetches on a push must see the account rows (premium days, ...) too.
+                worldDb.PublishCommitted();
+                worldPublished = true;
+                accountDb.PublishCommitted();
                 return result;
             }
-            catch (Exception ex) when (IsRetryable(ex))
+            catch (Exception ex) when (!worldCommitted && IsRetryable(ex))
             {
-                await dbContext.RollbackUnitOfWorkAsync().ConfigureAwait(false);
-                dbContext.ChangeTracker.Clear();
+                await RollbackAsync().ConfigureAwait(false);
+                worldDb.ClearTracking();
+                accountDb.ClearTracking();
 
                 if (attempt >= MaxAttempts)
                 {
@@ -62,14 +79,38 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
             }
             catch
             {
-                await dbContext.RollbackUnitOfWorkAsync().ConfigureAwait(false);
+                if (worldCommitted && !worldPublished)
+                {
+                    // The account commit failed after the world rows were committed: the world's events still go
+                    // out (they describe committed rows), the account's are dropped by the rollback below.
+                    try
+                    {
+                        worldDb.PublishCommitted();
+                    }
+                    finally
+                    {
+                        await RollbackAsync().ConfigureAwait(false);
+                    }
+
+                    throw;
+                }
+
+                await RollbackAsync().ConfigureAwait(false);
                 throw;
             }
             finally
             {
-                dbContext.UnitOfWorkActive = false;
+                worldDb.UnitOfWorkActive = false;
+                accountDb.UnitOfWorkActive = false;
             }
         }
+    }
+
+    /// <summary>Rolls back both contexts' transactions and drops their queued after-commit actions.</summary>
+    private async Task RollbackAsync()
+    {
+        await worldDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
+        await accountDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -88,8 +129,25 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
         "IX_build_orders_SettlementId_Q_R_TargetLevel",
     };
 
+    /// <summary>
+    /// The primary keys of a world's stored claim coverage (<c>docs/tech/realm-claims.md</c>): two requests recomputing the same world
+    /// from the same stored state insert the same new rows (or the world's first state row), and PostgreSQL aborts the batch at the
+    /// INSERT before EF inspects the version check. The re-run reads what the winner stored.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> WorldClaimPrimaryKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "PK_realm_claim_coverage",
+        "PK_world_claim_state",
+    };
+
     /// <summary>The primary key of the stored explored chunks: two writers inserting the same new chunk collide on it.</summary>
     internal const string ExploredChunkPrimaryKey = "PK_player_explored_chunks";
+
+    /// <summary>The primary key of a camp's stored state: two first fights at one pristine camp both insert its row and collide on it.</summary>
+    internal const string CampStatePrimaryKey = "PK_camp_states";
+
+    /// <summary>The primary key of a player's renown row in a world: two first accruals of one player both insert it and collide on it.</summary>
+    internal const string PlayerRenownPrimaryKey = "PK_player_renown";
 
     internal static bool IsExploredChunkInsertRace(Exception exception)
     {
@@ -110,8 +168,8 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
     /// PostgreSQL serialization failure or deadlock. Provider
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
-    /// which is the same lost race seen through a different error, and one on <see cref="ExploredChunkPrimaryKey"/>
-    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row).
+    /// which is the same lost race seen through a different error, one on <see cref="WorldClaimPrimaryKeys"/> (a concurrent recompute of the world's coverage), and one on <see cref="ExploredChunkPrimaryKey"/>
+    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row), and one on <see cref="PlayerRenownPrimaryKey"/> (a concurrent first renown accrual).
     /// </summary>
     internal static bool IsRetryable(Exception exception)
     {
@@ -124,7 +182,7 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint) || constraint == ExploredChunkPrimaryKey:
+                    when SettlementChildUniqueIndexes.Contains(constraint) || WorldClaimPrimaryKeys.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey or PlayerRenownPrimaryKey:
                     return true;
             }
         }

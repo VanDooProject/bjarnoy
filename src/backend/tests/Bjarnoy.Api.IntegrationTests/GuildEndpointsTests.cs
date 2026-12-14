@@ -560,4 +560,56 @@ public sealed class GuildEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Membership_and_treaty_changes_tell_the_world_because_the_world_list_shows_the_relation()
+    {
+        using var client = Client();
+        var (leader, worldId, _) = await RegisterWithSettlementAsync(client);
+        Authorize(client, leader.AccessToken);
+        var guild = await (await client.PostJsonAsync(
+            $"/api/v1/worlds/{worldId}/guilds", new CreateGuildRequest(Unique("Hird"), "PSH", null), Ct))
+            .ReadStrictAsync<GuildResponse>(Ct);
+
+        void AssertAnnounced(string what)
+        {
+            Assert.True(
+                _factory.Events.BroadcastsIn(worldId).Contains(Bjarnoy.Infrastructure.Push.PushKind.WorldSettlements),
+                $"{what} did not announce the world list");
+            _factory.Events.Clear();
+        }
+
+        var joiner = await JoinWorldWithSettlementAsync(worldId);
+        Authorize(client, joiner.AccessToken);
+        _factory.Events.Clear();
+        (await client.PostJsonAsync($"/api/v1/guilds/{guild.Id}/join", new { }, Ct)).EnsureSuccessStatusCode();
+        AssertAnnounced("joining");
+
+        (await client.PostJsonAsync($"/api/v1/guilds/{guild.Id}/leave", new { }, Ct)).EnsureSuccessStatusCode();
+        AssertAnnounced("leaving");
+
+        Authorize(client, joiner.AccessToken);
+        (await client.PostJsonAsync($"/api/v1/guilds/{guild.Id}/join", new { }, Ct)).EnsureSuccessStatusCode();
+        _factory.Events.Clear();
+        Authorize(client, leader.AccessToken);
+        (await client.PostJsonAsync($"/api/v1/guilds/{guild.Id}/members/{joiner.User.Id}/kick", new { }, Ct)).EnsureSuccessStatusCode();
+        AssertAnnounced("a kick");
+
+        var rival = await JoinWorldWithSettlementAsync(worldId);
+        Authorize(client, rival.AccessToken);
+        var rivalGuild = await (await client.PostJsonAsync(
+            $"/api/v1/worlds/{worldId}/guilds", new CreateGuildRequest(Unique("Hird"), "PSR", null), Ct))
+            .ReadStrictAsync<GuildResponse>(Ct);
+        Authorize(client, leader.AccessToken);
+        var proposed = await (await client.PostJsonAsync(
+            $"/api/v1/guilds/{guild.Id}/treaties", new ProposeTreatyRequest(rivalGuild.Id), Ct))
+            .ReadStrictAsync<GuildTreatyResponse>(Ct);
+        Authorize(client, rival.AccessToken);
+        _factory.Events.Clear();
+        (await client.PostJsonAsync($"/api/v1/treaties/{proposed.Id}/accept", new { }, Ct)).EnsureSuccessStatusCode();
+        AssertAnnounced("an accepted treaty");
+
+        (await client.PostJsonAsync($"/api/v1/treaties/{proposed.Id}/break", new { }, Ct)).EnsureSuccessStatusCode();
+        AssertAnnounced("a broken treaty");
+    }
 }

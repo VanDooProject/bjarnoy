@@ -5,7 +5,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { buildingName, groundName } from '../i18n/catalogueNames';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
-import { useMillReachOverlay } from '../composables/useMillReachOverlay';
+import { useAreaOverlay } from '../composables/useAreaOverlay';
 import { useMapFocus } from '../composables/useMapFocus';
 import { lowestOnScreen } from '../composables/useMapAnchor';
 import { openWindow } from '../lib/modalRoute';
@@ -29,6 +29,7 @@ import ReportsSheet from '../components/hud/ReportsSheet.vue';
 import ArmyPanel from '../components/hud/ArmyPanel.vue';
 import HexTooltip from '../components/hud/HexTooltip.vue';
 import ArmyHoverCard from '../components/hud/ArmyHoverCard.vue';
+import MillBoostTooltip from '../components/hud/MillBoostTooltip.vue';
 import ArmyPhoneSheet from '../components/hud/ArmyPhoneSheet.vue';
 import ArmyRingMenu from '../components/hud/ArmyRingMenu.vue';
 import HoldProgress from '../components/hud/HoldProgress.vue';
@@ -39,6 +40,7 @@ import BuildRefusalChip from '../components/hud/BuildRefusalChip.vue';
 import WallPaintConfirm from '../components/hud/WallPaintConfirm.vue';
 import { announceConfirmedBuild, holdBuildRow, releaseBuildRow } from '../composables/buildFeedback';
 import RingMenuHost from '../components/hud/RingMenuHost.vue';
+import TowerAreaCard from '../components/hud/TowerAreaCard.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
@@ -786,9 +788,9 @@ watch(
 // player happened to pan far enough by coincidence.
 //
 // Watched by *content*, not by array identity. `refreshLiveSettlement`
-// reassigns `world.hud.buildings` to a fresh array every LIVE_POLL_MS
+// reassigns `world.hud.buildings` to a fresh array on every live settlement refresh
 // whether or not anything changed, so watching the array itself fired a
-// `forceRebuild()` every four seconds with the camera sitting perfectly
+// `forceRebuild()` on every refresh with the camera sitting perfectly
 // still — and `forceRebuild` deliberately drops the water mask (a forced
 // rebuild is the one place the "terrain never changes" assumption can be
 // wrong), so each of those also paid for a whole fresh mask bake. At a
@@ -991,6 +993,23 @@ watch(isHudDrawerOpen, (open) => {
 // immediately — otherwise the player would need a second, separate
 // mousedown just to start panning after dismissing the ring.
 function onRingOutsidePointerDown(e: PointerEvent) {
+  // Phone, selected producer: a first tap on one of its boosting mills' marks keeps the ring and shows that mill's share; a second
+  // tap on the same one closes the ring and selects the mill, as a click on its hex would.
+  if (ringDock.value && e.pointerType !== 'mouse') {
+    const renderer = canvasRef.value?.renderer;
+    const mill = renderer?.millSourceAt({ x: e.clientX, y: e.clientY }) ?? null;
+    if (renderer && mill) {
+      const again = tappedMill.value && tappedMill.value.q === mill.q && tappedMill.value.r === mill.r;
+      if (!again) {
+        tappedMill.value = mill;
+        return;
+      }
+      const anchor = renderer.hexCenterScreen(mill);
+      closeRing();
+      void onHexClick(mill, world.model.getTile(mill.q, mill.r), anchor);
+      return;
+    }
+  }
   closeRing();
   // suppressClick: this same gesture already closed the ring — a stationary
   // release shouldn't also be treated as a map click that opens a new one
@@ -1014,13 +1033,20 @@ const {
   formatModifier,
   tileAt,
 } = useBuildRing(selectedTile, selectedCoord);
-// The selected own mill shows its reach on the settlement map.
-useMillReachOverlay(
+// The selected own mill shows its reach, the selected own tower its claim and sight, on the settlement map; a selected boosted
+// producer marks the mills that boost it.
+const { towerArea, boostingMills, boostResource } = useAreaOverlay(
   () => canvasRef.value?.renderer,
   selectedCoord,
   selectedTile,
   () => mode.value === 'settlement',
 );
+// The own tower's numbers stand beside its ring (TowerAreaCard in RingMenu's side slot); the card is taller with a next-level line.
+const towerCardSize = computed(() => {
+  const area = towerArea.value;
+  if (!area) return undefined;
+  return { w: 232, h: !area.connected ? 130 : area.next ? 200 : 150 };
+});
 // World zoom only offers the army action, so it has no build ring at all.
 // Premium: every building bubble can be held, which turns the build mode on with that building (onRingHold).
 const ringCategories = computed<RingCategory[]>(() =>
@@ -1533,12 +1559,52 @@ function onWaypointTap(index: number) {
 // While the ring is open the renderer fades out the canvas markers (dials, the
 // realm badge) beneath its footprint; lifted again as soon as the ring unmounts.
 function onRingFootprint(circle: { x: number; y: number; r: number }) {
+  ringFootprint.value = circle;
   canvasRef.value?.renderer?.setMarkerOcclusion(circle);
 }
 function clearRingFootprint() {
   // A ring reopened during the retract animation has already re-set it.
-  if (!ringOpen.value) canvasRef.value?.renderer?.setMarkerOcclusion(null);
+  if (!ringOpen.value) {
+    ringFootprint.value = null;
+    canvasRef.value?.renderer?.setMarkerOcclusion(null);
+  }
 }
+
+// The "Mill boost" card of the selected producer (MillBoostTooltip): one mill's share while the mouse is on its mark (desktop) or after
+// a first tap on it (phone), else the breakdown of all of them beside the ring while the mouse is on the hub, or docked on a phone.
+const ringFootprint = ref<{ x: number; y: number; r: number } | null>(null);
+const hoveredMill = ref<AxialCoord | null>(null);
+const tappedMill = ref<AxialCoord | null>(null);
+const hubHovered = ref(false);
+const sameCoord = (a: AxialCoord | null, b: AxialCoord | null) => a?.q === b?.q && a?.r === b?.r;
+const millTip = computed(() => {
+  const mills = boostingMills.value;
+  if (!ringOpen.value || !selectedTile.value || mills.length === 0) return null;
+  const focus = tappedMill.value ?? hoveredMill.value;
+  const single = focus ? mills.find((m) => sameCoord(m.coord, focus)) : undefined;
+  if (single) return { mode: 'single' as const, mills: [single], coord: single.coord };
+  if (ringDock.value || hubHovered.value) return { mode: 'breakdown' as const, mills, coord: null };
+  return null;
+});
+const MILL_TIP_W = 208;
+const MILL_TIP_GAP = 12;
+/** The breakdown's spot beside the ring: on its right, or on its left when the map ends there. */
+const millTipAt = computed(() => {
+  const ring = ringFootprint.value;
+  if (!ring) return null;
+  const right = ring.x + ring.r + MILL_TIP_GAP;
+  return { x: right + MILL_TIP_W > stage.value.w - 8 ? ring.x - ring.r - MILL_TIP_GAP - MILL_TIP_W : right, y: ring.y };
+});
+function onRingOutsidePointerMove(e: PointerEvent) {
+  const mill = canvasRef.value?.renderer?.millSourceAt({ x: e.clientX, y: e.clientY }) ?? null;
+  if (!sameCoord(mill, hoveredMill.value)) hoveredMill.value = mill;
+}
+function resetMillTip() {
+  hoveredMill.value = null;
+  tappedMill.value = null;
+  hubHovered.value = false;
+}
+watch([ringOpen, selectedCoord], resetMillTip);
 
 function closeRing() {
   ringStartPath.value = [];
@@ -2169,14 +2235,23 @@ useQuickUpgradeInput({
           :stock="world.hud.available"
           :error="actionError"
           :dock="ringDock"
+          :side-card-size="towerCardSize"
           :start-path="ringStartPath"
           @select="onRingSelect"
           @hold="onRingHold"
           @pick="onRingPick"
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
+          @outside-pointer-move="onRingOutsidePointerMove"
+          @outside-pointer-leave="hoveredMill = null"
+          @hub-enter="hubHovered = true"
+          @hub-leave="hubHovered = false"
           @footprint="onRingFootprint"
-        />
+        >
+          <template #side>
+            <TowerAreaCard v-if="towerArea" :area="towerArea" />
+          </template>
+        </RingMenu>
         <ArmyRingMenu
           v-else-if="armyRing"
           :x="armyRing.placement.x"
@@ -2237,6 +2312,10 @@ useQuickUpgradeInput({
           @select="onRingSelect"
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
+          @outside-pointer-move="onRingOutsidePointerMove"
+          @outside-pointer-leave="hoveredMill = null"
+          @hub-enter="hubHovered = true"
+          @hub-leave="hubHovered = false"
           @footprint="onRingFootprint"
         />
         <ArmyRingMenu
@@ -2257,6 +2336,15 @@ useQuickUpgradeInput({
         />
       </RingMenuHost>
     </template>
+    <MillBoostTooltip
+      :mode="millTip?.mode ?? null"
+      :mills="millTip?.mills ?? []"
+      :resource="boostResource"
+      :renderer="canvasRef?.renderer"
+      :coord="millTip?.coord"
+      :at="millTipAt"
+      :dock="ringDock"
+    />
     <ArmyHoverCard
       :army-id="hoverCardArmyId"
       :x="hoveredArmy?.x ?? 0"

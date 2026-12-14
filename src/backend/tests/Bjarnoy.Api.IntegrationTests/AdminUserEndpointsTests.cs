@@ -329,7 +329,7 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
         Assert.Equal(HttpStatusCode.NotFound, premiumResponse.StatusCode);
 
         var renownResponse = await client.PostJsonAsync(
-            $"/api/v1/admin/users/{missing}/renown", new SetUserRenownRequest(10), Ct);
+            $"/api/v1/admin/users/{missing}/renown", new SetUserRenownRequest(Guid.CreateVersion7(), 10), Ct);
         Assert.Equal(HttpStatusCode.NotFound, renownResponse.StatusCode);
 
         var extraSlotsResponse = await client.PostJsonAsync(
@@ -370,7 +370,41 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
     }
 
     [Fact]
-    public async Task Admin_can_set_a_users_renown_and_it_shows_in_the_user_list()
+    public async Task Admin_sets_a_users_renown_per_world_and_the_world_listing_shows_it()
+    {
+        using var client = _fixture.CreateClient();
+        var (_, _, userId) = await CreatePlayerAsync(client);
+        var (adminToken, _) = await CreateAdminAsync(client);
+        Authorize(client, adminToken);
+        var worldA = await _fixture.Factory.CreateWorldAsync(UniqueName("renown-a"), 21, 40, cancellationToken: Ct);
+        var worldB = await _fixture.Factory.CreateWorldAsync(UniqueName("renown-b"), 22, 40, cancellationToken: Ct);
+
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/users/{userId}/renown", new SetUserRenownRequest(worldA.Id, 80_000), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(userId, (await response.ReadStrictAsync<AdminUserResponse>(Ct)).Id);
+
+        var inA = await client.GetFromJsonAsync<List<AdminWorldRenownEntry>>(
+            $"/api/v1/admin/worlds/{worldA.Id}/renown", ApiFixture.StrictJson, Ct);
+        Assert.Equal(80_000, inA!.Single(e => e.UserId == userId).Renown);
+
+        // Another world does not see it.
+        var inB = await client.GetFromJsonAsync<List<AdminWorldRenownEntry>>(
+            $"/api/v1/admin/worlds/{worldB.Id}/renown", ApiFixture.StrictJson, Ct);
+        Assert.DoesNotContain(inB!, e => e.UserId == userId);
+
+        // Setting it again changes the total and keeps the checkpoint.
+        var first = await RenownRows.FindAsync(_fixture.Factory.Services, worldA.Id, userId, Ct);
+        var again = await client.PostJsonAsync(
+            $"/api/v1/admin/users/{userId}/renown", new SetUserRenownRequest(worldA.Id, 5), Ct);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        var second = await RenownRows.FindAsync(_fixture.Factory.Services, worldA.Id, userId, Ct);
+        Assert.Equal(5, second!.Total);
+        Assert.Equal(first!.SettledAt, second.SettledAt);
+    }
+
+    [Fact]
+    public async Task Setting_renown_in_a_world_that_does_not_exist_is_not_found()
     {
         using var client = _fixture.CreateClient();
         var (_, _, userId) = await CreatePlayerAsync(client);
@@ -378,14 +412,11 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
         Authorize(client, adminToken);
 
         var response = await client.PostJsonAsync(
-            $"/api/v1/admin/users/{userId}/renown", new SetUserRenownRequest(80_000), Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var updated = await response.ReadStrictAsync<AdminUserResponse>(Ct);
-        Assert.Equal(80_000, updated.Renown);
+            $"/api/v1/admin/users/{userId}/renown", new SetUserRenownRequest(Guid.CreateVersion7(), 10), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
-        var list = await client.GetAsync("/api/v1/admin/users?pageSize=200", Ct);
-        var page = await list.ReadStrictAsync<PagedAdminUsersResponse>(Ct);
-        Assert.Equal(80_000, page.Items.Single(u => u.Id == userId).Renown);
+        var listing = await client.GetAsync($"/api/v1/admin/worlds/{Guid.CreateVersion7()}/renown", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, listing.StatusCode);
     }
 
     [Fact]
@@ -397,7 +428,7 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
         Authorize(client, adminToken);
 
         var negative = await client.PostJsonAsync(
-            $"/api/v1/admin/users/{userId}/renown", new SetUserRenownRequest(-1), Ct);
+            $"/api/v1/admin/users/{userId}/renown", new SetUserRenownRequest(Guid.CreateVersion7(), -1), Ct);
         Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
     }
 

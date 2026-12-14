@@ -8,6 +8,8 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -114,11 +116,11 @@ public sealed record AdminArmyEditResult(
 /// touching the domain, and a read that finds nothing due writes nothing.
 /// </remarks>
 public sealed class ArmyService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     SettlementService settlementService,
     RenownService renownService,
-    AuthService authService,
+    IPlayerDirectory players,
     FieldBattleService fieldBattleService,
     CampService campService,
     CampAmbushService campAmbushService,
@@ -126,17 +128,21 @@ public sealed class ArmyService(
     ArmyReportService armyReportService,
     ILogger<ArmyService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly SettlementService _settlementService = settlementService;
 
-    /// <summary>Settlements a siege changed during the settle in progress; <see cref="SettleAndFoldAsync"/> reconciles their realm once the settle is saved.</summary>
-    private readonly HashSet<Guid> _realmDirty = [];
+    /// <summary>Settlements a siege changed during the settle in progress (dropped with the tracking, like the next two: a retry starts clean); <see cref="SettleAndFoldAsync"/> reconciles their realm once the settle is saved.</summary>
+    private readonly HashSet<Guid> _realmDirty = dbContext.ClearedWithTracking(new HashSet<Guid>(), s => s.Clear());
 
     /// <summary>The worlds a beach camp was destroyed in during this request (<see cref="DestroyCampAsync"/>): their realm cache is flushed once the save commits.</summary>
-    private readonly HashSet<Guid> _destroyedInWorlds = [];
+    private readonly HashSet<Guid> _destroyedInWorlds = dbContext.ClearedWithTracking(new HashSet<Guid>(), s => s.Clear());
+
+    /// <summary>The settlements that ended in this request, with the instant they ended: the claims are resolved at that instant once the delete is saved.</summary>
+    private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements =
+        dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
-    private readonly AuthService _authService = authService;
+    private readonly IPlayerDirectory _players = players;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
     private readonly CampService _campService = campService;
     private readonly CampAmbushService _campAmbushService = campAmbushService;
@@ -155,6 +161,7 @@ public sealed class ArmyService(
         var armies = _dbContext.ChangeTracker.Entries<ArmyEntity>().Select(e => e.Entity).ToList();
         await _exploredAreaService.StageWalkedLegsAsync(armies, cancellationToken).ConfigureAwait(false);
         await RemoveEmptyGatheringsAsync(cancellationToken).ConfigureAwait(false);
+        await PushCapture.ArmyAndSettlementChangesAsync(_dbContext, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -300,7 +307,7 @@ public sealed class ArmyService(
         var settled = session.View(settlementId);
 
         HexCoord effectiveDestination;
-        IReadOnlyList<(HexCoord Centre, int Radius)> targetClaimDiscs = [];
+        Func<HexCoord, bool>? targetHolds = null;
         IReadOnlyList<GarrisonSpot> targetSpots = [];
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
@@ -313,7 +320,7 @@ public sealed class ArmyService(
             }
 
             effectiveDestination = resolved.Centre;
-            targetClaimDiscs = resolved.ClaimDiscs;
+            targetHolds = resolved.Holds;
             targetSpots = resolved.Spots;
         }
         else
@@ -399,7 +406,7 @@ public sealed class ArmyService(
         {
             var decision = Army.PlanDispatch(
                 settled, groups[0].Spot, groups[0].Units, provisions, waypoints, effectiveDestination, now, armyId, sampler.TerrainAt,
-                mission, targetSettlement, targetBuilding, targetClaimDiscs,
+                mission, targetSettlement, targetBuilding, targetHolds,
                 isHexFoundable, renownAndSlotAllowed, session.SpeedFactor, rivers.IsRiver, rivers.IsWide,
                 dispatchGiantIndex, walls: walls, targetCampCoord: targetCampCoord, targetCampIsWater: targetCampIsWater,
                 targetCampIsSand: targetCampIsSand, targetSpots: targetSpots, isCampSiteOccupied: isCampSiteOccupied, isPremium: isPremium, isUnexplored: isUnexplored);
@@ -419,7 +426,7 @@ public sealed class ArmyService(
         {
             var decision = Army.PlanGatheredDispatch(
                 settled, groups, provisions, waypoints, effectiveDestination, now, Guid.CreateVersion7, sampler.TerrainAt,
-                mission, targetSettlement, targetBuilding, targetClaimDiscs,
+                mission, targetSettlement, targetBuilding, targetHolds,
                 isHexFoundable, renownAndSlotAllowed, session.SpeedFactor, rivers.IsRiver, rivers.IsWide,
                 dispatchGiantIndex, walls: walls, targetCampCoord: targetCampCoord, targetCampIsWater: targetCampIsWater,
                 targetCampIsSand: targetCampIsSand, targetSpots: targetSpots, isCampSiteOccupied: isCampSiteOccupied, isPremium: isPremium, isUnexplored: isUnexplored);
@@ -497,8 +504,8 @@ public sealed class ArmyService(
             .GetSettlementCountAsync(settlement.UserId, settlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
         // Accrue first, against this world's own game time, rather than
-        // trusting whatever RenownTotal happens to already be sitting in
-        // the row — same "settle before deciding" discipline
+        // trusting whatever total happens to already be sitting in
+        // the player's renown row — same "settle before deciding" discipline
         // QueueBuildAsync/TrainUnitsAsync apply to a settlement's own
         // resource pool before every decision.
         var renownTotal = await _renownService
@@ -547,22 +554,21 @@ public sealed class ArmyService(
     /// <summary>
     /// Resolves an Attack/Support/Raid target for a dispatch or a field order, the one way both do it: the target
     /// settlement must be named and exist in the army's own world (an army cannot reach another world's map, so a cross-world id
-    /// is indistinguishable from one that does not exist). Its centre is the destination, and its connected claim discs
-    /// (the centre disc plus the discs of the towers chained to a longhouse of the target's player on that island) come
-    /// along so a fleet Attack/Raid can check the target's whole claimed territory. Whether the target is the army's own home
+    /// is indistinguishable from one that does not exist). Its centre is the destination, and what its realm holds (<see cref="ConnectedRealm.Holds"/>: its connected
+    /// claim, minus ground another realm claimed first) comes along so a fleet Attack/Raid can check the target's whole held territory. Whether the target is the army's own home
     /// settlement is <see cref="Army"/>'s rule; an Attack or Raid on any other settlement of a friend (the same owner, a guildmate or a
     /// guild at peace, <see cref="GuildRelations.AreHostile"/>) is refused here (<see cref="DispatchRejection.CannotAttackFriendlySettlement"/>).
     /// </summary>
     /// <param name="mission">The order's mission; only an Attack or a Raid is refused against a friend (a friend can be supported).</param>
     /// <param name="attackerUserId">The account sending the army.</param>
-    private async Task<(DispatchRejection Rejection, HexCoord Centre, IReadOnlyList<(HexCoord Centre, int Radius)> ClaimDiscs, IReadOnlyList<GarrisonSpot> Spots)>
+    private async Task<(DispatchRejection Rejection, HexCoord Centre, Func<HexCoord, bool>? Holds, IReadOnlyList<GarrisonSpot> Spots)>
         ResolveTargetSettlementAsync(
             Guid worldId, Guid? targetSettlementId, Func<HexCoord, Terrain> terrainAt, ArmyMission mission, Guid attackerUserId,
             CancellationToken cancellationToken)
     {
         if (targetSettlementId is not { } targetId)
         {
-            return (DispatchRejection.TargetSettlementRequired, default, [], []);
+            return (DispatchRejection.TargetSettlementRequired, default, null, []);
         }
 
         var target = await _dbContext.Settlements
@@ -572,7 +578,7 @@ public sealed class ArmyService(
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (target is null)
         {
-            return (DispatchRejection.TargetSettlementNotFound, default, [], []);
+            return (DispatchRejection.TargetSettlementNotFound, default, null, []);
         }
 
         if (mission is ArmyMission.Attack or ArmyMission.Raid)
@@ -580,13 +586,16 @@ public sealed class ArmyService(
             var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
             if (!GuildRelations.AreHostile(relationOf, attackerUserId, target.UserId))
             {
-                return (DispatchRejection.CannotAttackFriendlySettlement, default, [], []);
+                return (DispatchRejection.CannotAttackFriendlySettlement, default, null, []);
             }
         }
 
-        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(_dbContext, targetId, cancellationToken).ConfigureAwait(false);
+        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(
+            _dbContext, targetId,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         return (
-            DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm?.DiscsOf(targetId) ?? [],
+            DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm is null ? null : hex => targetRealm.Holds(hex),
             target.ToDomain(terrainAt).GarrisonSpots);
     }
 
@@ -698,6 +707,77 @@ public sealed class ArmyService(
 
         kept.RemoveAll(IsGone);
         return (kept, clock);
+    }
+
+    /// <summary>
+    /// Settles the armies <paramref name="armyIds"/> of <paramref name="worldId"/> to <paramref name="now"/> exactly like
+    /// <see cref="GetSettledForOwnerAsync"/> settles an owner's (field battles, ambushes, gatherings, arrivals, fold-home) and saves what
+    /// changed: the due scheduler's entry (<c>docs/plans/push-channel-phase2.md</c> §1b), which needs no player read for the result to
+    /// reach the player (the save publishes). Ids already gone (folded home, merged, destroyed by an earlier item) are skipped. The caller
+    /// runs it in a <see cref="Persistence.ConcurrentWriteExecutor"/> attempt of its own per army.
+    /// </summary>
+    /// <returns>How many armies changed.</returns>
+    public async Task<int> SettleDueAsync(
+        Guid worldId, IReadOnlyList<Guid> armyIds, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(armyIds);
+
+        var changed = 0;
+        foreach (var armyId in armyIds)
+        {
+            var army = await LoadArmyAsync(armyId, cancellationToken).ConfigureAwait(false);
+            if (army is null || army.WorldId != worldId || IsGone(army))
+            {
+                continue;
+            }
+
+            if (await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false) != ArmySettleOutcome.NoChange)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Resolves every gathering of <paramref name="worldId"/> whose departure is <paramref name="now"/> or earlier (merge its groups, send the
+    /// army on its way) and saves, the way any settle of an army of the world resolves them first.
+    /// </summary>
+    /// <returns>Whether a gathering was resolved.</returns>
+    public async Task<bool> SettleDueGatheringsAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var (resolved, _) = await ResolveDueGatheringsAsync(worldId, now, null, cancellationToken).ConfigureAwait(false);
+        if (resolved)
+        {
+            await SaveAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// The instant <paramref name="army"/> finds a wall built after it set out in its way (<see cref="FindWallEncounterAsync"/>, walls that
+    /// stand at <paramref name="now"/>), or <see langword="null"/>. The army is loaded with its world.
+    /// </summary>
+    public async Task<DateTimeOffset?> WallEncounterAtAsync(ArmyEntity army, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(army);
+        return (await FindWallEncounterAsync(army, now, cancellationToken).ConfigureAwait(false))?.At;
+    }
+
+    /// <summary>When the wasted islands rise in <paramref name="world"/> and which hexes become land then, or <see langword="null"/> before its endboss fired.</summary>
+    public async Task<(DateTimeOffset RevealAt, Func<HexCoord, bool> IsRisen)?> RisenLandAsync(WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (world.EndbossTriggeredGameAt is not { } revealAt
+            || await WorldTerrain.RisenLandAsync(_dbContext, world, cancellationToken).ConfigureAwait(false) is not { } isRisen)
+        {
+            return null;
+        }
+
+        return (revealAt, isRisen);
     }
 
     /// <summary>
@@ -990,12 +1070,12 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// Whether the caller has a premium account, live via <see cref="AuthService.GetIsPremiumAsync"/> like
-    /// <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>; an anonymous caller is never premium.
+    /// Whether the caller has a premium account, read live from the account (once per request, see <see cref="IPlayerDirectory"/>)
+    /// like <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>; an anonymous caller is never premium.
     /// </summary>
     private async Task<bool> IsPremiumAsync(Guid? callerUserId, CancellationToken cancellationToken) =>
         callerUserId is { } userId
-        && await _authService.GetIsPremiumAsync(userId, cancellationToken).ConfigureAwait(false) == true;
+        && (await _players.FindAsync(userId, cancellationToken).ConfigureAwait(false))?.IsPremiumAt(_timeProvider.GetUtcNow()) == true;
 
     /// <summary>
     /// Whether the player never explored a hex, for the waypoints (and a plain Move's destination) a route names that are off-terrain for
@@ -1050,7 +1130,7 @@ public sealed class ArmyService(
     /// </param>
     /// <param name="callerUserId">
     /// The authenticated caller's id, if any — resolved to a live premium
-    /// flag via <see cref="AuthService.GetIsPremiumAsync"/>, same as
+    /// flag via <see cref="IsPremiumAsync"/>, same as
     /// <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>. An anonymous
     /// caller (<see langword="null"/>) is never premium — ordinary game
     /// actions (a free "move on" with no waypoints) still work for them, only
@@ -1116,7 +1196,7 @@ public sealed class ArmyService(
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
 
         HexCoord effectiveDestination;
-        IReadOnlyList<(HexCoord Centre, int Radius)> targetClaimDiscs = [];
+        Func<HexCoord, bool>? targetHolds = null;
         IReadOnlyList<GarrisonSpot> targetSpots = [];
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
@@ -1133,7 +1213,7 @@ public sealed class ArmyService(
             }
 
             effectiveDestination = resolved.Centre;
-            targetClaimDiscs = resolved.ClaimDiscs;
+            targetHolds = resolved.Holds;
             targetSpots = resolved.Spots;
         }
         else
@@ -1178,7 +1258,7 @@ public sealed class ArmyService(
         var result = Army.PlanFieldOrder(
             domain, waypoints, effectiveDestination, home, now, sampler.TerrainAt, isPremium,
             army.World.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls,
-            mission, targetSettlementId, targetBuildingCoord, targetClaimDiscs, targetCampCoord, targetCampIsWater, targetCampIsSand,
+            mission, targetSettlementId, targetBuildingCoord, targetHolds, targetCampCoord, targetCampIsWater, targetCampIsSand,
             giants, units, Guid.CreateVersion7(), targetSpots, isUnexplored: isUnexplored,
             isHexFoundable: foundingRules?.IsHexFoundable, renownAndSlotAllowed: foundingRules?.RenownAndSlotAllowed ?? true,
             isCampSiteOccupied: isCampSiteOccupied);
@@ -1223,8 +1303,8 @@ public sealed class ArmyService(
     /// order, on an army first settled to now like every other read path.
     /// </summary>
     /// <param name="stacks">
-    /// Full replacement for the army's unit stacks (entries with a count of
-    /// zero are dropped). The army's movement is <em>not</em> re-pathed: a
+    /// Full replacement for the army's unit stacks (entries of the same unit
+    /// type are summed, and a type whose total is zero is dropped). The army's movement is <em>not</em> re-pathed: a
     /// stack change alters speed and upkeep from now on, but the leg it is
     /// already flying keeps the timing it was dispatched with — use
     /// <paramref name="arriveIn"/> to retime it deliberately rather than
@@ -1285,7 +1365,8 @@ public sealed class ArmyService(
 
         if (stacks is not null)
         {
-            var kept = stacks.Where(s => s.Count > 0).ToList();
+            // Same-type lines are summed, as a dispatch does, not overwritten.
+            var kept = Army.MergeStacksByType(stacks, []).Where(s => s.Count > 0).ToList();
             if (kept.Count == 0)
             {
                 return await RejectAsync(AdminArmyEditOutcome.NoUnitsLeft).ConfigureAwait(false);
@@ -1422,6 +1503,15 @@ public sealed class ArmyService(
             }
 
             _destroyedInWorlds.Clear();
+
+            // The ended settlement's claim leaves the stored rows at the instant it ended, not at the request's clock.
+            var ended = _endedSettlements.OrderBy(e => e.At).ToList();
+            _endedSettlements.Clear();
+            foreach (var (worldId, at) in ended)
+            {
+                await _settlementService.RecomputeClaimsAsync(worldId, at, cancellationToken).ConfigureAwait(false);
+            }
+
             foreach (var settlementId in dirty)
             {
                 await _settlementService.ReconcileRealmAsync(settlementId, cancellationToken).ConfigureAwait(false);
@@ -2096,31 +2186,22 @@ public sealed class ArmyService(
             && now >= moveTransit.Movement.ArrivesAt)
         {
             var destination = moveTransit.Movement.Path[^1];
-            var found = await FindHarbourSettlementAtAsync(
-                army.WorldId, army.SettlementId, destination, cancellationToken)
-                .ConfigureAwait(false);
+            var (outcome, harbourSettlement, byCentre) = await ResolveDockingAsync(army, destination, cancellationToken).ConfigureAwait(false);
 
-            if (found is { Settlement: var harbourSettlement, ByCentre: var byCentre })
+            if (outcome == FleetDockOutcome.Fold)
             {
-                if (harbourSettlement.OwnerId == army.OwnerId)
-                {
-                    // The fleet folds into the harbour spot it reached (a dock hex), or the settlement's own harbour spot
-                    // when it landed on the centre; that spot is its new home.
-                    var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
-                    var spot = byCentre ? Army.FleetAnchor(harbourSettlement.ToDomain(sampler.TerrainAt), sampler.TerrainAt) : destination;
-                    await FoldIntoDockAsync(army, harbourSettlement, spot, domain, moveTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
-                    return ArmySettleOutcome.FoldedHome;
-                }
+                // The fleet folds into the harbour spot it reached (a dock hex), or the settlement's own harbour spot
+                // when it landed on the centre; that spot is its new home.
+                var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
+                var spot = byCentre ? Army.FleetAnchor(harbourSettlement!.ToDomain(sampler.TerrainAt), sampler.TerrainAt) : destination;
+                await FoldIntoDockAsync(army, harbourSettlement!, spot, domain, moveTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
+                return ArmySettleOutcome.FoldedHome;
+            }
 
-                // Only a hostile settlement is attacked: one of a guildmate or a guild at peace is not.
-                if (byCentre
-                    && GuildRelations.AreHostile(
-                        await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false),
-                        army.UserId, harbourSettlement.UserId))
-                {
-                    var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement.Id };
-                    return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
-                }
+            if (outcome == FleetDockOutcome.Attack)
+            {
+                var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement!.Id };
+                return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -2330,7 +2411,7 @@ public sealed class ArmyService(
 
         // Who holds the fight hex (the territory rule shared with field battles) decides which stat each side fights with.
         var territory = await WorldTerritory.LoadAsync(
-            _dbContext, armyEntity.WorldId, await LoadGiantIndexAsync(armyEntity.WorldId, cancellationToken).ConfigureAwait(false), cancellationToken)
+            _dbContext, armyEntity.WorldId, await LoadGiantIndexAsync(armyEntity.WorldId, cancellationToken).ConfigureAwait(false), now, cancellationToken)
             .ConfigureAwait(false);
         var defenderEntity = session.EntityOf(targetId);
 
@@ -2573,6 +2654,7 @@ public sealed class ArmyService(
         }
 
         _destroyedInWorlds.Add(settlement.WorldId);
+        _endedSettlements.Add((settlement.WorldId, at));
 
         _logger.LogInformation(
             "Settlement {SettlementId} at {Hex} ended at {At} and is gone; {Armies} army row(s) that pointed at it were rehomed, left without a home or redirected.",
@@ -2663,9 +2745,9 @@ public sealed class ArmyService(
         var worldId = armyEntity.WorldId;
 
         var found = domain.TargetCampCoord is { } coord
-            ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken).ConfigureAwait(false)
+            ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken, trackStates: true).ConfigureAwait(false)
             : null;
-        var realm = await _campService.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
 
         if (found is not { } worldCamp || realm.HasBuilding(worldCamp.Camp.Coord))
         {
@@ -3020,14 +3102,12 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// The settlement in <paramref name="worldId"/> a fleet that reached <paramref name="hex"/> docks at: one whose centre is
-    /// there and that has a functioning Harbour or Shipyard (<c>ByCentre</c>), or one with a Harbour or Shipyard standing on that hex. Never
-    /// <paramref name="excludeSettlementId"/> itself — the arriving fleet's own settlement of origin is not a docking target.
-    /// Ownership is left to the caller: a fleet reaching an *owned* one folds into it, while reaching a *foreign* one by its centre
-    /// resolves through battle instead — both need this same lookup first. <see langword="null"/> when there is none.
+    /// What a fleet of <paramref name="army"/> that reached <paramref name="hex"/> on a move order does there, and the settlement it does
+    /// it to (<see cref="FleetDocking.Resolve"/>, the rule the army scheduler's prediction asks too). Never the army's own home. Only a
+    /// hostile settlement is attacked: one of a guildmate or a guild at peace is not.
     /// </summary>
-    private async Task<(SettlementEntity Settlement, bool ByCentre)?> FindHarbourSettlementAtAsync(
-        Guid worldId, Guid? excludeSettlementId, HexCoord hex, CancellationToken cancellationToken)
+    private async Task<(FleetDockOutcome Outcome, SettlementEntity? Settlement, bool ByCentre)> ResolveDockingAsync(
+        ArmyEntity army, HexCoord hex, CancellationToken cancellationToken)
     {
         var candidates = await _dbContext.Settlements
             .Include(s => s.World)
@@ -3037,22 +3117,20 @@ public sealed class ArmyService(
             .Include(s => s.TrainingQueue)
             .Include(s => s.Runes)
             .AsSplitQuery()
-            .Where(s => s.WorldId == worldId && s.Id != excludeSettlementId
+            .Where(s => s.WorldId == army.WorldId && s.Id != army.SettlementId
                 && ((s.CentreQ == hex.Q && s.CentreR == hex.R)
                     || s.Buildings.Any(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.Q == hex.Q && b.R == hex.R)))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        foreach (var candidate in candidates)
+        if (candidates.Count == 0)
         {
-            var functioning = candidate.Buildings.Any(b => b.Type.IsDock() && b.OutsideRealmSince == null);
-            var byCentre = candidate.CentreQ == hex.Q && candidate.CentreR == hex.R;
-            if (functioning && (byCentre || candidate.Buildings.Any(b => b.Type.IsDock() && b.Q == hex.Q && b.R == hex.R && b.OutsideRealmSince == null)))
-            {
-                return (candidate, byCentre);
-            }
+            return (FleetDockOutcome.None, null, false);
         }
 
-        return null;
+        var relationOf = await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
+        var sites = candidates.Select(c => c.ToDockSite()).ToList();
+        var (outcome, site, byCentre) = FleetDocking.Resolve(
+            sites, army.SettlementId, hex, army.OwnerId, s => GuildRelations.AreHostile(relationOf, army.UserId, s.UserId));
+        return (outcome, site is null ? null : candidates.First(c => c.Id == site.SettlementId), byCentre);
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ public enum UserStatus
 /// Before this, a settlement's owner was just a client-generated localStorage
 /// id (<see cref="SettlementEntity.OwnerId"/>). <see cref="SettlementEntity.UserId"/>
 /// is the real, relational ownership column this account gets: one user can
-/// own several settlements (<see cref="Settlements"/>), and registering with
+/// own several settlements, and registering with
 /// the local id already on the client claims whatever settlements it founded
 /// — see <c>AuthService.RegisterAsync</c>. The old string columns stay as-is
 /// for settlements nobody has claimed yet.
@@ -100,22 +100,6 @@ public class UserEntity
     public long? TotpLastUsedStep { get; set; }
 
     /// <summary>
-    /// Renown ("culture points" — issue #55 §3): accrues per building level
-    /// per hour, summed across every settlement this account owns, never
-    /// decays, and is only ever spent implicitly by gating how many
-    /// settlements the account may found next (see
-    /// <c>Bjarnoy.Domain.Settlers.RenownThresholds</c>). Only true as of
-    /// <see cref="RenownSettledAt"/> — see
-    /// <c>Bjarnoy.Domain.Settlers.RenownAccount.SettleTo</c> and
-    /// <c>RenownService</c>, which roll it forward lazily, the same
-    /// "SettleTo on read" shape <see cref="SettlementEntity"/>'s resource pool
-    /// uses.
-    /// </summary>
-    public double RenownTotal { get; set; }
-
-    public DateTimeOffset RenownSettledAt { get; set; }
-
-    /// <summary>
     /// Free-text profile bio (issue #42). Whitespace and line breaks are
     /// significant — the frontend renders it with <c>white-space: pre</c> so
     /// ASCII art survives — which is why nothing here trims or normalizes it.
@@ -166,14 +150,6 @@ public class UserEntity
     public Guid? GuildId { get; set; }
 
     public List<RefreshTokenEntity> RefreshTokens { get; set; } = [];
-
-    /// <summary>
-    /// Settlements this user owns via <see cref="SettlementEntity.UserId"/> —
-    /// one user, many settlements. Populated by claiming (at registration) or,
-    /// in future, by founding while logged in; unrelated to the legacy
-    /// <see cref="SettlementEntity.OwnerId"/> string a settlement may also carry.
-    /// </summary>
-    public List<SettlementEntity> Settlements { get; set; } = [];
 }
 
 /// <summary>

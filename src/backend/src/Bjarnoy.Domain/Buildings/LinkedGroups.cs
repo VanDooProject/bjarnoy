@@ -9,8 +9,9 @@ namespace Bjarnoy.Domain.Buildings;
 /// </summary>
 /// <remarks>
 /// Pure. A member's claimed hexes are the hexes of its <see cref="ConnectedRealm.DiscsOf"/> discs (longhouse disc plus
-/// connected towers' discs) after the giant rule (<see cref="Territory.Claims"/>): a giant's 7 hexes count only when all
-/// are covered by that member's own discs.
+/// connected towers' discs) after the giant rule (<see cref="Territory.Claims"/>: a giant's 7 hexes count only when all
+/// are covered by that member's own discs) that the realm <em>holds</em> (<see cref="ConnectedRealm.Holds"/>): ground another
+/// realm claimed first does not link.
 /// </remarks>
 public static class LinkedGroups
 {
@@ -40,7 +41,8 @@ public static class LinkedGroups
 
         var discs = oldestFirst.Select(realm.DiscsOf).ToArray();
         var hexes = new IReadOnlySet<HexCoord>?[n];
-        IReadOnlySet<HexCoord> HexesOf(int i) => hexes[i] ??= ClaimedHexes(discs[i], giants);
+        IReadOnlySet<HexCoord> HexesOf(int i) =>
+            hexes[i] ??= ClaimedHexes(discs[i], giants).Where(h => realm.Holds(h)).ToHashSet();
 
         for (var i = 0; i < n; i++)
         {
@@ -122,20 +124,23 @@ public static class LinkedGroups
     /// <summary>
     /// For world lists: <paramref name="rows"/> of many players and islands (<c>Key</c> = the player-and-island key).
     /// Returns each settlement's realm id, the id of the oldest member (<c>FoundedAt</c>, then <c>Id</c>) of its component.
+    /// <paramref name="realms"/> maps every settlement to the resolved realm of its player and island (the stored claims).
     /// </summary>
     public static IReadOnlyDictionary<Guid, Guid> RealmIds<TKey>(
-        IEnumerable<(TKey Key, RealmSettlement Settlement, DateTimeOffset FoundedAt)> rows, IGiantIndex giants)
+        IEnumerable<(TKey Key, RealmSettlement Settlement, DateTimeOffset FoundedAt)> rows, IGiantIndex giants,
+        IReadOnlyDictionary<Guid, ConnectedRealm> realms)
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(giants);
+        ArgumentNullException.ThrowIfNull(realms);
 
         var result = new Dictionary<Guid, Guid>();
         foreach (var group in rows.GroupBy(r => r.Key))
         {
             var ordered = group.OrderBy(r => r.FoundedAt).ThenBy(r => r.Settlement.Id).ToList();
-            var realm = ConnectedRealm.Resolve(ordered.Select(r => r.Settlement));
             var ids = ordered.Select(r => r.Settlement.Id).ToList();
+            var realm = realms[ids[0]];
             foreach (var component in Components(realm, ids, giants))
             {
                 foreach (var id in component)

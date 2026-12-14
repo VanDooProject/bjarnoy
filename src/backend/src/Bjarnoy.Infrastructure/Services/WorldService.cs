@@ -4,6 +4,7 @@ using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -62,11 +63,11 @@ public sealed record ReseedResult(
 /// derive, and answers terrain queries from the stored seed.
 /// </summary>
 public sealed class WorldService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<WorldService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<WorldService> _logger = logger;
 
@@ -257,7 +258,7 @@ public sealed class WorldService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Creating world {WorldId} failed.", worldId);
-            _dbContext.ChangeTracker.Clear();
+            _dbContext.ClearTracking();
             await FailWorldCreationAsync(worldId, "Generating the map failed; see the server log.", CancellationToken.None)
                 .ConfigureAwait(false);
         }
@@ -410,7 +411,7 @@ public sealed class WorldService(
     /// orders, garrison stacks, training orders) do cascade, but armies,
     /// trades and shipments are deliberately <c>Restrict</c> — "nothing should
     /// delete a settlement out from under an army still travelling", see
-    /// <c>GameDbContext</c> — precisely because no ordinary code path deletes a
+    /// <c>WorldDbContext</c> — precisely because no ordinary code path deletes a
     /// settlement. That posture is left as-is: this one admin path names the
     /// rows it destroys instead of loosening a constraint that protects every
     /// other path.
@@ -480,6 +481,10 @@ public sealed class WorldService(
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
+        // The reseed replaced the world's islands (and removed its settlements): published only now the transaction committed.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
+        _dbContext.Outbox.PublishNow();
+
         // The old islands' bog, rivers and start positions are gone with them.
         WorldIslandCaches.Invalidate(worldId);
 
@@ -537,6 +542,10 @@ public sealed class WorldService(
                 || (a.SettlementId != null && settlementIds.Contains(a.SettlementId.Value))
                 || (a.TargetSettlementId != null && settlementIds.Contains(a.TargetSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+
+        // The claims go with the settlements they came from: the world's coverage rows are deleted and its claim version changes, so a
+        // reader holding the resolved claims (ResolvedClaimsCache) resolves again and a founding on the new map starts from no rows.
+        await WorldClaimsStore.ClearAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
 
         // The settlements themselves last; their own children (buildings,
         // build orders, garrison stacks, training orders) cascade.
@@ -727,7 +736,20 @@ public sealed class WorldService(
                 s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
                 [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        var realms = PlayerRealms.Resolve(settlementRows);
+        // The active discs of the stored claims (connected towers), world by world.
+        var worldOf = settlements.ToDictionary(s => s.Id, s => s.WorldId);
+        var realms = new Dictionary<Guid, ConnectedRealm>();
+        foreach (var inWorld in settlementRows.GroupBy(r => worldOf[r.Id]))
+        {
+            var resolved = await PlayerRealms.ResolveStoredAsync(
+                _dbContext, inWorld.Key, [.. inWorld],
+                await PlayerRealms.GameNowAsync(_dbContext, inWorld.Key, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+                giants: null, cancellationToken).ConfigureAwait(false);
+            foreach (var (id, realm) in resolved.Realms)
+            {
+                realms[id] = realm;
+            }
+        }
 
         var neighboursByIsland = settlementRows
             .GroupBy(s => s.IslandId)
@@ -963,6 +985,9 @@ public sealed class WorldService(
             world.EndbossAt = endbossAt;
         }
 
+        // Speed, clock and tuning changes alter what every player of the world sees.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
+
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -1001,6 +1026,8 @@ public sealed class WorldService(
         var after = before.TransitionTo(state, _timeProvider.GetUtcNow(), grace);
         world.ApplyClock(after);
 
+        // Pausing or resuming moves every countdown of the world.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
@@ -1056,6 +1083,9 @@ public sealed class WorldService(
         {
             world.EndbossTriggeredAt = now;
             world.EndbossTriggeredGameAt = world.ToClock().ToGameTime(now);
+
+            // The risen land and the wasted islands' camps change much of what every client shows: refetch, and rescan the schedulers.
+            _dbContext.Outbox.AddBroadcast(world.Id, PushKind.Resync);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
