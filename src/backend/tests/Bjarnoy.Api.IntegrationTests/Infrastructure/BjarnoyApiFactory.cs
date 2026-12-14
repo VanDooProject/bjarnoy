@@ -230,6 +230,9 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("CampAggression:Enabled", "false");
         builder.UseSetting("RealmSweep:Enabled", "false");
 
+        // User activity is flushed by hand (UserActivityFlusher.FlushAsync); the hosted loop would only race the tests.
+        builder.UseSetting("UserActivity:FlushEnabled", "false");
+
         // The due schedulers are driven by hand (SettlementDueService.ProcessWorldAsync); their hosted loop would only race the
         // tests. The one test that proves the loop runs turns it on through its own factory (EnableDueSchedulers).
         builder.UseSetting("DueSchedulers:Enabled", DueSchedulersEnabled ? "true" : "false");

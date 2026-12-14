@@ -79,10 +79,17 @@ export function createFogCanvas(size = 256, seed = 0x5a6a): HTMLCanvasElement {
   return canvas;
 }
 
+let cachedCanvas: HTMLCanvasElement | null = null;
 let cachedUrl: string | null = null;
 
-/** Generated once, then reused by every beat. */
+/** The intro's fog texture, generated once, then reused by every beat (the SVG pattern and the smoke canvases). */
+export function introFogCanvas(): HTMLCanvasElement {
+  cachedCanvas ??= createFogCanvas();
+  return cachedCanvas;
+}
+
+/** The same texture as a data URL, for the host's SVG pattern. */
 export function introFogUrl(): string {
-  cachedUrl ??= createFogCanvas().toDataURL('image/png');
+  cachedUrl ??= introFogCanvas().toDataURL('image/png');
   return cachedUrl;
 }
