@@ -7,7 +7,7 @@ settlement) and `docs/design/economy.md` (towers connect through hexes the realm
 
 `RealmClaims.Resolve(realms, previous, now, giants)` (`Bjarnoy.Domain/Buildings/RealmClaims.cs`) is the one place the rule
 lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of one island
-(one island: a claim covers only its realm's island and the water hexes bordering it, so realms of different islands never compete and an island resolves on its own) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
+(one island: a claim covers only its realm's island (land, bog lakes and inland lakes) and the sea hexes bordering it, so realms of different islands never compete and an island resolves on its own) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
 
 - A coverage row `(realm, hex, since, held)` exists for every hex the realm's *connected* discs cover, held or not. `held` says the
   realm held the hex when the row was written (the resolve that wrote it).
