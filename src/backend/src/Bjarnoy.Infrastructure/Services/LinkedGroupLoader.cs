@@ -334,12 +334,11 @@ public sealed class LinkedGroupLoader(
             .ToListAsync(ct).ConfigureAwait(false);
         var guestsByHost = guestArmies.ToLookup(a => a.TargetSettlementId!.Value);
 
-        // Ordered on the client: a leftover from SQLite support (can move into SQL); one player has few settlements per world.
-        var owned = await _dbContext.Settlements
-            .Where(s => s.UserId == anchor.UserId && s.WorldId == anchor.WorldId)
-            .Select(s => new { s.Id, s.FoundedAt })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var firstSettlementId = owned.OrderBy(s => s.FoundedAt).ThenBy(s => s.Id).First().Id;
+        // The account's first settlement of the world (all anonymous play shares one account): the earliest founding instant in SQL, then the
+        // ids founded at it, tie-broken by id on the client (Guid order, which the database's uuid order is not).
+        var owned = _dbContext.Settlements.AsNoTracking().Where(s => s.UserId == anchor.UserId && s.WorldId == anchor.WorldId);
+        var firstFoundedAt = await owned.MinAsync(s => s.FoundedAt, ct).ConfigureAwait(false);
+        var firstSettlementId = (await owned.Where(s => s.FoundedAt == firstFoundedAt).Select(s => s.Id).ToListAsync(ct).ConfigureAwait(false)).Min();
 
         var world = anchor.World;
         var clock = world.ToClock();

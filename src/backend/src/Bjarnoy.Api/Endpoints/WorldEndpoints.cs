@@ -758,21 +758,20 @@ public static class WorldEndpoints
 
         // A realm's members all load with its group, so a settlement an earlier session already covered needs no group of its own.
         var covered = new HashSet<Guid>();
-        foreach (var own in (await settlements.GetForWorldLightAsync(worldId, cancellationToken))
-                     .Where(s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId)))
+        foreach (var ownId in await settlements.GetOwnIdsAsync(worldId, realm.OwnerId, callerUserId, cancellationToken))
         {
-            if (covered.Contains(own.Id))
+            if (covered.Contains(ownId))
             {
                 continue;
             }
 
-            var session = await settlements.GetGroupAsync(own.Id, cancellationToken);
+            var session = await settlements.GetGroupAsync(ownId, cancellationToken);
             if (session is null)
             {
                 continue;
             }
 
-            var realmId = session.Store.RealmIdOf(own.Id);
+            var realmId = session.Store.RealmIdOf(ownId);
             foreach (var member in session.Members.Where(m => session.Store.RealmIdOf(m.Id) == realmId))
             {
                 covered.Add(member.Id);

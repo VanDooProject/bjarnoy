@@ -1050,6 +1050,20 @@ public sealed class SettlementService(
     }
 
     /// <summary>
+    /// The ids of the settlements <see cref="GetOwnForWorldAsync"/> would return (the same owner/user rule, filtered in the database),
+    /// without loading any buildings or other columns.
+    /// </summary>
+    public async Task<List<Guid>> GetOwnIdsAsync(
+        Guid worldId, string? realmOwnerId, Guid? userId, CancellationToken cancellationToken = default) =>
+        await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId
+                && ((realmOwnerId != null && s.OwnerId == realmOwnerId) || (userId != null && s.UserId == userId)))
+            .OrderBy(s => s.Id)
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
     /// The settlements standing on <paramref name="islandIds"/> with their buildings: what a client that shows those islands reads
     /// of the rivals, instead of the whole world (<c>docs/tech/backend.md</c>, "Island subscriptions").
     /// </summary>

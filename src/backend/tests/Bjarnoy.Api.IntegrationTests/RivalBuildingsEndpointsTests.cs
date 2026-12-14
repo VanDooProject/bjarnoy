@@ -275,6 +275,20 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Own_build_orders_lists_only_the_callers_own_realms_not_the_rivals_of_the_world()
+    {
+        var (worldId, own, _, client) = await SetUpAsync();
+        using var _ = client;
+        var rivalUser = await RegisterUserAsync();
+        await PlantAsync(worldId, own.IslandId, rivalUser, own.Q + 30, own.R);
+
+        var orders = (await client.GetFromJsonAsync<List<OwnBuildOrdersResponse>>(
+            $"/api/v1/worlds/{worldId}/own-build-orders", ApiFixture.StrictJson, Ct))!;
+
+        Assert.Equal(own.Id, Assert.Single(orders).SettlementId);
+    }
+
+    [Fact]
     public async Task Own_build_orders_settles_a_finished_build_and_survives_losing_the_write_race_to_a_concurrent_writer()
     {
         var (worldId, own, _, client) = await SetUpAsync();
