@@ -101,7 +101,11 @@ public sealed class CampService(WorldDbContext dbContext)
     public async Task<RealmIndex> LoadRealmAsync(
         Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default, IReadOnlyCollection<Guid>? islandIds = null)
     {
-        var holders = (await PlayerRealms.ResolveWorldAsync(_dbContext, worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false)).Holders;
+        // Realms are per island: with an island filter only those islands' claims are resolved.
+        var resolved = islandIds is null
+            ? await PlayerRealms.ResolveWorldAsync(_dbContext, worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false)
+            : await PlayerRealms.ResolveIslandsAsync(_dbContext, worldId, islandIds, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var holders = resolved.Holders;
 
         // Every building stands on its hex, one that belongs to no one too (it claims nothing).
         var buildings = _dbContext.PlacedBuildings

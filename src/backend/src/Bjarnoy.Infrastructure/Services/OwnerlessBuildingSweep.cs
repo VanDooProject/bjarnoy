@@ -35,7 +35,9 @@ public static class OwnerlessBuildingSweep
             return [];
         }
 
-        var holders = (await PlayerRealms.ResolveWorldAsync(dbContext, worldId, now, giants, cancellationToken: cancellationToken).ConfigureAwait(false)).Holders;
+        // An ownerless building is only taken by a realm of its own island: only the islands the rows stand on are resolved.
+        var holders = (await PlayerRealms.ResolveIslandsAsync(
+            dbContext, worldId, [.. rows.Select(r => r.IslandId).Distinct()], now, giants, cancellationToken).ConfigureAwait(false)).Holders;
 
         var takers = new HashSet<Guid>();
         foreach (var row in rows)

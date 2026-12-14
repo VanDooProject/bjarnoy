@@ -934,6 +934,49 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_camp_realm_of_some_islands_holds_only_their_ground_and_leaves_the_other_islands_unresolved()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+        var version2 = await IslandVersionAsync(worldId, island2);
+
+        await using var db = NewContext();
+        var narrow = await new CampService(db).LoadRealmAsync(worldId, T0, Ct, [island1]);
+
+        Assert.True(narrow.InsideRealm(new HexCoord(5, 0)));
+        Assert.False(narrow.InsideRealm(new HexCoord(35, 0)));
+        Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, island2, version2, out _));
+
+        var whole = await new CampService(db).LoadRealmAsync(worldId, T0, Ct);
+        Assert.True(whole.InsideRealm(new HexCoord(35, 0)));
+    }
+
+    [Fact]
+    public async Task The_ownerless_sweep_resolves_only_the_islands_its_buildings_stand_on()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+        var version2 = await IslandVersionAsync(worldId, island2);
+        await using (var seed = NewContext())
+        {
+            seed.PlacedBuildings.Add(new PlacedBuildingEntity
+            {
+                SettlementId = null, IslandId = island1, Q = 6, R = 0, Type = BuildingType.Lumberjack, Level = 1, OutsideRealmSince = T0,
+            });
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        await using var db = NewContext();
+        var takers = await OwnerlessBuildingSweep.RunAsync(db, worldId, GiantIndex.Empty, T0, 1.0, decay: false, Ct);
+
+        Assert.NotEmpty(takers);
+        Assert.All(takers, id => Assert.Contains(id, new[] { IdA, IdB }));
+        Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, island2, version2, out _));
+    }
+
+    [Fact]
     public async Task The_merged_world_claims_equal_the_claims_resolved_island_by_island_from_the_stored_rows()
     {
         var (worldId, island1, island2) = await SeedTwoIslandsAsync();
