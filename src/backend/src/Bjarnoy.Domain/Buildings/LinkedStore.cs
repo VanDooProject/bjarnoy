@@ -259,7 +259,7 @@ public sealed class LinkedStore
 
     /// <summary>
     /// Takes back a view from <see cref="PooledView"/> after the caller changed it (a build planned, a spend, a deposit): its
-    /// buildings, queue, garrison, training, feast, quests and runes replace the member's, its pooled stock replaces the
+    /// buildings, queue, garrison, training, feast and quests replace the member's, its pooled stock replaces the
     /// component's total, and the pool is re-split. Its rate and capacity are ignored.
     /// </summary>
     public void Apply(Guid id, Settlement updatedView)

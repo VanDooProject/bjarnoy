@@ -58,13 +58,6 @@ public static class AdminSettlementEndpoints
             .WithSummary("Sets a placed building's level directly, recomputing rates like a normal build completion.")
             .WithConcurrencyRetry();
 
-        settlements.MapPost("/{settlementId:guid}/runes", GrantRune)
-            .WithName("AdminGrantRune")
-            .WithSummary(
-                "Grants an unslotted rune to a settlement's storage — a stand-in for a real acquisition "
-                    + "source (issue #53), which does not exist yet.")
-            .WithConcurrencyRetry();
-
         settlements.MapPost("/{settlementId:guid}/queue/complete", CompleteQueues)
             .WithName("AdminCompleteQueues")
             .WithSummary("Instant build: finishes everything queued right now, through the ordinary completion path.")
@@ -444,80 +437,5 @@ public static class AdminSettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
-    }
-
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> GrantRune(
-        Guid settlementId,
-        GrantRuneRequest request,
-        SettlementService settlements,
-        WorldDbContext db,
-        IPlayerDirectory players,
-        TimeProvider time,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        if (!TryParseRuneType(request.Type, out var type))
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                [nameof(request.Type)] = [
-                    $"'{request.Type}' is not a rune. Valid: "
-                        + $"{string.Join(", ", Enum.GetValues<RuneType>().Select(t => t.ToWireName()))}.",
-                ],
-            });
-        }
-
-        if (!TryParseRuneRarity(request.Rarity, out var rarity))
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                [nameof(request.Rarity)] = [
-                    $"'{request.Rarity}' is not a rarity. Valid: "
-                        + $"{string.Join(", ", Enum.GetValues<RuneRarity>().Select(r => r.ToWireName()))}.",
-                ],
-            });
-        }
-
-        var result = await settlements.GrantRuneAsync(settlementId, type, rarity, cancellationToken);
-        if (!result.Accepted)
-        {
-            return TypedResults.NotFound();
-        }
-
-        var clock = result.Clock!.Value;
-        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
-    }
-
-    private static bool TryParseRuneType(string value, out RuneType type)
-    {
-        foreach (var candidate in Enum.GetValues<RuneType>())
-        {
-            if (string.Equals(candidate.ToWireName(), value, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(candidate.ToString(), value, StringComparison.OrdinalIgnoreCase))
-            {
-                type = candidate;
-                return true;
-            }
-        }
-
-        type = default;
-        return false;
-    }
-
-    private static bool TryParseRuneRarity(string value, out RuneRarity rarity)
-    {
-        foreach (var candidate in Enum.GetValues<RuneRarity>())
-        {
-            if (string.Equals(candidate.ToWireName(), value, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(candidate.ToString(), value, StringComparison.OrdinalIgnoreCase))
-            {
-                rarity = candidate;
-                return true;
-            }
-        }
-
-        rarity = default;
-        return false;
     }
 }

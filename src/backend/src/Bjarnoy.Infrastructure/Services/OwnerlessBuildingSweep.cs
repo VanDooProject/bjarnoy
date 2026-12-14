@@ -34,12 +34,6 @@ public static class OwnerlessBuildingSweep
             return [];
         }
 
-        var rowIds = rows.Select(r => r.Id).ToList();
-        var runes = (await dbContext.Runes
-                .Where(r => r.BuildingId != null && rowIds.Contains(r.BuildingId.Value))
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .ToLookup(r => r.BuildingId!.Value);
-
         var holders = (await PlayerRealms.ResolveWorldAsync(dbContext, worldId, now, giants, cancellationToken: cancellationToken).ConfigureAwait(false)).Holders;
 
         var takers = new HashSet<Guid>();
@@ -50,12 +44,6 @@ public static class OwnerlessBuildingSweep
             {
                 row.OutsideRealmSince ??= now;
                 row.TakeOver(taker);
-                foreach (var rune in runes[row.Id])
-                {
-                    rune.SettlementId = taker;
-                    rune.BuildingId = null;
-                }
-
                 takers.Add(taker);
                 continue;
             }

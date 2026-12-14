@@ -1944,38 +1944,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.ToTable("reports", (string)null);
                 });
 
-            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RuneInstanceEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("BuildingId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Rarity")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid?>("SettlementId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("SlottedAtQ")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("SlottedAtR")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Type")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("BuildingId");
-
-                    b.HasIndex("SettlementId");
-
-                    b.ToTable("runes", (string)null);
-                });
-
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.SettlementEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3296,23 +3264,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("ResolvedBy");
                 });
 
-            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RuneInstanceEntity", b =>
-                {
-                    b.HasOne("Bjarnoy.Infrastructure.Entities.PlacedBuildingEntity", "Building")
-                        .WithMany()
-                        .HasForeignKey("BuildingId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
-                    b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
-                        .WithMany("Runes")
-                        .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
-                    b.Navigation("Building");
-
-                    b.Navigation("Settlement");
-                });
-
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.SettlementEntity", b =>
                 {
                     b.HasOne("Bjarnoy.Infrastructure.Entities.IslandEntity", "Island")
@@ -3551,8 +3502,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("Garrison");
 
                     b.Navigation("Queue");
-
-                    b.Navigation("Runes");
 
                     b.Navigation("TrainingQueue");
                 });

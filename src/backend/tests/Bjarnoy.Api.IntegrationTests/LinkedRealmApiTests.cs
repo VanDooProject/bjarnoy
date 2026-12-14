@@ -341,7 +341,7 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
             foreach (var id in new[] { scene.Oldest, scene.Newest })
             {
                 var entity = await db.Settlements.Include(s => s.Buildings).Include(s => s.Queue).Include(s => s.Garrison)
-                    .Include(s => s.TrainingQueue).Include(s => s.Runes).FirstAsync(s => s.Id == id, Ct);
+                    .Include(s => s.TrainingQueue).FirstAsync(s => s.Id == id, Ct);
                 var domain = entity.ToDomain();
                 var buildings = domain.Buildings.Select(b => b.Type == BuildingType.Longhouse ? b with { Level = 3 } : b).ToList();
                 if (id == scene.Newest)
