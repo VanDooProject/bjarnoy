@@ -14,17 +14,19 @@ Measured from the vendored `bg_assets_hextile` atlas (pinned at `c70ef8f`):
 | --- | ---: | ---: | ---: | ---: | --- |
 | `terrain` | 3 | 4.0 MB | 0.20 MB | 48 MiB | always, first (landing page, map) |
 | `buildings-static` | 11 | 10.6 MB | 0.68 MB | 176 MiB | settlement view |
-| `buildings-anim` | 19 | 15.6 MB | 5.34 MB | **304 MiB** | only while animations are on |
+| `buildings-anim` | 47 | 46.5 MB | 6.12 MB | **752 MiB** | only while animations are on, and only the pages of the clips the map draws (see "Animations load on demand") |
 | `wasted-terrain` | 2 | 2.9 MB | 0.11 MB | 32 MiB | once the world's endboss has triggered |
 | `wasted-buildings-static` | 3 | 1.9 MB | 0.10 MB | 32 MiB | same |
-| `wasted-buildings-anim` | 9 | 3.8 MB | 0.96 MB | 144 MiB | same, and only while animations are on |
+| `wasted-buildings-anim` | 10 | 3.8 MB | 0.85 MB | 160 MiB | same, and only once the wasted pack is revealed |
 | `frozen-terrain` | 2 | 2.1 MB | 0.09 MB | 32 MiB | worlds with `FrozenIslesEnabled` |
 | `showcase` | 68 | 31.9 MB | 0.88 MB | 1088 MiB | docs pages only, never the game |
 
 A player on a normal world, with animations off, holds terrain plus static
-buildings: about **224 MiB**. Animations add 304 MiB on top (448 MiB more
-once the wasted pack is in). That is why they are the setting this doc is
-mostly about.
+buildings: about **224 MiB**. Loading every animation page would add 752 MiB
+on top (912 MiB with the wasted pack), which is why animations load on
+demand (below) and why they are the setting this doc is mostly about.
+The animation rows are re-measured on the current pin (`3176303`); the other
+rows are from `c70ef8f`.
 
 Every animated clip also has a static frame in the static/terrain atlases,
 so turning animations off never leaves a building without art: the map just
@@ -44,6 +46,9 @@ draws the static frame.
   the world actually has them (see "Packs" below).
 - **Animations on auto** (see below): the anim categories are not loaded at
   all until the device has shown it can afford them.
+- **Animations load on demand** (see "Animations load on demand"): once they
+  are on, only the pages of the clips the map draws are loaded, and the anim
+  webp pages are never prefetched in the background.
 
 ## Packs
 
@@ -109,12 +114,60 @@ Why these rules:
   in auto. The Settings dialog shows which one is
   why.
 
+### Animations load on demand
+
+Turning animations on does not load the anim categories. The clips of
+`buildings-anim`/`wasted-buildings-anim` are spread over many pages (47 and 10
+today, 752 MiB and 160 MiB decoded), but one family in one orientation sits on
+a handful of them. After each rebuild the settlement view collects the
+*units* it just drew (`family/orientation`, e.g. `forest_taiga/SE`:
+`animUnitFor`, and for giants the family and orientation of the drawn giant
+art) and asks `requestAnimUnits` for the units it has not asked for yet.
+`atlas.ts` maps each unit to the pages whose manifest `clips` block carries
+it (`animUnitPages`; a billboard clip with orientation `*` adds its pages to
+every orientation of its family) and loads just those (`loadAtlasPages`),
+page by page: each page that lands is merged into the map's textures and
+the map rebuilds. Panning to ground with new units loads only their pages.
+
+- A clip's frames and its rest image are always on one page, so a page is
+  complete in itself. A loaded page also carries the clips of other units
+  that share it; they play too.
+- Pages stay loaded until animations are turned off; nothing is evicted while
+  they may still be on screen. Pages are cached per page, so a page is loaded
+  once whether it was requested alone or as part of its category.
+- The anim webp pages are not prefetched in the background any more
+  (`isPrefetchedCategory` is false for `buildings-anim` and
+  `*-buildings-anim`); the manifests still are, they are small.
+- Once the wasted pack is revealed, every unit requested so far (and each
+  later one) is also asked of `wasted-buildings-anim`.
+- The intro's "animations" progress row counts the pages requested so far, so
+  its total grows as the map asks for more.
+- Measured 2026-12-12 (demo world, fresh settlement, animations On, three
+  pans): 12 `buildings-anim` pages requested (192 MiB decoded), against all 47
+  (752 MiB) plus the 10 `wasted-buildings-anim` pages the background prefetch
+  downloaded before. Ten of the twelve are forest sway (mixed, taiga, birch),
+  which nearly every view has.
+- One loader serves every map on the page (the landing page's founding
+  preview and the settlement view are two). A request for a unit whose pages
+  another map already loaded hands out the loaded clips once, and a request
+  for pages another map is still loading waits for them and hands them out
+  too; otherwise the second map would never get its clips.
+- Run 7 (2026-12-13, Intel UHD, Edge, 1440 × 900, demo settlement, animations
+  On, 10 s after the settlement is drawn), main → this change: 216 → 171 atlas
+  pages requested (155.5 → 118.3 MB downloaded), of which `buildings-anim`
+  57 → 12 (50.3 → 13.0 MB); a pan added no pages on either; settlement click
+  to drawn 4.2 s on both; Pixi's managed textures (w × h × 4) 461 → 277 MB.
+  The 122 showcase pages (59 MB) load in the background on both. That build
+  still had the bug above (no clip played); the fix changes which caller gets
+  the clips, not which pages load.
+
 Turning animations off (by setting, or auto dropping them) releases the
-anim pages' textures (`unloadAtlasCategory`, `Assets.unload`), so the memory
-really comes back rather than just stopping playback. The code is in
+anim pages' textures (`unloadAtlasCategory`, `Assets.unload` for the pages
+that were loaded), so the memory really comes back rather than just stopping
+playback. The code is in
 `src/frontend/src/lib/perf/animationPreference.ts` (setting, governor,
-resolution), `HexMapRenderer.setAnimationsEnabled`/`syncAnimationAtlases`
-(load and unload) and `components/settings/AnimationPreferences.vue` (shown
+resolution), `HexMapRenderer.setAnimationsEnabled`/`requestDrawnAnimUnits`/
+`syncAnimationAtlases` (load and unload) and `components/settings/AnimationPreferences.vue` (shown
 in the Settings dialog, `components/settings/SettingsModal.vue` →
 `components/settings/DeviceSettings.vue`).
 
@@ -152,6 +205,25 @@ Measured 2026-12-12 (same machine and method as "Rendering baseline" below, sett
 
 A drawn frame costs the same (about 31 ms GPU on that machine); the saving is entirely fewer frames. With the clips on the 30 fps
 grid, about 1 clip frame in 10 came early (133 ms instead of 167); on the shared step 6 fps clips hold for 167 ms.
+
+## Water texture cache
+
+The sea mesh and the river flow mesh are the most expensive per-pixel work on the map. They are shaded into one texture that covers the
+viewport plus a 10% margin on each side (`water/waterCache.ts`), and every frame that does not need new water pixels draws that texture as a
+sprite in the water's layer slot instead of running both shaders again.
+
+- The texture is re-shaded on a water motion step, a shader or mask change (a uniform, a bound texture, rebuilt geometry), a pan past the
+  margin, and a zoom: while zooming at most 10 times a second (the old texture is shown stretched in between), and once more when the zoom
+  settles.
+- Every other frame (a hover change, a fog drift step, a building clip step, a pan inside the margin) draws the texture: one texture copy.
+- With water motion Off the clock stands still, so the shader only runs on a camera move past the margin or a zoom.
+- Cost: one extra RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes, about 30 MB on a 1440x900 screen at 2x.
+- The debug flag `waterCache` (Water debug panel, "Cached water texture") switches it off: the meshes then sit in the world container and
+  run on every drawn frame, as before.
+- Measured on the 2026-12-12 baseline machine (Intel UHD, 1440 × 900, DPR 1, GPU timer query, one 10 s window each), cache on vs
+  off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle 36.5 → 29.3 ms;
+  the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no shades
+  while the camera stands still.
 
 ## Hidden tabs and covered maps
 
@@ -510,6 +582,52 @@ checked and rejected:
 So the filter stays. Its look was tuned in the same change instead (greying ramp 1.5, darken 0.50; `map-fog-v2.md`), which
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
+
+## Rendering baseline (measured 2026-12-12)
+
+The same desktop as the 2026-11-26 baseline, measured again after the map started drawing only on change and the fog target
+became screen-sized, this time with GPU time per frame instead of frame intervals alone.
+
+### Setup
+
+| | |
+| --- | --- |
+| Machine | Windows 11, Intel UHD Graphics (0x46D1), driver 32.0.101.7088 |
+| Browser | Edge 158, headed, driven by Playwright; WebGL 2 via ANGLE (Direct3D 11) |
+| Viewport | 1440 × 900 CSS px, device pixel ratio 1 |
+| Build | Production build (`vite build` + `vite preview`) of `main` at about 07:00 CET (after `ef4f46f`; no rendering change since), demo mode, `?debug=1`, art `ca75daf` |
+| Settings | Defaults (building animations on Auto), or water motion Off (`bjarnoy.motion.water` = `off`) |
+
+Each row is one 10 s window. Settlement is the default settlement view after the art loaded. World is the same island zoomed out
+until the view switched to the world map (z = 0.38), with `idleDrift` off. The drag is a scripted mouse drag back and forth
+(±250 px, 40 steps per leg), which also triggers rebuilds. GPU time comes from `EXT_disjoint_timer_query_webgl2` wrapped
+around every `app.renderer.render` call, summed per tick; there were no disjoint events.
+
+### Results
+
+| Settings | Scene | Frames drawn per 10 s | Frame interval, median / p95 (ms) | GPU per drawn frame, median / p95 (ms) | GPU busy (ms per s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Default | Settlement, idle | 214 | 33.9 / 56.2 | 32.8 / 47.5 | 733 |
+| Default | Settlement, drag | 203 | 34.0 / 101.5 | 37.0 / 56.3 | 751 |
+| Default | World, idle | 291 | 17.0 / 34.3 | 22.2 / 35.1 | 676 |
+| Default | World, drag | 293 | 33.9 / 51.3 | 22.3 / 37.1 | 691 |
+| Water motion Off | Settlement, idle | 216 | 33.8 / 66.9 | 31.9 / 47.4 | 727 |
+| Water motion Off | Settlement, drag | 206 | 33.8 / 101.4 | 36.8 / 54.0 | 741 |
+| Water motion Off | World, idle | 292 | 17.0 / 34.3 | 21.2 / 34.9 | 678 |
+| Water motion Off | World, drag | 292 | 33.9 / 51.5 | 22.5 / 36.8 | 683 |
+
+### Reading
+
+- The settlement view is GPU-bound on this machine: about 32–37 ms of GPU per drawn frame, the GPU busy 70–75 % of the time,
+  about 21 frames drawn per second even while nothing is touched. Idle does not mean cheap: fog drift and the other 30 fps
+  motion keep asking for frames, and each one pays the whole stage.
+- The world map costs about 22 ms per frame and draws about 29 frames per second when idle.
+- Water motion Off changes nothing: the frozen water is still shaded on every drawn frame.
+- The frame-interval median flips between about 34 and 50 ms from run to run (frame pacer state), so compare GPU time,
+  not intervals.
+- Single windows: treat differences under about 5 % as noise.
+
+The measuring script is not in the repo; it lives with the run's raw numbers on the measuring machine.
 
 ## Possible next steps
 

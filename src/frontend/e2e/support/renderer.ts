@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { DOUBLE_TAP_ZOOM_MS } from '../../src/lib/map/doubleTap';
 
 /**
  * One `page.evaluate` per helper, for the common "ask the renderer one thing"
@@ -27,4 +28,18 @@ export function lastArmyOverlayFrame(page: Page): Promise<ArmyOverlayFrameSnapsh
 
 export function cameraZoom(page: Page): Promise<number> {
   return page.evaluate(() => window.__settlementRenderer().cameraZoom);
+}
+
+/**
+ * Resolves once a double-tap zoom started before this call has played out: the renderer applies the zoom from its render loop
+ * (`tickDoubleTapZoom`), and the first tick at least `DOUBLE_TAP_ZOOM_MS` after the second tap applies the rest of it. So this
+ * waits that long in the page, then for the renderer's next tick. Not an `expect.poll` on `cameraZoom`: on a software-rendered
+ * runner the frames right after a zoom step can block the page for seconds, and the poll's round trips used up its 5 s before
+ * one of them read the camera after that last tick (seen in CI as the zoom unchanged, or stopped part way).
+ */
+export function whenDoubleTapZoomDone(page: Page): Promise<void> {
+  return page.evaluate(async (ms) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await window.__settlementRenderer().whenFrameRendered();
+  }, DOUBLE_TAP_ZOOM_MS);
 }

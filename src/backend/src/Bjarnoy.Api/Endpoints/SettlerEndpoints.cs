@@ -68,14 +68,15 @@ public static class SettlerEndpoints
     private static async Task<Ok<IReadOnlyList<SettlementSummary>>> ListOwnSettlements(
         Guid worldId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
         ClaimsPrincipal principal,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
         var entities = await settlements.GetForWorldAsync(worldId, cancellationToken);
-        var labels = await LinkedRealmNames.ForAsync(db, worldId, entities, cancellationToken);
+        var labels = await LinkedRealmNames.ForAsync(db, worldId, entities, time.GetUtcNow(), cancellationToken);
 
         IReadOnlyList<SettlementSummary> response =
         [

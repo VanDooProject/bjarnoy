@@ -51,8 +51,6 @@ public class GuildMembershipEntity
 
     public Guid UserId { get; set; }
 
-    public UserEntity? User { get; set; }
-
     /// <summary>Exactly one member of a guild holds <see cref="GuildRole.Leader"/> at a time.</summary>
     public GuildRole Role { get; set; } = GuildRole.Member;
 

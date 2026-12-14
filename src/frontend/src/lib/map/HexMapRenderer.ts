@@ -43,7 +43,7 @@ import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, neighbors, parseKey } from '../hex/coords';
 import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
 import { routeDisplayPointsOnMap } from './routeLine';
-import { millReachFrame, type MillReachFrame, type MillReachPhase } from './millReachMotion';
+import { areaOverlayFrame, type AreaOverlayFrame, type AreaOverlayPhase } from './areaOverlayMotion';
 import {
   borderFractionNear,
   borderLoopFrom,
@@ -52,12 +52,14 @@ import {
   labelPlacement,
   polylineUpTo,
   type LabelPlacement,
-} from './millReachGeometry';
+} from './areaOverlayGeometry';
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
+import { animUnit } from './atlas';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
+import { easeAlpha } from './alphaEase';
 import { CoveredWarmup } from './coveredWarmup';
 import { clippedStrokePieces } from './convexPolygon';
 import { loweredHexOutline, pickVisibleHex, seaTopFaceDrop, type HexOutline } from './loweredHexOutline';
@@ -80,6 +82,7 @@ import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
+import { WaterCache } from './water/waterCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
@@ -108,17 +111,18 @@ import {
   giantTopTextureFor,
   peakBaseTextureFor,
   peakTopTextureFor,
-  loadAnimAtlases,
   loadBuildingAtlases,
   loadLevel1Atlases,
-  loadPackAnimAtlases,
   loadPackAtlases,
   loadTerrainAtlas,
   mergeTileTextures,
+  requestAnimUnits,
+  requestPackAnimUnits,
   riverBuildingArtFor,
   palisadeArtFor,
   riverTexturesFor,
   textureKeyFor,
+  animUnitFor,
   topAnimFor,
   topAnimTextures,
   topTextureFor,
@@ -151,6 +155,8 @@ const GOLD = 0xffc55c;
 /** The send picker (ArmyOverlayMarker.pick): how faded an army that cannot go is drawn, the radius of the ring round a marker and of its tap target. */
 const PICK_FADED_ALPHA = 0.35;
 const PICK_RING_RADIUS = 24;
+/** Time constant of the marker layer's fade under an open ring: the 0.25-per-frame ease it replaced, at 60 fps. */
+const MARKER_FADE_MS = 58;
 /** The furthest `frameHexes` zooms out, so the markers it frames stay tappable. */
 const MIN_FRAME_ZOOM = 0.3;
 // Distinct from OWN_REALM_COLOR / RIVAL_REALM_COLOR (see realmColours.ts) — trade
@@ -164,21 +170,24 @@ const CART_MARKER_SIZE = 36;
 // owner colour or CART.
 const RANGE_TINT_COLOR = 0xffffff;
 const RANGE_TINT_ALPHA = 0.16;
-// The selected mill's reach (`setMillReach`), in world units like the hex outlines (they scale with the zoom).
-const MILL_REACH_NAVY = 0x101923;
-const MILL_REACH_TINT_ALPHA = 0.2;
-const MILL_REACH_BOOSTED_ALPHA = 0.34;
-const MILL_REACH_OUTLINE_WIDTH = 2;
-const MILL_REACH_BORDER_WIDTH = 3;
-const MILL_REACH_DASH_ON = 10;
-const MILL_REACH_DASH_OFF = 7;
+// The area overlay of the selected mill (its reach) or tower (its claim and sight) (`setAreaOverlay`), in world units like the hex outlines (they scale with the zoom).
+const AREA_OVERLAY_NAVY = 0x101923;
+/** The solid line of a tower's line of sight: light, no tint. */
+const AREA_OVERLAY_LINE_COLOR = 0xeaf6ff;
+const AREA_OVERLAY_LINE_WIDTH = 2;
+const AREA_OVERLAY_TINT_ALPHA = 0.2;
+const AREA_OVERLAY_BOOSTED_ALPHA = 0.34;
+const AREA_OVERLAY_OUTLINE_WIDTH = 2;
+const AREA_OVERLAY_BORDER_WIDTH = 3;
+const AREA_OVERLAY_DASH_ON = 10;
+const AREA_OVERLAY_DASH_OFF = 7;
 /** The arrow ring's diameter as a share of the hex width, and how much the ground perspective squashes it vertically. */
-const MILL_REACH_ARROW_DIAMETER = 0.5;
-const MILL_REACH_GROUND_SQUASH = 0.58;
+const AREA_OVERLAY_ARROW_DIAMETER = 0.5;
+const AREA_OVERLAY_GROUND_SQUASH = 0.58;
 /** About 34 screen px at the default settlement zoom (`SETTLEMENT_DEFAULT_ZOOM`), still readable (about 22 px) zoomed out. */
-const MILL_REACH_FONT_SIZE = 40;
+const AREA_OVERLAY_FONT_SIZE = 40;
 /** The block arrow in a 24 x 24 box centred on 0 (the ring's disc has radius 12 there). */
-const MILL_REACH_ARROW: readonly (readonly [number, number])[] = [
+const AREA_OVERLAY_ARROW: readonly (readonly [number, number])[] = [
   [0, -7.5],
   [6.5, 0],
   [2.5, 0],
@@ -612,31 +621,59 @@ export interface HexMapRendererOptions {
  * between polls and a `refreshArmies()` that returns the same leg produces
  * the exact same interpolation — no jump on re-sync (see `resolveArmyPoint`).
  */
-/** What `setMillReach` shows: the mill's hex, every hex of its reach, the boosted buildings among them and the boost text. */
-export interface MillReachData {
+/**
+ * What `setAreaOverlay` shows: the selected building's hex, the hexes of its area (tinted gold and bordered by a dashed gold line
+ * together with the origin), optionally highlighted hexes among them (each with an arrow), solid outlines around further hex sets
+ * (no tint) and a label on the border. A mill passes its reach, boosted buildings and the boost; a tower its claim and its sight.
+ */
+export interface AreaOverlayData {
   origin: AxialCoord;
-  reach: AxialCoord[];
-  boosted: AxialCoord[];
-  label: string;
+  area: AxialCoord[];
+  /** Hexes of `area` drawn stronger and marked with an arrow. */
+  highlighted: AxialCoord[];
+  /** Each entry is a hex set (the origin included) whose outer boundary is drawn as a solid light line. */
+  outlines: AxialCoord[][];
+  label: string | null;
 }
 
-interface MillReachState {
+/** What `setMillSources` shows: the mills that boost the selected producer, each with its own share as text. */
+export interface MillSourcesData {
+  sources: { coord: AxialCoord; label: string }[];
+}
+
+interface MillSourcesState {
   key: string;
-  data: MillReachData;
+  data: MillSourcesData;
+  /** Each source's pop timing: spread over 0..1 by disc order. */
+  items: { at: number }[];
+  phase: AreaOverlayPhase;
+  startedAt: number;
+  settled: boolean;
+}
+
+interface AreaOverlayState {
+  key: string;
+  data: AreaOverlayData;
   loop: ReturnType<typeof borderLoopFrom>;
+  /** The halves of each solid outline, like `halves`. */
+  outlineHalves: [ReturnType<typeof halfPolyline>, ReturnType<typeof halfPolyline>][];
   /** The border's two halves from its bottom vertex, drawn up both sides at once. */
   halves: [ReturnType<typeof halfPolyline>, ReturnType<typeof halfPolyline>];
   arrows: { coord: AxialCoord; at: number }[];
   label: LabelPlacement | null;
-  phase: MillReachPhase;
+  phase: AreaOverlayPhase;
   startedAt: number;
-  /** The phase has run out and what is drawn is final, so `drawMillReach` skips frames until something changes. */
+  /** The phase has run out and what is drawn is final, so `drawAreaOverlay` skips frames until something changes. */
   settled: boolean;
 }
 
-function millReachKey(data: MillReachData): string {
+function millSourcesKey(data: MillSourcesData): string {
+  return data.sources.map((c) => `${c.coord.q},${c.coord.r}:${c.label}`).join(';');
+}
+
+function areaOverlayKey(data: AreaOverlayData): string {
   const keys = (cs: AxialCoord[]) => cs.map((c) => `${c.q},${c.r}`).join(';');
-  return `${data.origin.q},${data.origin.r}|${keys(data.reach)}|${keys(data.boosted)}|${data.label}`;
+  return `${data.origin.q},${data.origin.r}|${keys(data.area)}|${keys(data.highlighted)}|${data.outlines.map(keys).join('/')}|${data.label ?? ''}`;
 }
 
 export interface ArmyOverlayMovement {
@@ -2134,7 +2171,6 @@ export function realmWashAlpha(mode: 'world' | 'settlement', zoom: number): numb
 /** One child of the camera-transformed `world` container — see `worldLayerOrder`. */
 export type WorldLayerName =
   | 'water'
-  | 'riverFlow'
   | 'bogLake'
   | 'terrainBase'
   | 'bogEdges'
@@ -2146,7 +2182,7 @@ export type WorldLayerName =
   | 'hover'
   | 'terrainTop'
   | 'range'
-  | 'millReach'
+  | 'areaOverlay'
   | 'highlight'
   | 'buildGhost';
 
@@ -2173,8 +2209,8 @@ export type WorldLayerName =
  * mesh (foam and crest lines cover it); the realm borders, pinned highlight and
  * reach wash stay above it.
  *
- * `riverFlow` (the river flow's own mesh, water-shader.md §4.4e) follows `water` directly in both modes, so it draws over the
- * water mesh's beach foam. It only has anything to draw in settlement mode.
+ * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
+ * shaded into one cached texture (WaterCache). The river only has anything to draw in settlement mode.
  *
  * Note what is deliberately *not* here: `terrainBase` is not split into sea and
  * land halves with the mesh between them. Every tile in the pack, water
@@ -2186,7 +2222,7 @@ export type WorldLayerName =
  * where the foam is.
  */
 export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] {
-  const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
+  const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'areaOverlay', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
   const settlementRest = rest.filter((name) => name !== 'hover');
@@ -2198,8 +2234,8 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
   // The bog lake gust sits right on the ground art it shades, under `bogEdges`: the bog edge fringe paints moss over the rim of a lake
   // tile, and the lake mask (baked from the tile art alone) can't know that, so anything drawn later has to cover the gust, not take it.
   return mode === 'world'
-    ? ['water', 'riverFlow', 'terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
-    : ['terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', 'riverFlow', ...settlementRest];
+    ? ['water', 'terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
+    : ['terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', ...settlementRest];
 }
 
 /**
@@ -2475,6 +2511,7 @@ export class HexMapRenderer {
   // here because which view this is decides whether it draws a sea body at all
   // (§4.1), and `options` isn't in scope for a field initialiser.
   private waterLayer: WaterLayer;
+  private waterCache: WaterCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
   private waterDryEntries: DryEntry[] = [];
@@ -2611,22 +2648,26 @@ export class HexMapRenderer {
   // hidden under fog with no extra check needed here.
   private rangeLayer = new Graphics();
   private rangeOverlay: AxialCoord[] | null = null;
-  // The selected radius-boost mill's reach (`setMillReach`): the tint, the dashed border, the arrows on the boosted buildings and the
-  // boost label. Animated from `onTick` (`drawMillReach`) while its IN/OUT phase runs, drawn once when settled.
-  private millReachLayer = new Container();
-  private millReachGraphics = new Graphics();
-  private millReachLabel = new Text({
+  // The selected mill's reach or tower's claim (`setAreaOverlay`): the tint, the dashed border, the arrows on the highlighted hexes, the solid
+  // outlines and the label. Animated from `onTick` (`drawAreaOverlay`) while its IN/OUT phase runs, drawn once when settled.
+  private areaOverlayLayer = new Container();
+  private areaOverlayGraphics = new Graphics();
+  private areaOverlayLabel = new Text({
     text: '',
     style: {
       fontFamily: 'Outfit',
       fontWeight: '800',
-      fontSize: MILL_REACH_FONT_SIZE,
+      fontSize: AREA_OVERLAY_FONT_SIZE,
       fill: GOLD,
-      stroke: { color: MILL_REACH_NAVY, width: MILL_REACH_FONT_SIZE * 0.18, join: 'round' },
+      stroke: { color: AREA_OVERLAY_NAVY, width: AREA_OVERLAY_FONT_SIZE * 0.18, join: 'round' },
     },
     resolution: 3,
   });
-  private millReach: MillReachState | null = null;
+  private areaOverlay: AreaOverlayState | null = null;
+  // The mills boosting the selected producer (`setMillSources`): a gold hex and a ground disc with the mill's share on each.
+  private millSourcesGraphics = new Graphics();
+  private millSourcesTexts: Text[] = [];
+  private millSources: MillSourcesState | null = null;
   private hudMotion = true;
   // Construction progress dials — just stores data, drawn every tick into
   // `highlightLayer` (above the buildings) in settlement mode only.
@@ -2778,9 +2819,12 @@ export class HexMapRenderer {
    * via `setAnimationsEnabled` (see `useHexMapRenderer`'s wiring to
    * `animationPreference.effective`), synced onto `this.textures`/
    * `topAnimState` by `syncAnimationAtlases` (called from every `rebuildAll`,
-   * same pattern as `maybeLoadWastedPack`). `animCoreReady`/`wastedAnimReady`
-   * track which anim atlases are actually merged in right now, so
-   * `syncAnimationAtlases` only loads/unloads each one once per toggle.
+   * same pattern as `maybeLoadWastedPack`). The animation pages are loaded
+   * on demand, for the clips the settlement view draws (see
+   * `requestDrawnAnimUnits`): `drawnAnimUnits` is what the last
+   * `rebuildTerrain` drew, `animUnitsRequested` what has been asked of the
+   * atlases since animations turned on, `wastedAnimActive` whether the
+   * wasted pack's animation atlas is being fed too.
    */
   private animationsEnabled = false;
   // Water / fog motion (the player's per-device "Water motion" / "Fog drift"
@@ -2789,8 +2833,9 @@ export class HexMapRenderer {
   // as it always has.
   private waterMotion = true;
   private fogMotion = true;
-  private animCoreReady = false;
-  private wastedAnimReady = false;
+  private drawnAnimUnits = new Set<string>();
+  private animUnitsRequested = new Set<string>();
+  private wastedAnimActive = false;
   /**
    * Bumped on every disable. A load kicked off under an older generation
    * merges nothing when it resolves: off -> on while the first load is still
@@ -2946,11 +2991,12 @@ export class HexMapRenderer {
   private options: HexMapRendererOptions;
 
   constructor(options: HexMapRendererOptions) {
-    this.millReachLabel.visible = false;
-    this.millReachLayer.addChild(this.millReachGraphics, this.millReachLabel);
+    this.areaOverlayLabel.visible = false;
+    this.areaOverlayLayer.addChild(this.areaOverlayGraphics, this.areaOverlayLabel, this.millSourcesGraphics);
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
+    this.waterCache = new WaterCache(this.waterLayer.mesh, this.waterLayer.river.mesh);
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
@@ -3138,8 +3184,7 @@ export class HexMapRenderer {
   /** §3's layer stack, by name — shared by mount() (initial child order) and setMode() (reorder on a mode switch). */
   private layersByName(): Record<WorldLayerName, Container> {
     return {
-      water: this.waterLayer.mesh,
-      riverFlow: this.waterLayer.river.mesh,
+      water: this.waterCache.slot,
       bogLake: this.bogLakeLayer.mesh,
       terrainBase: this.terrainBase.container,
       bogEdges: this.bogEdgeLayer,
@@ -3151,7 +3196,7 @@ export class HexMapRenderer {
       hover: this.hoverLayer,
       terrainTop: this.terrainTop.container,
       range: this.rangeLayer,
-      millReach: this.millReachLayer,
+      areaOverlay: this.areaOverlayLayer,
       highlight: this.highlightLayer,
       buildGhost: this.buildGhostLayer,
     };
@@ -3348,6 +3393,7 @@ export class HexMapRenderer {
     this.app.renderer.resize(width, height);
     // Resizing clears the canvas.
     this.renderRequested = true;
+    this.waterCache.invalidate();
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
     // The fog filter's target follows the canvas; the old size's targets are freed.
@@ -3394,7 +3440,7 @@ export class HexMapRenderer {
 
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
   private watchShaders() {
-    const meshes = [this.waterLayer.mesh, this.waterLayer.river.mesh, this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
+    const meshes = [this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
     for (const mesh of meshes) this.shaderWatch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
     this.shaderWatch.watch(this.fogDesaturateFilter.resources, () => this.darkTierFiltered && shownOnStage(this.underFogLayer));
   }
@@ -3428,6 +3474,10 @@ export class HexMapRenderer {
       // While clips play, they advance by whole 12 fps steps (wholeSteps), so a 6 fps clip changes frame on every second step.
       const clipDelta = clampAnimationDeltaMs(waterDelta);
       this.advanceTopAnimations((this.topAnimState.size > 0 ? wholeSteps(clipDelta) : clipDelta) * waterDebugTuning.mapAnimationSpeed);
+      this.lakeClockMs = this.animClockMs;
+      this.slowMotionNowMs = performance.now();
+    }
+    if (waterDelta !== null) {
       this.lakeClockMs = this.animClockMs;
       this.slowMotionNowMs = performance.now();
     }
@@ -3467,17 +3517,14 @@ export class HexMapRenderer {
     // already the "a ring is open" signal (see setInteractionLocked); ease the
     // whole marker layer's alpha, and the label overlay's opacity with it, toward
     // hidden/shown off that same flag rather than snapping.
+    // easeAlpha (alphaEase.ts) lands exactly on the target, so the map stops redrawing once the fade is done.
     const targetMarkerAlpha = this.interactionLocked ? 0 : 1;
-    this.markerLayer.alpha += (targetMarkerAlpha - this.markerLayer.alpha) * 0.25;
+    this.markerLayer.alpha = easeAlpha(this.markerLayer.alpha, targetMarkerAlpha, this.app!.ticker.deltaMS, MARKER_FADE_MS);
     this.labelOverlay?.setOpacity(this.markerLayer.alpha);
     // Crossfade back in after a zoom-driven mode switch dropped this.world
-    // to alpha 0 (see zoomBy) — time-constant based so the fade actually
-    // takes zoomTransitionTuning.fadeMs regardless of frame rate, rather
-    // than the fixed-per-frame factor markerLayer uses above.
+    // to alpha 0 (see zoomBy), with zoomTransitionTuning.fadeMs as its time constant.
     if (this.world.alpha < 1) {
-      const fadeMs = Math.max(1, zoomTransitionTuning.fadeMs);
-      const k = 1 - Math.exp(-this.app!.ticker.deltaMS / fadeMs);
-      this.world.alpha = Math.min(1, this.world.alpha + (1 - this.world.alpha) * k);
+      this.world.alpha = easeAlpha(this.world.alpha, 1, this.app!.ticker.deltaMS, zoomTransitionTuning.fadeMs);
     }
     if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
       if (waterDelta !== null || this.wavesStale || this.camera.zoom !== this.wavesDrawnAtZoom) this.drawWaves();
@@ -3490,6 +3537,7 @@ export class HexMapRenderer {
     // the gesture that owes it ends.
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
+    if (this.waterCache.update({ renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() })) this.renderRequested = true;
     this.bogLakeLayer.tick(this.lakeClockMs);
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
@@ -3521,7 +3569,8 @@ export class HexMapRenderer {
     // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
-    this.drawMillReach();
+    this.drawAreaOverlay();
+    this.drawMillSources();
   };
 
   /**
@@ -3559,95 +3608,205 @@ export class HexMapRenderer {
   }
 
   /**
-   * Shows the reach of the selected radius-boost mill (see `millReachFor`): the tinted hexes, a dashed border, an arrow on every
-   * boosted building and `label` (the boost) on the border. New data plays the IN animation (replacing what was shown); null plays
+   * Shows the area of the selected building (a radius-boost mill's reach, see `millReachFor`, or a tower's claim, see `towerAreaFor`):
+   * the tinted hexes, a dashed border, an arrow on every highlighted hex, solid outlines and `label` on the border. New data plays the IN animation (replacing what was shown); null plays
    * OUT and then clears. Setting what is already shown changes nothing.
    */
-  setMillReach(data: MillReachData | null) {
-    const shown = this.millReach;
+  setAreaOverlay(data: AreaOverlayData | null) {
+    const shown = this.areaOverlay;
     if (!data) {
-      if (shown && shown.phase === 'in') this.millReach = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
+      if (shown && shown.phase === 'in') this.areaOverlay = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
       return;
     }
-    const key = millReachKey(data);
+    const key = areaOverlayKey(data);
     if (shown && shown.key === key && shown.phase === 'in') return;
-    const loop = borderLoopFrom(hexUnionOutline([data.origin, ...data.reach], TILE_W, TILE_H));
-    const arrows = data.boosted.map((coord) => {
+    const loop = borderLoopFrom(hexUnionOutline([data.origin, ...data.area], TILE_W, TILE_H));
+    const arrows = data.highlighted.map((coord) => {
       const grid = isoGridPosition(coord, TILE_W, TILE_H);
       const centre = { x: grid.x + TILE_W / 2, y: grid.y + TILE_CENTER_Y_OFFSET };
       return { coord, at: borderFractionNear(loop, centre) };
     });
-    this.millReach = {
+    this.areaOverlay = {
       key,
       data,
       loop,
       halves: [halfPolyline(loop, 1), halfPolyline(loop, -1)],
+      outlineHalves: data.outlines.map((hexes) => {
+        const outline = borderLoopFrom(hexUnionOutline(hexes, TILE_W, TILE_H));
+        return [halfPolyline(outline, 1), halfPolyline(outline, -1)];
+      }),
       arrows,
-      label: labelPlacement(loop, MILL_REACH_FONT_SIZE * 0.75),
+      label: data.label ? labelPlacement(loop, AREA_OVERLAY_FONT_SIZE * 0.75) : null,
       phase: 'in',
       startedAt: performance.now(),
       settled: false,
     };
-    this.millReachLabel.text = data.label;
+    this.areaOverlayLabel.text = data.label ?? '';
   }
 
-  /** Redraws the mill reach while its IN/OUT phase runs; once settled it stays as drawn (`setMode` forces a redraw). */
-  private drawMillReach(force = false) {
-    const state = this.millReach;
+  /** Redraws the area overlay while its IN/OUT phase runs; once settled it stays as drawn (`setMode` forces a redraw). */
+  private drawAreaOverlay(force = false) {
+    const state = this.areaOverlay;
     if (!state) return;
     if (state.settled && !force) return;
-    const frame = millReachFrame(performance.now() - state.startedAt, state.phase, state.arrows, !this.hudMotion);
-    const g = this.millReachGraphics;
+    const frame = areaOverlayFrame(performance.now() - state.startedAt, state.phase, state.arrows, !this.hudMotion);
+    const g = this.areaOverlayGraphics;
     g.clear();
     if (state.phase === 'out' && frame.done) {
-      this.millReach = null;
-      this.millReachLabel.visible = false;
+      this.areaOverlay = null;
+      this.areaOverlayLabel.visible = false;
       return;
     }
     const data = state.data;
-    const boosted = new Set(data.boosted.map((c) => `${c.q},${c.r}`));
-    for (const c of data.reach) {
+    const boosted = new Set(data.highlighted.map((c) => `${c.q},${c.r}`));
+    for (const c of data.area) {
       if (boosted.has(`${c.q},${c.r}`)) continue;
-      for (const piece of this.hexOutline(c, 0).fill) g.poly(piece.flatMap((p) => [p.x, p.y])).fill({ color: GOLD, alpha: MILL_REACH_TINT_ALPHA * frame.tintAlpha });
+      for (const piece of this.hexOutline(c, 0).fill) g.poly(piece.flatMap((p) => [p.x, p.y])).fill({ color: GOLD, alpha: AREA_OVERLAY_TINT_ALPHA * frame.tintAlpha });
     }
-    const boostedFill = MILL_REACH_TINT_ALPHA * frame.tintAlpha + (MILL_REACH_BOOSTED_ALPHA - MILL_REACH_TINT_ALPHA) * frame.outlineAlpha;
-    for (const c of data.boosted) {
-      drawHexOutline(g, this.hexOutline(c, MILL_REACH_OUTLINE_WIDTH), GOLD, boostedFill, MILL_REACH_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
+    const boostedFill = AREA_OVERLAY_TINT_ALPHA * frame.tintAlpha + (AREA_OVERLAY_BOOSTED_ALPHA - AREA_OVERLAY_TINT_ALPHA) * frame.outlineAlpha;
+    for (const c of data.highlighted) {
+      drawHexOutline(g, this.hexOutline(c, AREA_OVERLAY_OUTLINE_WIDTH), GOLD, boostedFill, AREA_OVERLAY_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
     }
-    this.drawMillReachBorder(state, frame);
-    state.arrows.forEach((arrow, i) => this.drawMillReachArrow(arrow.coord, frame.arrows[i]!));
-    this.positionMillReachLabel(state.label, frame);
+    this.drawAreaOverlayBorder(state, frame);
+    this.drawAreaOverlayLines(state, frame);
+    state.arrows.forEach((arrow, i) => this.drawAreaOverlayArrow(arrow.coord, frame.arrows[i]!));
+    this.positionAreaOverlayLabel(state.label, frame);
     if (frame.done) state.settled = true;
   }
 
-  private drawMillReachBorder(state: MillReachState, frame: MillReachFrame) {
+  private drawAreaOverlayBorder(state: AreaOverlayState, frame: AreaOverlayFrame) {
     if (frame.border <= 0) return;
     for (const half of state.halves) {
-      for (const dash of dashPolyline(polylineUpTo(half, frame.border), MILL_REACH_DASH_ON, MILL_REACH_DASH_OFF)) {
-        this.millReachGraphics.moveTo(dash[0]!.x, dash[0]!.y);
-        for (const p of dash.slice(1)) this.millReachGraphics.lineTo(p.x, p.y);
+      for (const dash of dashPolyline(polylineUpTo(half, frame.border), AREA_OVERLAY_DASH_ON, AREA_OVERLAY_DASH_OFF)) {
+        this.areaOverlayGraphics.moveTo(dash[0]!.x, dash[0]!.y);
+        for (const p of dash.slice(1)) this.areaOverlayGraphics.lineTo(p.x, p.y);
       }
     }
-    this.millReachGraphics.stroke({ width: MILL_REACH_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
+    this.areaOverlayGraphics.stroke({ width: AREA_OVERLAY_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
   }
 
-  /** A flat arrow in a ring lying on the hex: the disc and ring squashed by the ground perspective, the arrow pointing up the map. */
-  private drawMillReachArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
-    if (pop.alpha <= 0 || pop.scale <= 0) return;
+  /** The solid outlines (a tower's line of sight) draw with the same progress as the dashed border. */
+  private drawAreaOverlayLines(state: AreaOverlayState, frame: AreaOverlayFrame) {
+    if (frame.border <= 0 || state.outlineHalves.length === 0) return;
+    for (const halves of state.outlineHalves) {
+      for (const half of halves) {
+        const part = polylineUpTo(half, frame.border);
+        if (part.length < 2) continue;
+        this.areaOverlayGraphics.moveTo(part[0]!.x, part[0]!.y);
+        for (const p of part.slice(1)) this.areaOverlayGraphics.lineTo(p.x, p.y);
+      }
+    }
+    this.areaOverlayGraphics.stroke({ width: AREA_OVERLAY_LINE_WIDTH, color: AREA_OVERLAY_LINE_COLOR, alpha: 1, cap: 'round', join: 'round' });
+  }
+
+  /**
+   * The flat ground disc (navy ellipse, gold ring) lying on the hex, squashed by the ground perspective, scaled by `pop`.
+   * Returns its centre and unit (the ring's disc has radius 12 units), or null while it is not visible.
+   */
+  private drawMillGroundDisc(g: Graphics, coord: AxialCoord, pop: { alpha: number; scale: number }) {
+    if (pop.alpha <= 0 || pop.scale <= 0) return null;
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     const cx = grid.x + TILE_W / 2;
     const cy = grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET;
-    const unit = ((TILE_W * MILL_REACH_ARROW_DIAMETER) / 2 / 12) * pop.scale;
+    const unit = ((TILE_W * AREA_OVERLAY_ARROW_DIAMETER) / 2 / 12) * pop.scale;
     const rx = 12 * unit;
-    const ry = rx * MILL_REACH_GROUND_SQUASH;
-    const g = this.millReachGraphics;
-    g.ellipse(cx, cy, rx, ry).fill({ color: MILL_REACH_NAVY, alpha: 0.55 * pop.alpha });
+    const ry = rx * AREA_OVERLAY_GROUND_SQUASH;
+    g.ellipse(cx, cy, rx, ry).fill({ color: AREA_OVERLAY_NAVY, alpha: 0.55 * pop.alpha });
     g.ellipse(cx, cy, rx, ry).stroke({ width: rx * 0.09, color: GOLD, alpha: pop.alpha });
-    g.poly(MILL_REACH_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * MILL_REACH_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+    return { cx, cy, unit };
   }
 
-  private positionMillReachLabel(placement: LabelPlacement | null, frame: MillReachFrame) {
-    const text = this.millReachLabel;
+  /** A flat arrow in a ring lying on the hex, pointing up the map. */
+  private drawAreaOverlayArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
+    const disc = this.drawMillGroundDisc(this.areaOverlayGraphics, coord, pop);
+    if (!disc) return;
+    const { cx, cy, unit } = disc;
+    this.areaOverlayGraphics.poly(AREA_OVERLAY_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * AREA_OVERLAY_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+  }
+
+  /**
+   * Marks the mills that boost the selected producer (see `boostingMillsFor`): a gold hex and a ground disc with its share on each.
+   * New sources play the IN pop (replacing what was shown); null plays OUT and then clears. Same motion rules as `setAreaOverlay`.
+   */
+  setMillSources(data: MillSourcesData | null) {
+    const shown = this.millSources;
+    if (!data || data.sources.length === 0) {
+      if (shown && shown.phase === 'in') this.millSources = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
+      return;
+    }
+    const key = millSourcesKey(data);
+    if (shown && shown.key === key && shown.phase === 'in') return;
+    const n = data.sources.length;
+    this.millSources = {
+      key,
+      data,
+      items: data.sources.map((_, i) => ({ at: n > 1 ? i / (n - 1) : 0 })),
+      phase: 'in',
+      startedAt: performance.now(),
+      settled: false,
+    };
+  }
+
+  /** The currently shown source mill under the client point (`clientX`/`clientY`), or null. A mill on its way out is not one. */
+  millSourceAt(client: { x: number; y: number }): AxialCoord | null {
+    const state = this.millSources;
+    if (!state || state.phase !== 'in') return null;
+    const screen = this.clientToCanvas(client.x, client.y);
+    if (!screen) return null;
+    const coord = this.hexAtPointer(screen).coord;
+    return state.data.sources.find((s) => s.coord.q === coord.q && s.coord.r === coord.r)?.coord ?? null;
+  }
+
+  private drawMillSources(force = false) {
+    const state = this.millSources;
+    if (!state) return;
+    if (state.settled && !force) return;
+    const frame = areaOverlayFrame(performance.now() - state.startedAt, state.phase, state.items, !this.hudMotion);
+    const g = this.millSourcesGraphics;
+    g.clear();
+    const texts = this.millSourcesTexts;
+    texts.forEach((t) => (t.visible = false));
+    if (state.phase === 'out' && frame.done) {
+      this.millSources = null;
+      return;
+    }
+    const sources = state.data.sources;
+    const fill = AREA_OVERLAY_BOOSTED_ALPHA * frame.tintAlpha;
+    for (const { coord } of sources) {
+      drawHexOutline(g, this.hexOutline(coord, AREA_OVERLAY_OUTLINE_WIDTH), GOLD, fill, AREA_OVERLAY_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
+    }
+    sources.forEach((source, i) => {
+      const pop = frame.arrows[i]!;
+      const disc = this.drawMillGroundDisc(g, source.coord, pop);
+      if (!disc) return;
+      let text = texts[i];
+      if (!text) {
+        text = new Text({
+          text: '',
+          style: {
+            fontFamily: 'Outfit',
+            fontWeight: '800',
+            fontSize: AREA_OVERLAY_FONT_SIZE * 0.6,
+            fill: GOLD,
+          },
+          resolution: 3,
+        });
+        text.anchor.set(0.5);
+        this.areaOverlayLayer.addChild(text);
+        texts[i] = text;
+      }
+      text.text = source.label;
+      text.visible = true;
+      text.position.set(disc.cx, disc.cy);
+      // Lies on the ground like the disc: squashed in y by the same perspective.
+      text.scale.set(pop.scale, pop.scale * AREA_OVERLAY_GROUND_SQUASH);
+      text.alpha = pop.alpha;
+    });
+    if (frame.done) state.settled = true;
+  }
+
+  private positionAreaOverlayLabel(placement: LabelPlacement | null, frame: AreaOverlayFrame) {
+    const text = this.areaOverlayLabel;
     if (!placement || frame.label.alpha <= 0 || frame.label.scale <= 0) {
       text.visible = false;
       return;
@@ -4388,6 +4547,11 @@ export class HexMapRenderer {
     return this.drawn;
   }
 
+  /** How many times the sea and river were shaded into the cached water texture. Read-only, for perf checks. */
+  get waterShadeCount(): number {
+    return this.waterCache.shadeCount;
+  }
+
   /**
    * Screen-space centre of a hex's top face — e.g. for a test/debug script
    * (see main.ts's __demoWorld-style hooks) to click a specific known hex
@@ -4872,8 +5036,12 @@ export class HexMapRenderer {
     return this.dragging || !!this.cameraAnim || this.wheeling || this.keyPanning;
   }
 
-  /** Arrow keys are panning the camera: a gesture like a drag (see isInteracting), ended by tickKeyPan's rebuild. */
-  private get keyPanning(): boolean {
+  /**
+   * Arrow keys are panning the camera: a gesture like a drag (see isInteracting), ended by tickKeyPan's rebuild.
+   * Stays true after the keyup while the press still owes part of its `KEY_STEP_PX` step, so e2e waits for this to
+   * clear before reading where the pan ended.
+   */
+  get keyPanning(): boolean {
     return this.heldArrowKeys.size > 0;
   }
 
@@ -5055,7 +5223,7 @@ export class HexMapRenderer {
     this.fogMotion = enabled;
   }
 
-  /** The HUD motion setting (`motionPreferences.hudEnabled`): off, the mill reach only fades instead of drawing and popping. */
+  /** The HUD motion setting (`motionPreferences.hudEnabled`): off, the area overlay only fades instead of drawing and popping. */
   setHudMotion(enabled: boolean) {
     this.hudMotion = enabled;
   }
@@ -5081,11 +5249,12 @@ export class HexMapRenderer {
   }
 
   /**
-   * Loads or releases `buildings-anim`/`wasted-buildings-anim` (see
-   * `textures.ts`'s `loadAnimAtlases`/`loadPackAnimAtlases` and their
-   * `unload*` counterparts) to match `this.animationsEnabled`. World mode
-   * never draws tile art at all (`WORLD_TERRAIN_FILL`), so this is a no-op
-   * there — same guard `maybeLoadWastedPack` uses.
+   * Releases `buildings-anim`/`wasted-buildings-anim` (see `textures.ts`'s
+   * `unloadAnimAtlases`/`unloadPackAnimAtlases`) once `this.animationsEnabled`
+   * is off. Loading is not done here: it follows what the map draws
+   * (`requestDrawnAnimUnits`, run right after each `rebuildTerrain`). World
+   * mode never draws tile art at all (`WORLD_TERRAIN_FILL`), so this is a
+   * no-op there — same guard `maybeLoadWastedPack` uses.
    *
    * Disabling merely drops `animTop` from `this.textures` and rebuilds:
    * `topAnimFor` then resolves undefined for every tile, and the ordinary
@@ -5098,54 +5267,11 @@ export class HexMapRenderer {
    */
   private syncAnimationAtlases() {
     if (this.options.mode !== 'settlement' || !this.textures) return;
+    if (this.animationsEnabled) return;
 
-    if (this.animationsEnabled) {
-      const generation = this.animGeneration;
-      if (!this.animCoreReady) {
-        this.animCoreReady = true;
-        loadAnimAtlases(
-          (partial) => {
-            // Clips arrive page by page; merge each batch as it lands (same
-            // guards as the final result below).
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, partial);
-            this.rebuildAll();
-          },
-          (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }),
-        )
-          .then((anim) => {
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, anim);
-            this.rebuildAll();
-          })
-          .catch((err) => {
-            this.animCoreReady = false;
-            console.warn('Animation atlas failed to load; buildings stay on static art', err);
-          });
-      }
-      if (!this.wastedAnimReady && this.options.worldModel.isWastedRevealed()) {
-        this.wastedAnimReady = true;
-        loadPackAnimAtlases('wasted', (partial) => {
-          if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-          this.textures = mergeTileTextures(this.textures, partial);
-          this.rebuildAll();
-        })
-          .then((anim) => {
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, anim);
-            this.rebuildAll();
-          })
-          .catch((err) => {
-            this.wastedAnimReady = false;
-            console.warn('Wasted animation atlas failed to load; wasted buildings stay on static art', err);
-          });
-      }
-      return;
-    }
-
-    if (this.animCoreReady || this.wastedAnimReady) {
-      this.animCoreReady = false;
-      this.wastedAnimReady = false;
+    if (this.animUnitsRequested.size > 0 || this.wastedAnimActive) {
+      this.animUnitsRequested.clear();
+      this.wastedAnimActive = false;
       this.animGeneration++;
       this.textures = { ...this.textures, animTop: {} };
       // The rebuild below only re-syncs the top sprites it actually redraws
@@ -5167,6 +5293,53 @@ export class HexMapRenderer {
         unloadPackAnimAtlases('wasted');
       });
     }
+  }
+
+  /**
+   * Asks the animation atlases for the clips of the units `rebuildTerrain` just drew (`drawnAnimUnits`: a family in one orientation),
+   * only those no earlier call asked for, so panning to new ground loads just what that ground shows. Run right after each
+   * `rebuildTerrain`; each batch of pages merges into `this.textures` and rebuilds, which finds nothing new to ask for. Nothing loads
+   * while animations are off. Once the wasted pack is revealed its animation atlas is asked for every unit requested so far (and
+   * for each later one), since the unit of a wasted tile is not known apart from a green one.
+   */
+  private requestDrawnAnimUnits() {
+    if (this.options.mode !== 'settlement' || !this.textures || !this.animationsEnabled) return;
+    const fresh = [...this.drawnAnimUnits].filter((u) => !this.animUnitsRequested.has(u));
+    const wastedNow = !this.wastedAnimActive && this.options.worldModel.isWastedRevealed();
+    for (const u of fresh) this.animUnitsRequested.add(u);
+    if (fresh.length > 0) this.loadAnim(requestAnimUnits, fresh, true);
+    if (wastedNow) {
+      this.wastedAnimActive = true;
+      this.loadAnim((units, onTextures) => requestPackAnimUnits('wasted', units, onTextures), [...this.animUnitsRequested], false);
+    } else if (this.wastedAnimActive && fresh.length > 0) {
+      this.loadAnim((units, onTextures) => requestPackAnimUnits('wasted', units, onTextures), fresh, false);
+    }
+  }
+
+  /** Runs one anim request, merging each batch of clips into `this.textures` (unless animations went off or the renderer went away meanwhile) and rebuilding. */
+  private loadAnim(
+    request: (
+      units: string[],
+      onTextures: (textures: TileTextures) => void,
+      onPage?: (loaded: number, total: number) => void,
+    ) => Promise<void>,
+    units: string[],
+    progress: boolean,
+  ) {
+    const generation = this.animGeneration;
+    const live = () => !this.destroyed && !!this.textures && this.animationsEnabled && generation === this.animGeneration;
+    request(
+      units,
+      (partial) => {
+        if (!live()) return;
+        this.textures = mergeTileTextures(this.textures!, partial);
+        this.rebuildAll();
+      },
+      progress ? (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }) : undefined,
+    ).catch((err) => {
+      if (generation === this.animGeneration) for (const u of units) this.animUnitsRequested.delete(u);
+      console.warn('Animation atlas failed to load; buildings stay on static art', err);
+    });
   }
 
   /**
@@ -5252,6 +5425,7 @@ export class HexMapRenderer {
       fogPerfStats.terrainCulledCount = 0;
     } else {
       this.rebuildTerrain(groundCoords, fogActive);
+      this.requestDrawnAnimUnits();
     }
     fogPerfStats.terrainMs = performance.now() - phaseStart;
 
@@ -5437,6 +5611,7 @@ export class HexMapRenderer {
     this.waterLayer.setRiverFlowTexture(this.riverFlow.draw(renderer, this.riverFlowEntries, TILE_W), this.riverFlow.rect, this.riverFlow.psiTexture);
     // Both masks are render textures the water shaders sample: redrawn in place, the same source object changes content.
     this.renderRequested = true;
+    this.waterCache.invalidate();
   }
 
   /**
@@ -5686,6 +5861,7 @@ export class HexMapRenderer {
 
     const { worldModel } = this.options;
     const textures = this.textures!;
+    this.drawnAnimUnits.clear();
     type Entry = {
       texture: Texture;
       coord: AxialCoord;
@@ -5756,6 +5932,11 @@ export class HexMapRenderer {
             ? giantTopTextureFor(textures, plainFamily, giantOrientation, tile.giant!.part)
             : undefined) ??
           giantAnim?.textures[0];
+        // The clip's own family is the one whose static art is drawn (the wasted variant when it has art, else the plain family).
+        const drawnGiantFamily = giantTopTextureFor(textures, giantFamily, giantOrientation, tile.giant!.part)
+          ? giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false)
+          : tile.giant!.family;
+        this.drawnAnimUnits.add(animUnit(drawnGiantFamily, giantOrientation));
         if (giantTexture) {
           // Degrades gracefully when the real art hasn't landed in the
           // vendored atlas yet (giantTopTextureFor returns undefined) — the
@@ -5769,6 +5950,10 @@ export class HexMapRenderer {
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
         if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
+        if (top && plan.animated) {
+          const unit = animUnitFor(textures, plan.tile, plan.art);
+          if (unit) this.drawnAnimUnits.add(unit);
+        }
       }
       // A river hex has never counted as drawn here (its own top is the river's).
       if (plan.kind !== 'river') fogPerfStats.terrainDrawnCount++;
@@ -8029,9 +8214,11 @@ export class HexMapRenderer {
     this.realmWashLayer.alpha = realmWashAlpha(mode, this.camera.zoom);
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
-    this.drawMillReach(true);
+    this.drawAreaOverlay(true);
+    this.drawMillSources(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
+    this.waterCache.invalidate();
     this.syncSeaBackdrop();
     // World mode draws no sea tiles, so nothing is dry there.
     this.waterDryEntries = [];
@@ -8106,6 +8293,7 @@ export class HexMapRenderer {
     this.fogDesaturateFilter.destroy();
     this.whiteMistLayer.destroy();
     this.fogField.destroy();
+    this.waterCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();
     this.riverFlow.destroy();

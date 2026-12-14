@@ -30,17 +30,17 @@ public sealed class WorldBridgesTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private static UserEntity AddUser(GameDbContext db)
+    private static UserEntity AddUser(WorldDbContext db)
     {
         var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"u-{Guid.NewGuid()}", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user;
     }
 
-    private static GuildEntity AddGuild(GameDbContext db, Guid worldId, string tag, params UserEntity[] members)
+    private static GuildEntity AddGuild(WorldDbContext db, Guid worldId, string tag, params UserEntity[] members)
     {
         var guild = new GuildEntity { WorldId = worldId, Name = tag, Tag = tag };
         foreach (var m in members)
@@ -52,7 +52,7 @@ public sealed class WorldBridgesTests : IDisposable
         return guild;
     }
 
-    private static void AddTreaty(GameDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
+    private static void AddTreaty(WorldDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
         db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
         {
             ProposerGuildId = proposer.Id,
@@ -62,7 +62,7 @@ public sealed class WorldBridgesTests : IDisposable
         });
 
     private static async Task<(WorldEntity World, UserEntity Owner, SettlementEntity Settlement)> SeedAsync(
-        GameDbContext db, int level, params UserEntity[] extraGuildmates)
+        WorldDbContext db, int level, params UserEntity[] extraGuildmates)
     {
         var world = new WorldEntity { Name = $"W-{Guid.NewGuid():N}", MaxPlayers = 10 };
         db.Worlds.Add(world);
@@ -178,7 +178,7 @@ public sealed class WorldBridgesTests : IDisposable
         QueuedAt = T0, BaseDuration = TimeSpan.FromHours(1), StartedAt = T0, CompletesAt = completesAt,
     };
 
-    private static async Task<(WorldEntity World, SettlementEntity Settlement)> SeedWorldAsync(GameDbContext db)
+    private static async Task<(WorldEntity World, SettlementEntity Settlement)> SeedWorldAsync(WorldDbContext db)
     {
         var world = new WorldEntity { Name = $"W-{Guid.NewGuid():N}", MaxPlayers = 10 };
         db.Worlds.Add(world);

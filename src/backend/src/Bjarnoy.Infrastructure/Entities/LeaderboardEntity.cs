@@ -134,8 +134,6 @@ public class WeeklyStatEntity
 
     public Guid UserId { get; set; }
 
-    public UserEntity? User { get; set; }
-
     /// <summary>Game time, window-aligned.</summary>
     public DateTimeOffset PeriodStart { get; set; }
 

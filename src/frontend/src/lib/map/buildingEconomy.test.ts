@@ -8,6 +8,7 @@ import {
   BOG_ORE_WORKS_IRON_AT_LEVEL_ONE,
   buildingStatsAt,
   buildingStatsFor,
+  boostingMillsFor,
   incomingRadiusBoostPercent,
   scaleOutput,
   upgradeRateGain,
@@ -18,6 +19,7 @@ import {
   maxLevelFor,
   maxTowers,
   RADIUS_BOOST_TARGETS,
+  towerBorderRadius,
   towerExploredRadius,
   towerVisibleRadius,
   radiusBoostPercent,
@@ -153,8 +155,8 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
     }
   });
 
-  it('the Longhouse costs no brick at levels 1-10, the other start buildings at 1-8 (Clay Brickworks: level 1), the normal brick after', () => {
-    for (const [type, free] of [['longhouse', 10], ['tower', 8], ['lumberjack', 8], ['reindeerherder', 8]] as const) {
+  it('the Longhouse costs no brick at levels 1-10, the Tower at 1-5, the Lumberjack and Reindeer Herder at 1-8 (Clay Brickworks: level 1), the normal brick after', () => {
+    for (const [type, free] of [['longhouse', 10], ['tower', 5], ['lumberjack', 8], ['reindeerherder', 8]] as const) {
       const max = Math.min(free, maxLevelFor(type));
       for (let level = 1; level <= max; level++) expect(buildingUpgradeCost(type, level).stone, `${type} ${level}`).toBe(0);
       if (maxLevelFor(type) > free) expect(buildingUpgradeCost(type, free + 1).stone, `${type} ${free + 1}`).toBeGreaterThan(0);
@@ -165,6 +167,8 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
     expect([9, 10, 11, 12, 13].map((l) => brickShareAt('lumberjack', l))).toEqual([0.25, 0.5, 0.75, 1, 1]);
     expect([10, 11, 12, 13, 14].map((l) => brickShareAt('longhouse', l))).toEqual([0, 0.25, 0.5, 0.75, 1]);
     expect(brickShareAt('claybrickworks', 2)).toBe(1);
+    // The Tower pays the full brick from level 6, without phasing in.
+    expect([5, 6, 7].map((l) => brickShareAt('tower', l))).toEqual([0, 1, 1]);
     expect(buildingUpgradeCost('lumberjack', 1)).toEqual({ wood: 10, stone: 0, food: 18, iron: 0 });
   });
 
@@ -187,7 +191,7 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
     expect(maxLevelFor('storagehouse')).toBe(25);
     expect(maxLevelFor('barracks')).toBe(20);
     expect(maxLevelFor('sawmill')).toBe(20);
-    expect(maxLevelFor('tower')).toBe(5);
+    expect(maxLevelFor('tower')).toBe(25);
     expect(maxLevelFor('greatstorehouse')).toBe(10);
     expect(maxLevelFor('shrineofthor')).toBe(5);
   });
@@ -202,14 +206,18 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
 
 describe('tower vision (mirrors FogVisionRadii.TowerVisibleRadius/TowerExploredRadius)', () => {
   it('shows the visible radius level + 1 and the explored radius level + 3, not the bare level', () => {
-    // FogVisionRadii.cs: TowerBorderRadius = level; visible = +1; explored = + ScoutRingHexes (3).
-    for (const level of [1, 5, 10]) {
-      expect(buildingStatsFor('tower', level).output).toEqual({
+    // FogVisionRadii.cs: TowerBorderRadius = level up to 5, then +1 every third level; visible = +1; explored = + ScoutRingHexes (3).
+    const border: Record<number, number> = { 1: 1, 5: 5, 6: 5, 7: 5, 8: 6, 10: 6, 11: 7, 23: 11, 25: 11 };
+    for (const [level, radius] of Object.entries(border)) {
+      expect(towerBorderRadius(Number(level)), `level ${level}`).toBe(radius);
+      expect(buildingStatsFor('tower', Number(level)).output).toEqual({
         kind: 'visionRing',
-        amount: level + 1,
-        explored: level + 3,
+        amount: radius + 1,
+        explored: radius + 3,
       });
     }
+    expect(towerVisibleRadius(25)).toBe(12);
+    expect(towerExploredRadius(25)).toBe(14);
     expect(towerVisibleRadius(0)).toBe(1);
     expect(towerExploredRadius(0)).toBe(3);
   });
@@ -396,6 +404,46 @@ describe('received mill boost (mirrors BuildingCatalogue.Totals radius boosters)
     // Same expectation as SettlementTests: base wood at level 2 times 1.05, rounded.
     expect(stats.output).toEqual({ kind: 'resourceRate', resource: 'wood', amount: Math.round(8 * 2.2 * 1.05) });
     expect(stats.receivedBoost).toEqual({ kind: 'millBoost', percent: 5, source: 'sawmill' });
+  });
+
+  describe('boostingMillsFor', () => {
+    it('lists a mill within its level range with its own share, and not beyond it', () => {
+      // Level 1-4 reach 1 ring, level 5 reaches 2.
+      const near = world([{ q: 2, r: 0, type: 'sawmill', level: 5 }, { q: -3, r: 0, type: 'sawmill', level: 5 }, { q: 0, r: 2, type: 'sawmill', level: 4 }]);
+      expect(boostingMillsFor('lumberjack', target, near)).toEqual([
+        { coord: { q: 2, r: 0 }, type: 'sawmill', level: 5, percent: radiusBoostPercent(5) },
+      ]);
+    });
+
+    it('leaves out other owners, mills outside the realm and level 0 mills', () => {
+      const getTile = world([
+        { ...next, type: 'sawmill', ownerId: 'other' },
+        { ...neighbors({ q: 0, r: 0 })[1], type: 'sawmill', outside: true },
+        { ...neighbors({ q: 0, r: 0 })[2], type: 'sawmill', level: 0 },
+      ]);
+      expect(boostingMillsFor('lumberjack', target, getTile)).toEqual([]);
+    });
+
+    it('lists two mills, strongest first then nearest, and their percents sum to the economy value', () => {
+      const getTile = world([
+        { ...next, type: 'sawmill', level: 1 },
+        { q: 2, r: 0, type: 'sawmill', level: 6 },
+        { ...neighbors({ q: 0, r: 0 })[3], type: 'sawmill', level: 1 },
+      ]);
+      const mills = boostingMillsFor('lumberjack', target, getTile);
+      expect(mills.map((m) => m.level)).toEqual([6, 1, 1]);
+      expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(mills.reduce((sum, m) => sum + m.percent, 0));
+    });
+
+    it('puts the nearer of two equally strong mills first', () => {
+      const getTile = world([{ q: 2, r: 0, type: 'sawmill', level: 5 }, { ...next, type: 'sawmill', level: 5 }]);
+      expect(boostingMillsFor('lumberjack', target, getTile).map((m) => m.coord)).toEqual([next, { q: 2, r: 0 }]);
+    });
+
+    it('returns nothing for a type no mill boosts', () => {
+      const getTile = world([{ ...next, type: 'sawmill' }]);
+      expect(boostingMillsFor('longhouse', target, getTile)).toEqual([]);
+    });
   });
 
   it('gets nothing from a sawmill beyond its range', () => {

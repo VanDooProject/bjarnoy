@@ -253,7 +253,7 @@ public sealed class ExternalLoginService(
             // was taken a moment after our check. EF rolled the failed save back to its savepoint, so nothing of this
             // attempt was written. Every other database error (lock timeouts, serialization failures, ...) is not
             // caught here and propagates, so ConcurrentWriteExecutor can retry what it can.
-            db.ChangeTracker.Clear();
+            db.ClearTracking();
             return IsUserNameViolation(ex)
                 ? new ExternalCompleteResult(ExternalCompleteOutcome.UserNameTaken)
                 : new ExternalCompleteResult(ExternalCompleteOutcome.InvalidCode);

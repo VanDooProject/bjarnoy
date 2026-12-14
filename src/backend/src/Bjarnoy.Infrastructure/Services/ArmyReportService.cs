@@ -12,9 +12,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// queries, no settle-on-read step, like <see cref="CampReportService"/>. A report belongs to the player
 /// (<see cref="ArmyReportEntity.OwnerId"/>), not to a settlement.
 /// </summary>
-public sealed class ArmyReportService(GameDbContext dbContext)
+public sealed class ArmyReportService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     /// <summary>Stages a report on the context; the caller saves.</summary>
     /// <remarks>The report goes to the army's own owner (<see cref="ArmyEntity.OwnerId"/>), so an army without a home gets one too.</remarks>
