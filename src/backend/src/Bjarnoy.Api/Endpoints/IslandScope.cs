@@ -65,13 +65,8 @@ public static class IslandScope
             return new HashSet<Guid>();
         }
 
-        var seen = await exploredArea.SeenIslandIdsAsync(area, cancellationToken: cancellationToken);
-        if (requested is not null)
-        {
-            seen.IntersectWith(requested);
-        }
-
-        return seen;
+        // Only the requested islands are checked, not the whole world's.
+        return await exploredArea.SeenIslandIdsAsync(area, among: requested, cancellationToken: cancellationToken);
     }
 
     private static ValidationProblem Problem(string detail) =>

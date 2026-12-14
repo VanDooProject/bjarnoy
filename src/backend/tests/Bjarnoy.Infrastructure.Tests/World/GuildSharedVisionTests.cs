@@ -154,6 +154,8 @@ public class GuildSharedVisionTests : IDisposable
         Assert.Contains(MateHome, await service.ExploredAmongAsync(inGuild, [MateHome], Ct));
         Assert.Contains(MateHome, await service.VisibleAmongAsync(inGuild, [MateHome], Ct));
         Assert.Contains(_worldId, await service.SeenIslandIdsAsync(inGuild, cancellationToken: Ct));
+        Assert.Contains(_worldId, await service.SeenIslandIdsAsync(inGuild, among: [_worldId], cancellationToken: Ct));
+        Assert.Empty(await service.SeenIslandIdsAsync(inGuild, among: [Guid.NewGuid()], cancellationToken: Ct));
 
         await LeaveGuildAsync(Viewer);
         var after = (await service.GetAsync(_worldId, Viewer, persist: false, Ct))!;

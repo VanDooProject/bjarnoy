@@ -538,16 +538,21 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
     /// at least one fog chunk its land touches (<see cref="IslandEntity.FogChunks"/>) — a chunk-level check, deliberately
     /// imprecise. A chunk counts when one of the current discs reaches into it or when the owner's persisted history has
     /// any explored texel there. <paramref name="alsoSeenIslandId"/> is counted as seen without any exploring (the island
-    /// of a pre-founding plot suggestion). The cost scales with the islands' chunk lists and the discs, never the world.
+    /// of a pre-founding plot suggestion). <paramref name="among"/> limits the check to those islands (the result is then a subset
+    /// of them); without it every island of the world is checked. The cost scales with the checked islands' chunk lists and the discs.
     /// </summary>
     public async Task<HashSet<Guid>> SeenIslandIdsAsync(
-        ExploredArea area, Guid? alsoSeenIslandId = null, CancellationToken cancellationToken = default)
+        ExploredArea area, Guid? alsoSeenIslandId = null, IReadOnlyCollection<Guid>? among = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(area);
 
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == area.WorldId)
+        var query = _dbContext.Islands.AsNoTracking().Where(i => i.WorldId == area.WorldId);
+        if (among is not null)
+        {
+            query = query.Where(i => among.Contains(i.Id));
+        }
+
+        var islands = await query
             .Select(i => new { i.Id, i.FogChunks })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 

@@ -425,7 +425,7 @@ public static class WorldEndpoints
         }
 
         return await exploredArea.SeenIslandIdsAsync(
-            area, reservations.PinnedIslandId(worldId, realm.OwnerId!), cancellationToken);
+            area, reservations.PinnedIslandId(worldId, realm.OwnerId!), cancellationToken: cancellationToken);
     }
 
     /// <summary>
