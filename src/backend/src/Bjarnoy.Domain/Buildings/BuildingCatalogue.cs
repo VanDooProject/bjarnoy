@@ -1286,8 +1286,7 @@ public static class BuildingCatalogue
 
     /// <summary>
     /// No production or storage yet — its ring of runestones is meant for a
-    /// future favour/rune mechanic (see <see cref="BuildingType.ShrineOfThor"/>'s
-    /// "slotted runes" reference), buildable now so it has a place in the
+    /// future favour/rune mechanic, buildable now so it has a place in the
     /// tech tree ahead of that mechanic landing.
     /// </summary>
     private static BuildingDefinition DruidHut(int level) => new()

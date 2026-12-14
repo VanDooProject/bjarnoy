@@ -376,7 +376,6 @@ public sealed class LinkedGroupLoader(
         .Include(s => s.Queue)
         .Include(s => s.Garrison)
         .Include(s => s.TrainingQueue)
-        .Include(s => s.Runes)
         // Five sibling collections in one JOIN multiply into a cartesian product (buildings x queue x garrison x ...).
         .AsSplitQuery();
 }

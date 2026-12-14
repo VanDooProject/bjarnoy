@@ -237,9 +237,8 @@ public abstract class BjarnoyDbContext : DbContext
     /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
-    /// is a child row (building, queue order, garrison stack, training order,
-    /// rune), which EF would otherwise not touch at all — and every modified
-    /// trade offer a fresh <see cref="TradeOfferEntity.Version"/>.
+    /// is a child row (building, queue order, garrison stack, training order),
+    /// which EF would otherwise not touch at all — and every modified trade offer a fresh <see cref="TradeOfferEntity.Version"/>.
     /// </summary>
     private void BumpConcurrencyTokens()
     {
@@ -281,9 +280,6 @@ public abstract class BjarnoyDbContext : DbContext
                     break;
                 case TrainingOrderEntity child:
                     touched.Add(child.SettlementId);
-                    break;
-                case RuneInstanceEntity { SettlementId: { } owner }:
-                    touched.Add(owner);
                     break;
             }
         }

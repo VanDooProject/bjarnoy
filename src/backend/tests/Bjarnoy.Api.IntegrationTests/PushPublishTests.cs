@@ -262,32 +262,6 @@ public sealed class PushPublishTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Slotting_and_unslotting_a_rune_each_tell_the_owner()
-    {
-        var scene = await SetUpAsync();
-        await PlaceAsync(scene, scene.Grass[0], BuildingType.ShrineOfThor, 1);
-        var runeId = await WithDbAsync(async db =>
-        {
-            var rune = new RuneInstanceEntity { SettlementId = scene.Settlement.Id, Type = RuneType.Fehu, Rarity = RuneRarity.Carved };
-            db.Runes.Add(rune);
-            await db.SaveChangesAsync(Ct);
-            return rune.Id;
-        });
-        _factory.Events.Clear();
-
-        var slotted = await scene.Client.PostJsonAsync(
-            $"/api/v1/settlements/{scene.Settlement.Id}/runes/{runeId}/slot", new SlotRuneRequest(scene.Grass[0].Q, scene.Grass[0].R), Ct);
-        Assert.Equal(HttpStatusCode.OK, slotted.StatusCode);
-        AssertPublished(scene, PushKind.Settlement);
-
-        _factory.Events.Clear();
-        var unslotted = await scene.Client.PostJsonAsync(
-            $"/api/v1/settlements/{scene.Settlement.Id}/runes/{runeId}/unslot", new { }, Ct);
-        Assert.Equal(HttpStatusCode.OK, unslotted.StatusCode);
-        AssertPublished(scene, PushKind.Settlement);
-    }
-
-    [Fact]
     public async Task Reading_a_settlement_with_nothing_due_publishes_nothing()
     {
         // A refetch triggered by an event must not publish again, or the client would refetch forever.

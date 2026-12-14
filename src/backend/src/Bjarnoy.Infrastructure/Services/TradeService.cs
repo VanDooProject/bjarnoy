@@ -635,7 +635,6 @@ public sealed class TradeService(
             .Include(s => s.World)
             .Include(s => s.Buildings)
             .Include(s => s.Queue)
-            .Include(s => s.Runes)
             .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken);
 

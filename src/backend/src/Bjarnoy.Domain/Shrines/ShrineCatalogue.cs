@@ -3,8 +3,7 @@ using Bjarnoy.Domain.Economy;
 namespace Bjarnoy.Domain.Shrines;
 
 /// <summary>
-/// What each god's shrine is worth: its own favour at a given level, and how
-/// many rune slots that level has opened.
+/// What each god's shrine is worth: its own favour at a given level.
 /// </summary>
 /// <remarks>
 /// A shrine's level is its <c>BuildingType</c> level like any other building —
@@ -16,7 +15,7 @@ namespace Bjarnoy.Domain.Shrines;
 /// </remarks>
 public static class ShrineCatalogue
 {
-    /// <summary>Levels above this keep the same favour and slot count.</summary>
+    /// <summary>Levels above this keep the same favour.</summary>
     public const int MaxEffectLevel = 5;
 
     /// <summary>Odin's Wisdom: build time taken off per Odin Statue level.</summary>
@@ -30,9 +29,7 @@ public static class ShrineCatalogue
     {
         var scaledLevel = Math.Clamp(level, 1, MaxEffectLevel);
 
-        // +10% at level 1, +3% per level after, capped at level 5 (+22%) — a
-        // maxed shrine alone never reaches Settlement.MaxEffectBonus, so
-        // slotted runes always have headroom to add something.
+        // +10% at level 1, +3% per level after, capped at level 5 (+22%).
         var perLevel = 0.10 + (0.03 * (scaledLevel - 1));
 
         return god switch
@@ -56,19 +53,6 @@ public static class ShrineCatalogue
                 BuildTimeReduction: WisdomPerLevel * scaledLevel,
                 VisionBonusRings: RavensRingsPerLevel * scaledLevel),
             _ => throw new ArgumentOutOfRangeException(nameof(god), god, "Unknown god"),
-        };
-    }
-
-    /// <summary>Rune slots open at <paramref name="level"/> (1-based, uncapped).</summary>
-    public static int Slots(int level)
-    {
-        var scaledLevel = Math.Clamp(level, 1, MaxEffectLevel);
-
-        return scaledLevel switch
-        {
-            >= 5 => 3,
-            >= 3 => 2,
-            _ => 1,
         };
     }
 }

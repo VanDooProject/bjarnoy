@@ -215,21 +215,6 @@ public class RealmDecayTests
     }
 
     [Fact]
-    public void A_rune_slotted_in_a_shrine_that_decays_away_stays_on_the_hex()
-    {
-        var shrine = new PlacedBuilding(Far, BuildingType.ShrineOfThor, 1);
-        var rune = new RuneInstance { Id = Guid.CreateVersion7(), Type = RuneType.Fehu, Rarity = RuneRarity.Carved, SlottedAt = Far };
-        var s = Make([Longhouse, shrine]) with { Runes = [rune] };
-        var realm = Realm(s);
-        var (marked, _) = s.ApplyRealmState(realm, T0);
-
-        var (gone, _) = marked.ApplyRealmState(realm, T0 + BuildingCatalogue.DecayTimeToGone(BuildingType.ShrineOfThor));
-
-        Assert.DoesNotContain(gone.Buildings, b => b.Coord == Far);
-        Assert.Equal(Far, Assert.Single(gone.Runes).SlottedAt);
-    }
-
-    [Fact]
     public void A_harbour_outside_the_realm_is_no_fleet_home()
     {
         var dock = new HexCoord(1, 0);

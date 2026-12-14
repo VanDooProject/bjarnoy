@@ -138,23 +138,6 @@ public sealed record AdminSetBuildingLevelResult(
     public bool Accepted => Outcome == SetBuildingLevelOutcome.Applied && Settlement is not null;
 }
 
-/// <summary>Outcome of a rune grant, slot, or unslot (issue #53).</summary>
-public enum RuneOutcome
-{
-    Applied,
-    SettlementNotFound,
-    RuneNotFound,
-    RuneAlreadySlotted,
-    RuneNotSlotted,
-    NoShrineOnHex,
-    ShrineSlotsFull,
-}
-
-public sealed record RuneResult(RuneOutcome Outcome, SettlementEntity? Settlement = null, GameClock? Clock = null)
-{
-    public bool Accepted => Outcome == RuneOutcome.Applied && Settlement is not null;
-}
-
 /// <summary>How an admin god-mode edit ended.</summary>
 public enum AdminEditOutcome
 {
@@ -841,102 +824,6 @@ public sealed class SettlementService(
             "Admin set building at {Coord} in settlement {Id} to level {Level}.", coord, settlementId, level);
 
         return new AdminSetBuildingLevelResult(SetBuildingLevelOutcome.Applied, session.Anchor, session.Clock);
-    }
-
-    /// <summary>
-    /// Admin/dev god-mode: grants a rune of the given type and rarity to a
-    /// settlement's storage, unslotted. Stand-in for a real acquisition
-    /// source (hex finds, raid loot, offerings — issue #53), which does not
-    /// exist yet.
-    /// </summary>
-    public async Task<RuneResult> GrantRuneAsync(
-        Guid settlementId, RuneType type, RuneRarity rarity, CancellationToken cancellationToken = default)
-    {
-        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
-        if (session is null)
-        {
-            return new RuneResult(RuneOutcome.SettlementNotFound);
-        }
-
-        var granted = session.View(settlementId).GrantRune(new RuneInstance { Id = Guid.CreateVersion7(), Type = type, Rarity = rarity });
-        session.Apply(settlementId, granted);
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        _logger.LogInformation(
-            "Granted a {Rarity} {Type} rune to settlement {Id}.", rarity, type, settlementId);
-
-        return new RuneResult(RuneOutcome.Applied, session.Anchor, session.Clock);
-    }
-
-    /// <summary>Slots an unslotted rune into the shrine standing on <paramref name="shrineCoord"/>.</summary>
-    public async Task<RuneResult> SlotRuneAsync(
-        Guid settlementId, Guid runeId, HexCoord shrineCoord, CancellationToken cancellationToken = default)
-    {
-        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
-        if (session is null)
-        {
-            return new RuneResult(RuneOutcome.SettlementNotFound);
-        }
-
-        var result = session.View(settlementId).SlotRune(
-            runeId, shrineCoord, session.Now, session.SpeedFactor, session.GuestStacksOf(settlementId), session.TerrainAt);
-
-        if (!result.Accepted)
-        {
-            var outcome = result.Rejection switch
-            {
-                SlotRuneRejection.RuneNotFound => RuneOutcome.RuneNotFound,
-                SlotRuneRejection.RuneAlreadySlotted => RuneOutcome.RuneAlreadySlotted,
-                SlotRuneRejection.NoShrineOnHex => RuneOutcome.NoShrineOnHex,
-                SlotRuneRejection.ShrineSlotsFull => RuneOutcome.ShrineSlotsFull,
-                _ => RuneOutcome.RuneNotFound,
-            };
-
-            // A rejected slot may still have completed due builds while
-            // settling, which is a real change worth keeping.
-            await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
-            return new RuneResult(outcome);
-        }
-
-        session.Apply(settlementId, result.Settlement!);
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new RuneResult(RuneOutcome.Applied, session.Anchor, session.Clock);
-    }
-
-    /// <summary>Returns a slotted rune to storage.</summary>
-    public async Task<RuneResult> UnslotRuneAsync(
-        Guid settlementId, Guid runeId, CancellationToken cancellationToken = default)
-    {
-        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
-        if (session is null)
-        {
-            return new RuneResult(RuneOutcome.SettlementNotFound);
-        }
-
-        var result = session.View(settlementId).UnslotRune(
-            runeId, session.Now, session.SpeedFactor, session.GuestStacksOf(settlementId), session.TerrainAt);
-
-        if (!result.Accepted)
-        {
-            var outcome = result.Rejection switch
-            {
-                UnslotRuneRejection.RuneNotFound => RuneOutcome.RuneNotFound,
-                UnslotRuneRejection.RuneNotSlotted => RuneOutcome.RuneNotSlotted,
-                _ => RuneOutcome.RuneNotFound,
-            };
-
-            await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
-            return new RuneResult(outcome);
-        }
-
-        session.Apply(settlementId, result.Settlement!);
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new RuneResult(RuneOutcome.Applied, session.Anchor, session.Clock);
     }
 
     /// <summary>
