@@ -25,6 +25,7 @@ import {
   findFrameIn,
   loadAtlasCategory,
   loadAtlasManifests,
+  loadAtlasPages,
   prefetchAtlasPages,
   preloadAtlasManifests,
   preloadShowcaseManifests,
@@ -368,14 +369,14 @@ describe('prefetchAtlasPages', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('fetches every page of a category at low priority in ascending numeric page order, and never twice', async () => {
-    await prefetchAtlasPages(['buildings-anim']);
-    const pages = discoveredPages('buildings-anim');
+    await prefetchAtlasPages(['showcase']);
+    const pages = discoveredPages('showcase');
     expect(fetchedUrls).toHaveLength(pages.length);
     expect(fetchedUrls.map(pageNumber)).toEqual(pages.map((p) => p.page));
     expect(fetchedUrls.map(pageNumber)).toEqual([...fetchedUrls.map(pageNumber)].sort((a, b) => a - b));
     expect(fetchSpy.mock.calls.every(([, init]) => (init as { priority?: string }).priority === 'low')).toBe(true);
 
-    await prefetchAtlasPages(['buildings-anim']);
+    await prefetchAtlasPages(['showcase']);
     expect(fetchedUrls).toHaveLength(pages.length);
   });
 
@@ -438,9 +439,61 @@ describe('startBackgroundAtlasLoad', () => {
     // prefetched by earlier tests or is fetched now — and never a loaded category.
     expect(fetchedUrls.map(category)).not.toContain('buildings-static');
     expect(fetchedUrls.map(category)).not.toContain('buildings-level1');
+    // The animation pages are loaded on demand for the clips the map draws, never prefetched.
+    expect(fetchedUrls.map(category)).not.toContain('buildings-anim');
+    expect(fetchedUrls.map(category)).not.toContain('wasted-buildings-anim');
     const firstShowcase = fetchedUrls.findIndex((u) => category(u).endsWith('showcase'));
     const lastNonShowcase = fetchedUrls.map((u) => category(u).endsWith('showcase')).lastIndexOf(false);
     expect(firstShowcase).toBeGreaterThan(lastNonShowcase);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('loadAtlasPages', () => {
+  const urlsLoaded = () => vi.mocked(Assets.load).mock.calls.map(([url]) => url as unknown as string);
+  beforeEach(async () => {
+    await unloadAtlasCategory('terrain');
+    vi.mocked(Assets.load).mockClear();
+    vi.mocked(Assets.unload).mockClear();
+  });
+  afterEach(async () => {
+    await unloadAtlasCategory('terrain');
+  });
+
+  it('loads only the requested pages, and loads a page once', async () => {
+    await loadAtlasManifests('terrain');
+    const pages = discoveredPages('terrain');
+    expect(pages.length).toBeGreaterThan(1);
+    const atlas = await loadAtlasPages('terrain', [pages[1].page]);
+    expect(urlsLoaded()).toHaveLength(1);
+    expect(pageNumber(urlsLoaded()[0])).toBe(pages[1].page);
+    expect(Object.keys(atlas.textures).length).toBeGreaterThan(0);
+
+    await loadAtlasPages('terrain', [pages[1].page]);
+    expect(urlsLoaded()).toHaveLength(1);
+  });
+
+  it('is reused by a later loadAtlasCategory, which loads only the pages still missing', async () => {
+    await loadAtlasManifests('terrain');
+    const pages = discoveredPages('terrain');
+    await loadAtlasPages('terrain', [pages[0].page]);
+    vi.mocked(Assets.load).mockClear();
+    await loadAtlasCategory('terrain');
+    expect(urlsLoaded().map(pageNumber).sort((a, b) => a - b)).toEqual(pages.slice(1).map((p) => p.page));
+  });
+
+  it('is released by unloadAtlasCategory, exactly the loaded pages', async () => {
+    await loadAtlasManifests('terrain');
+    const pages = discoveredPages('terrain');
+    await loadAtlasPages('terrain', [pages[0].page, pages[2].page]);
+    const loadedUrls = [...urlsLoaded()].sort();
+    await unloadAtlasCategory('terrain');
+    expect(vi.mocked(Assets.unload)).toHaveBeenCalledTimes(1);
+    expect([...(vi.mocked(Assets.unload).mock.calls[0][0] as unknown as string[])].sort()).toEqual(loadedUrls);
+    expect(loadedUrls).toHaveLength(2);
+
+    vi.mocked(Assets.load).mockClear();
+    await loadAtlasPages('terrain', [pages[0].page]);
+    expect(urlsLoaded()).toHaveLength(1);
   });
 });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import IntroSmoke from './IntroSmoke.vue';
 
 /**
  * The skald's hall, shared by the fire and prophecy beats: back wall, longfire,
@@ -49,8 +50,7 @@ const PUFFS: [number, number, number, number, number, number, number][] = [
   [808, 400, 270, 175, 46, 3600, -2880],
   [785, 240, 310, 165, 58, 3960, -3600],
 ];
-// the smoke column's box: every puff at the far end of its sway, with a little margin. The smoke masks and
-// rects stay inside it: a mask region is rastered whole, and these masks redraw every frame
+// the smoke column's box: every puff at the far end of its sway, with a little margin; the smoke canvas covers it
 const SMOKE_BOX = (() => {
   const x0 = Math.min(...PUFFS.map(([cx, , rx, , a]) => cx - rx - a)) - 10;
   const x1 = Math.max(...PUFFS.map(([cx, , rx, , a]) => cx + rx + a)) + 10;
@@ -58,6 +58,15 @@ const SMOKE_BOX = (() => {
   const y1 = Math.max(...PUFFS.map(([, cy, , ry]) => cy + ry)) + 10;
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 })();
+// the ambient loops run on fixed periods, shifted by --hall-elapsed so the prophecy continues the fire beat's phase
+const since = (ms: number) => `calc(${ms}ms - var(--hall-elapsed))`;
+const SMOKE_COLUMN = [
+  { opacity: 1, puffs: PUFFS.map(([cx, cy, rx, ry, a, p, o]) => ({ cx, cy, rx, ry, style: { '--a': `${a}px`, '--p': `${p}ms`, '--o': since(o) } })) },
+];
+const PUFF_STOPS: [number, number][] = [[0, 0.9], [0.55, 0.5], [1, 0]];
+// two layers of the fog texture, the front one faster, leaning further, its tiles shifted; the vision shows between them
+const SMOKE_BACK = { color: '#806c5e', opacity: 0.75, offset: [0, 0] as [number, number], rise: { '--p': '4800ms', '--o': since(0) }, lean: { '--p': '7200ms', '--o': since(0), '--lx': '-50px' } };
+const SMOKE_FRONT = { color: '#806c5e', opacity: 0.55, offset: [60, 210] as [number, number], rise: { '--p': '3300ms', '--o': since(0) }, lean: { '--p': '5400ms', '--o': since(0), '--lx': '-110px' } };
 
 const STONES: [number, number, number, number][] = [
   [770, 1146, 30, 15], [822, 1152, 32, 15], [880, 1155, 34, 15], [942, 1153, 32, 15], [1000, 1147, 30, 14],
@@ -111,26 +120,6 @@ const ARM =
         <stop offset=".55" stop-color="#000" stop-opacity="0" />
         <stop offset="1" stop-color="#000" stop-opacity=".78" />
       </radialGradient>
-      <radialGradient :id="id('puff')" cx="50%" cy="50%" r="50%">
-        <stop offset="0" stop-color="#fff" stop-opacity=".9" />
-        <stop offset=".55" stop-color="#fff" stop-opacity=".5" />
-        <stop offset="1" stop-color="#fff" stop-opacity="0" />
-      </radialGradient>
-      <!-- the shared intro fog texture (#intro-fog, 256 units) drawn at twice the size: one tile is 512 units -->
-      <pattern :id="id('fog-a')" href="#intro-fog" patternTransform="scale(2)" />
-      <pattern :id="id('fog-b')" href="#intro-fog" patternTransform="translate(60 210) scale(2)" />
-      <mask :id="id('column')" maskUnits="userSpaceOnUse" v-bind="SMOKE_BOX">
-        <g v-for="(p, i) in PUFFS" :key="i" class="sway" :style="{ '--a': `${p[4]}px`, '--p': `${p[5]}ms`, '--o': `${p[6]}ms` }">
-          <ellipse :cx="p[0]" :cy="p[1]" :rx="p[2]" :ry="p[3]" :fill="url('puff')" />
-        </g>
-      </mask>
-      <!-- the fog texture is white with alpha; used as a mask it lets the warm smoke colour through -->
-      <mask :id="id('smoke-a')" maskUnits="userSpaceOnUse" v-bind="SMOKE_BOX">
-        <g class="rise-a"><g class="lean lean-a"><rect x="300" y="0" width="1300" height="1800" :fill="url('fog-a')" /></g></g>
-      </mask>
-      <mask :id="id('smoke-b')" maskUnits="userSpaceOnUse" v-bind="SMOKE_BOX">
-        <g class="rise-b"><g class="lean lean-b"><rect x="300" y="0" width="1300" height="1800" :fill="url('fog-b')" /></g></g>
-      </mask>
       <slot name="defs" :id="id" />
     </defs>
 
@@ -208,13 +197,9 @@ const ARM =
         <path d="M1700 1600 L1700 1360 C 1640 1330, 1560 1326, 1500 1350 C 1474 1310, 1420 1300, 1388 1328 C 1360 1352, 1360 1390, 1376 1414 C 1328 1442, 1300 1520, 1296 1600 Z" />
       </g>
 
-      <g class="smoke" :mask="url('column')">
-        <rect v-bind="SMOKE_BOX" fill="#806c5e" :mask="url('smoke-a')" opacity=".75" />
-      </g>
+      <IntroSmoke class="smoke" :box="SMOKE_BOX" :columns="SMOKE_COLUMN" :texture="SMOKE_BACK" :stops="PUFF_STOPS" />
       <slot name="vision" :id="id" :url="url" />
-      <g class="smoke" :mask="url('column')">
-        <rect v-bind="SMOKE_BOX" fill="#806c5e" :mask="url('smoke-b')" opacity=".55" />
-      </g>
+      <IntroSmoke class="smoke" :box="SMOKE_BOX" :columns="SMOKE_COLUMN" :texture="SMOKE_FRONT" :stops="PUFF_STOPS" />
 
       <g class="gutter">
         <g v-for="(t, i) in TONGUES" :key="i" class="tongue" :style="{ '--p': `${t[2]}ms`, '--o': `${t[3]}ms` }">
@@ -338,14 +323,4 @@ const ARM =
   55% { opacity: 0.85; transform: translate(calc(var(--x) * 0.5), -260px) scale(0.8); }
   100% { opacity: 0; transform: translate(var(--x), -560px) scale(0.35); }
 }
-/* smoke: each loop scrolls exactly one texture tile (512) upwards so its last frame equals its first;
-   the sideways drift is a separate back-and-forth so nothing ever has to wrap sideways */
-.rise-a { animation: hall-rise 4800ms linear calc(0ms - var(--hall-elapsed)) infinite; }
-.rise-b { animation: hall-rise 3300ms linear calc(0ms - var(--hall-elapsed)) infinite; }
-@keyframes hall-rise { from { transform: translate(0, 0); } to { transform: translate(0, -512px); } }
-.lean-a { --lx: -50px; animation: hall-lean 7200ms ease-in-out calc(0ms - var(--hall-elapsed)) infinite alternate; }
-.lean-b { --lx: -110px; animation: hall-lean 5400ms ease-in-out calc(0ms - var(--hall-elapsed)) infinite alternate; }
-@keyframes hall-lean { from { transform: translateX(0); } to { transform: translateX(var(--lx)); } }
-.sway { animation: hall-sway var(--p) ease-in-out calc(var(--o) - var(--hall-elapsed)) infinite alternate; }
-@keyframes hall-sway { from { transform: translateX(calc(var(--a) * -1)); } to { transform: translateX(var(--a)); } }
 </style>

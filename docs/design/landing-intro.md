@@ -186,6 +186,11 @@ What a visitor without a settlement sees after "Go to the map": the island previ
   while the map loads).
 - Fog and smoke: a small tileable noise texture generated once at runtime from a fixed seed (canvas 2D), then only
   moved and faded.
+- Smoke columns (the hall, the burning homeland) are drawn into a small canvas per layer (`IntroSmoke.vue`,
+  `smokeCanvas.ts`): the texture rising through the swaying puffs, at half the screen resolution (never finer than the
+  texture), redrawn at most 30 times a second. Their motion still comes from CSS animations on empty driver groups,
+  read back each frame, so pause, hold and seek move them like everything else. As animated SVG masks the smoke cost
+  Chrome a full CPU raster of both mask regions every frame (see `docs/tech/performance.md`, "Intro smoke").
 - Works in landscape and portrait: each scene fills the screen and crops at the edges; story-critical elements stay
   in a central safe frame that fits both 16:9 and 9:16. Narration and buttons respect the safe areas. Rotating
   mid-play keeps the animation running.

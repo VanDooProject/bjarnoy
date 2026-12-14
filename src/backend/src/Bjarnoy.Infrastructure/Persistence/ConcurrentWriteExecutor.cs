@@ -146,6 +146,9 @@ public sealed class ConcurrentWriteExecutor(
     /// <summary>The primary key of a camp's stored state: two first fights at one pristine camp both insert its row and collide on it.</summary>
     internal const string CampStatePrimaryKey = "PK_camp_states";
 
+    /// <summary>The primary key of a player's renown row in a world: two first accruals of one player both insert it and collide on it.</summary>
+    internal const string PlayerRenownPrimaryKey = "PK_player_renown";
+
     internal static bool IsExploredChunkInsertRace(Exception exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
@@ -166,7 +169,7 @@ public sealed class ConcurrentWriteExecutor(
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
     /// which is the same lost race seen through a different error, one on <see cref="WorldClaimPrimaryKeys"/> (a concurrent recompute of the world's coverage), and one on <see cref="ExploredChunkPrimaryKey"/>
-    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row).
+    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row), and one on <see cref="PlayerRenownPrimaryKey"/> (a concurrent first renown accrual).
     /// </summary>
     internal static bool IsRetryable(Exception exception)
     {
@@ -179,7 +182,7 @@ public sealed class ConcurrentWriteExecutor(
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint) || WorldClaimPrimaryKeys.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey:
+                    when SettlementChildUniqueIndexes.Contains(constraint) || WorldClaimPrimaryKeys.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey or PlayerRenownPrimaryKey:
                     return true;
             }
         }

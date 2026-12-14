@@ -58,7 +58,6 @@ internal static class AccountModel
                     Status = UserStatus.Active,
                     IsSystem = true,
                     CreatedAt = systemSeededAt,
-                    RenownSettledAt = systemSeededAt,
                 },
                 new UserEntity
                 {
@@ -70,7 +69,6 @@ internal static class AccountModel
                     Status = UserStatus.Active,
                     IsSystem = true,
                     CreatedAt = systemSeededAt,
-                    RenownSettledAt = systemSeededAt,
                 },
                 new UserEntity
                 {
@@ -82,7 +80,6 @@ internal static class AccountModel
                     Status = UserStatus.Active,
                     IsSystem = true,
                     CreatedAt = systemSeededAt,
-                    RenownSettledAt = systemSeededAt,
                 });
         });
 

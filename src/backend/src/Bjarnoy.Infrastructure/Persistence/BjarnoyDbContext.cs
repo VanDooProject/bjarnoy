@@ -267,6 +267,9 @@ public abstract class BjarnoyDbContext : DbContext
                 case CampStateEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(CampStateEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;
+                case PlayerRenownEntity when entry.State == EntityState.Modified:
+                    entry.Property(nameof(PlayerRenownEntity.Version)).CurrentValue = Guid.NewGuid();
+                    break;
                 case TradeOfferEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(TradeOfferEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;

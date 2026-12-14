@@ -52,6 +52,8 @@ export class FogCoverage {
   private readonly overview: FogOverviewPixels | null;
   /** 1 on a hex texel whose own or any neighbouring hex texel has R below `OPAQUE_R`; indexed like the pixels. */
   private readonly clear: Uint8Array;
+  /** 1 on a hex texel whose own and every texel within 2 hex steps lies in the window with R and G both 0; indexed like the pixels. */
+  private readonly fogFree: Uint8Array;
   /** The same per overview block (its own or any of its 8 neighbour blocks has R below `OPAQUE_R`). */
   private readonly blockClear: Uint8Array;
   /** First column of `spans`: the lower of the window's and the overview's first column. */
@@ -66,6 +68,7 @@ export class FogCoverage {
     const { minU, minV, maxU, maxV, width, height } = bounds;
     this.clear = new Uint8Array(width * height);
     this.blockClear = new Uint8Array(this.overview ? this.overview.width * this.overview.height : 0);
+    this.fogFree = FogCoverage.buildFogFree(bounds, pixels);
 
     const needsClear = (u: number, v: number): boolean => {
       if (u < minU || u >= maxU || v < minV || v >= maxV) return false;
@@ -113,6 +116,40 @@ export class FogCoverage {
       parts.push(`${u}:${spans.join(',')}`);
     }
     this.signature = parts.join('|');
+  }
+
+  /**
+   * Hex texels with no fog on them or within 2 hex steps: R (mist ramp) and G (dark ramp) are 0 there, and a raw 0 is
+   * alpha 0 in the shader, so the bilinear spread and the field's resolution can't show fog on them. The window's edge
+   * counts as fog (what lies beyond is unknown).
+   */
+  private static buildFogFree(bounds: MaskBounds, pixels: Uint8ClampedArray): Uint8Array {
+    const { minU, minV, maxU, maxV, width, height } = bounds;
+    let free = new Uint8Array(width * height);
+    for (let v = minV; v < maxV; v++) {
+      for (let u = minU + (((minU & 1) === (v & 1)) ? 0 : 1); u < maxU; u += 2) {
+        const i = (v - minV) * width + (u - minU);
+        if (pixels[i * 4] === 0 && pixels[i * 4 + 1] === 0) free[i] = 1;
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const next = new Uint8Array(width * height);
+      for (let v = minV; v < maxV; v++) {
+        for (let u = minU + (((minU & 1) === (v & 1)) ? 0 : 1); u < maxU; u += 2) {
+          const i = (v - minV) * width + (u - minU);
+          if (free[i] === 0) continue;
+          let all = true;
+          for (let n = 0; all && n < NEIGHBOUR_TEXELS.length; n++) {
+            const nu = u + NEIGHBOUR_TEXELS[n][0];
+            const nv = v + NEIGHBOUR_TEXELS[n][1];
+            all = nu >= minU && nu < maxU && nv >= minV && nv < maxV && free[(nv - minV) * width + (nu - minU)] === 1;
+          }
+          if (all) next[i] = 1;
+        }
+      }
+      free = next;
+    }
+    return free;
   }
 
   /**
@@ -232,6 +269,24 @@ export class FogCoverage {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether every hex in columns `qMin..qMax` and offset rows `rowMin..rowMax` (all inclusive) has a window texel with
+   * no fog within 2 hex steps (see `fogFree`). Anything outside the window, overview-only ground included, counts as fog.
+   */
+  allFogFreeIn(qMin: number, qMax: number, rowMin: number, rowMax: number): boolean {
+    const { minU, minV, maxU, maxV, width } = this.bounds;
+    for (let q = qMin; q <= qMax; q++) {
+      if (q < minU || q >= maxU) return false;
+      const parity = q & 1;
+      // v = 2 * row + parity, so the column's rows map to every other texel row.
+      if (2 * rowMin + parity < minV || 2 * rowMax + parity >= maxV) return false;
+      for (let row = rowMin; row <= rowMax; row++) {
+        if (this.fogFree[(2 * row + parity - minV) * width + (q - minU)] === 0) return false;
+      }
+    }
+    return true;
   }
 
   /** Index of the hex's texel in the mask window, or -1 outside it. */
