@@ -1757,7 +1757,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("IslandId");
+                    b.HasIndex("IslandId", "Type");
+
+                    b.HasIndex("IslandId", "Q", "R");
 
                     b.HasIndex("SettlementId", "Q", "R")
                         .IsUnique();

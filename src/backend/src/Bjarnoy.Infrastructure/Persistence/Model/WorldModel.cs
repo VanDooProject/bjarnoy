@@ -165,6 +165,11 @@ internal static class WorldModel
             // constrain it: the island is what it hangs on.
             building.HasIndex(b => new { b.SettlementId, b.Q, b.R }).IsUnique();
 
+            // World-wide reads of one kind of building (walls, bridges, docks) and hex-window reads (walls near a hex) join through the
+            // island: without these they scan every building of the world. (IslandId, Type) also serves as the island foreign key's index.
+            building.HasIndex(b => new { b.IslandId, b.Type });
+            building.HasIndex(b => new { b.IslandId, b.Q, b.R });
+
             building.Ignore(b => b.IsReleasedToNoOne);
 
             building.HasOne(b => b.Island)
