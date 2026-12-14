@@ -27,6 +27,7 @@ import {
   WATER_MATCH_MIN_RATIO,
   bestReference,
   cellSourceRect,
+  unbledBaseTrim,
   cropHalf,
   dryMaskHalf,
   lakeWetMaskHalf,
@@ -100,7 +101,8 @@ async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; tri
         const from = ((src.y + y) * info.width + src.x + x0) * 4;
         canvas.set(data.subarray(from, from + (x1 - x0) * 4), ((trim.y + y) * SOURCE_W + trim.x + x0) * 4);
       }
-      result.set(name, { canvas, trim });
+      // The masks are cut to the tile's own pixels: the bleed only repeats its edge and must not change the cell the river flow solves over.
+      result.set(name, { canvas, trim: f.bjarnoy?.layer === 'base' ? unbledBaseTrim(trim) : trim });
     }
   }
   return result;
