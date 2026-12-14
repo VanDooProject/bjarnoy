@@ -818,6 +818,103 @@ Raw `summary.md` / `results.json` of every run are in `C:\Users\user\bjarnoy-ben
 polling client, `main-*` and `fixed-*` the table above, `pool-*` the pool sizes). Re-run with
 `powershell -File scripts\load-bench\stack.ps1 -PgBin …` and `node scripts/load-bench/run.mjs --users N --bursts 2 --channel msedge`.
 
+## Load baseline at scale (measured 2026-12-14)
+
+This is the same desktop and harness as the 2026-12-13 load baseline (Postgres 18.3 native, headed Edge on one settlement).
+It ran on `main` at `e8ad783` with art `a283e35`. That build has every backend change since 12-13:
+
+- #1018 – #1021: the hot paths, terrain samplers and write gate, the founding island cache, and a pool of 30.
+- #1023: trade broadcasts throttled.
+- #1025, #1026: one account read per request, and user activity written in batches.
+- #1029 – #1032 and #1036 – #1045: claims per island, the stored linked realm, fog chunks kept per world, and the
+  `placed_buildings` indexes.
+- #1035: island-scoped push and reads.
+
+The scenario is the one from #1035, scaled by player count and run back to back on one stack. Each run gets a fresh
+world:
+
+```
+node scripts/load-bench/run.mjs --users N --new-worlds 1 --order-every 20 --bursts 1 --burst 10 \
+  --phase-seconds 60 --setup-concurrency 16 --channel msedge
+```
+
+Every player sends one build order every 20 s while playing. Then each settlement fires 10 orders within 3 s (the
+burst), the admin completes every queue (settle), and the run ends with 60 s of recovery. Players that find the world
+full are skipped. `pg_stat_statements` was reset before each run.
+
+**The host is the limit.** Before load the desktop sits at about 63 % CPU from other programs, which leaves roughly
+1.5 of its 4 cores. From 300 players up the machine is at 96–100 % in every phase. So the 300 and 1000 rows measure
+the machine, not the server.
+
+### Steady build orders (one per player every 20 s)
+
+| Players (founded) | Answered | p50 | p95 | Within 1 s | Within 5 s | 5xx |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 (95) | 282 / 282 | 40 ms | 5.2 s | 85 % | 95 % | 0 |
+| 300 (282) | 843 / 843 | 8.5 s | 23.7 s | 7 % | 31 % | 0 |
+| 1000 (941) | 950 / 2,814 | 17.3 s | 28.5 s | 0 % | 0 % | 0 |
+
+At 1000 players the other 1,864 orders hit the generator's 30 s timeout.
+
+### Burst, settle and resources
+
+| Players | Burst accepted | Burst timed out | Burst first→last | Settle phase | Machine CPU (playing / burst) | API cores (mean) | Postgres cores (mean) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 656 / 950 | 0 | 8.7 s | 30 s, 0 failed | 78 % / 92 % | 0.6 / 0.9 | 0.5 / 0.9 |
+| 300 | 1,490 / 2,820 | 462 | 32.2 s | 58 s, 0 failed | 99 % / 100 % | 1.4 / 1.2 | 1.1 / 1.0 |
+| 1000 | 187 / 9,410 | 9,214 | 16.5 s | 153 s, 0 failed | 99 % / 100 % | 1.2 / 1.2 | 1.0 / 0.9 |
+
+- **Burst rejections:** the rest of the burst's answers are 409s from the game itself, almost all `AlreadyQueuedOnHex`,
+  because the generator aims every settlement's ten orders at a few hexes. There were no 5xx in any run.
+- **Admin step:** every `queue/complete` returned 200 in every run.
+- **Frames:** the browser held 60 fps in every phase of every run. The median was 17.0 ms and p95 ≤ 17.7 ms. During
+  bursts p99 stayed at or below 28 ms, with a few long tasks.
+- **Push at 300 players:** 4,798 `worldSettlements` events and 23,164 refetches, with no `trade` events. At 1000 players:
+  8,509 and 50,896.
+
+### Against the same run on #1035 (2026-12-14 morning)
+
+That run was `perf/build-order-cost` at `debfa2b`, with #1038 and #1040 merged in locally. It was the same desktop,
+scenario and pool. More players got a plot this time (95 / 282 / 941 against 76 / 222 / 709), so these runs carried
+more load.
+
+| Players | Steady p50, #1035 → main | Within 1 s | Steady answered | Burst accepted |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 40 ms → 40 ms | 87 % → 85 % | 225 / 225 → 282 / 282 | 523 / 760 → 656 / 950, done in 19.2 s → 8.7 s |
+| 300 | 6.9 s → 8.5 s | 21 % → 7 % | 663 / 663 → 843 / 843 | 1,234 / 2,220 → 1,490 / 2,820 |
+| 1000 | 21 s → 17.3 s | 0 % → 0 % | 838 / 2,113 → 950 / 2,814 | 306 / 7,090 → 187 / 9,410 |
+
+The admin step got faster and more reliable. The settle phase took 40 / 44 / 101 s on #1035 and 30 / 58 / 153 s now,
+with three times the queues at 1000. On #1035, 14 queue completions at 100 players returned 409; none fail now.
+
+### Database
+
+Postgres is no longer where the time goes. Over the whole 1000-player run it spent about 77 s executing statements in
+total, about 1 core on average. On 12-13, one statement (the plot suggestion reading every island) cost 2.2 s per call.
+
+The top statement in every run is `GetSpawnCapacityAsync` without a world filter: every green island of every world,
+with start positions and river tiles. It took 26–46 % of the remaining Postgres time: 45–84 calls, 130–450 ms each.
+Only `GET /admin/worlds` calls it, which the bench polls while a new world generates. It is bench traffic, not
+player traffic, but every admin page load pays it, and it grows with the number of worlds.
+
+Next on the list, each 2–11 %:
+
+- `DISCARD ALL` from connection resets: 590k calls at 1000 players.
+- Founding inserts.
+- `realm_claim_coverage` inserts.
+- A `count(*)` of a world's settlements: 16k calls, 5.2 M blocks read at 1000 players.
+
+### Reading
+
+- **Player-facing latency:** at 100 players the server answers 85 % of orders within 1 s on a busy 4-core desktop.
+  From 300 players up it queues on CPU. In these runs about 1.2–1.4 cores go to the API and 1 to Postgres, out of
+  the roughly 1.5 cores left free.
+- **The next server-side gains:** the per-player push fan-out (refetches grow faster than players: 10k at 100, 23k at
+  300, 51k at 1000), the settlement count per request, and the admin world list.
+
+Raw summaries, `results.json` and the `pg_stat_statements` tables are in `C:\Users\user\bjarnoy-bench\results\`
+(`mainline-u*`) on the desktop.
+
 ## Intro smoke (measured 2026-12-12)
 
 The landing intro's smoke columns were a flat colour masked by the rising fog texture, masked again by the swaying
