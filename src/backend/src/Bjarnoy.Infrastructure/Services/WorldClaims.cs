@@ -18,7 +18,7 @@ public static class WorldClaimsStore
 
     /// <summary>
     /// Loads every settlement of the world, of every player and island, grouped into realms by <see cref="PlayerRealms.PlayerKey"/>
-    /// and island. Only the columns the claims need, untracked.
+    /// and island. Only the columns and buildings the claims need (<see cref="RealmClaims.ClaimingTypes"/>), untracked.
     /// </summary>
     /// <param name="replacing">Settlements (by id) as the caller has them in memory, newer than the stored row: they replace the stored ones.</param>
     /// <param name="excluding">Settlements (by id) left out: the realm a <see cref="LinkedStore"/> brings itself.</param>
@@ -44,7 +44,9 @@ public static class WorldClaimsStore
                 s.IslandId,
                 s.CentreQ,
                 s.CentreR,
-                Buildings = s.Buildings.Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
+                Buildings = s.Buildings
+                    .Where(b => RealmClaims.ClaimingTypes.Contains(b.Type))
+                    .Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -215,7 +217,7 @@ public sealed class WorldClaimsState
                 $"{s.Id}@{s.Centre.Q},{s.Centre.R}:" + string.Join(
                     ",",
                     s.Buildings
-                        .Where(b => b.Type is BuildingType.Longhouse or BuildingType.BeachCamp or BuildingType.Tower)
+                        .Where(b => RealmClaims.ClaimingTypes.Contains(b.Type))
                         .OrderBy(b => b.Coord.Q).ThenBy(b => b.Coord.R).ThenBy(b => b.Type)
                         .Select(b => $"{(int)b.Type}={b.Coord.Q}/{b.Coord.R}/{b.Level}"))));
 
