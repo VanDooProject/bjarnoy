@@ -267,6 +267,34 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_group_settled_without_a_claim_change_writes_nothing_and_pushes_nothing()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        Guid version;
+        await using (var before = NewContext())
+        {
+            version = (await before.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+        }
+
+        // A's stored realm settles an hour on (an order or a read): no longhouse or tower changed, so the stored rows are its claims.
+        var bus = new RecordingEventBus();
+        await using var db = NewContext(bus);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        var store = await SettleGroupAsync(
+            state, new RealmKey(KeyOf("owner-a"), islandId), DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]),
+            "owner-a", T0.AddHours(1));
+
+        Assert.Same(store.InitialClaims, store.Claims);
+        Assert.False(state.Write());
+        Assert.False(db.ChangeTracker.HasChanges());
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Equal(version, (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
+        Assert.Empty(bus.BroadcastsIn(worldId));
+    }
+
+    [Fact]
     public async Task Two_groups_settled_in_one_request_do_not_overwrite_each_others_coverage()
     {
         var (worldId, islandId) = await SeedAsync();

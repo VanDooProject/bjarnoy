@@ -124,6 +124,11 @@ public sealed class WorldClaimsState
     private IGiantIndex? _giants;
     private DateTimeOffset _settledAt;
     private bool _mergeDirty;
+
+    // Whether anything since the last Write can change the rows, the holders or the realms: a group whose claims were resolved again,
+    // a founding, a removed settlement or a whole-world recompute. A request whose groups only settled steps that changed no claiming
+    // building (LinkedStore keeps the claims it loaded) writes nothing and resolves nothing.
+    private bool _pending;
     private readonly HashSet<Guid> _removed = [];
     private WorldClaimStateEntity? _state;
     private RealmClaims? _before;
@@ -198,11 +203,22 @@ public sealed class WorldClaimsState
             _realms.TryAdd(other.Key, other);
         }
 
+        // The store still holds the claims it was created with and every member is still there: its realm's input and rows are as
+        // stored, nothing to merge or write. (Members left out are settlements that ended: their realm changed.)
+        if (ReferenceEquals(store.Claims, store.InitialClaims)
+            && !_settledRealms.ContainsKey(context.Key)
+            && list.Count == store.MemberIds.Count
+            && store.MemberIds.All(id => list.Exists(m => m.Id == id)))
+        {
+            return;
+        }
+
         _settledRealms[context.Key] = new ClaimRealm(context.Key, [.. list.Select(m => _settled[m.Id])]);
         _settledRows[context.Key] = [.. store.Coverage.Where(c => c.Realm == context.Key)];
         _giants = store.Giants;
         _settledAt = _settledAt > store.Cursor ? _settledAt : store.Cursor;
         _mergeDirty = true;
+        _pending = true;
         Coverage = Merged();
     }
 
@@ -266,6 +282,7 @@ public sealed class WorldClaimsState
     /// <summary>The coverage of a whole-world resolve replaces what the groups settled so far.</summary>
     private void Authoritative(IEnumerable<ClaimRealm> realms, RealmClaims claims)
     {
+        _pending = true;
         _realms.Clear();
         foreach (var realm in realms)
         {
@@ -283,6 +300,7 @@ public sealed class WorldClaimsState
     {
         _settled.Remove(settlementId);
         _removed.Add(settlementId);
+        _pending = true;
     }
 
     /// <summary>
@@ -308,6 +326,12 @@ public sealed class WorldClaimsState
     /// <returns>Whether the rows or the version changed (the caller then saves).</returns>
     public bool Write()
     {
+        if (!_pending)
+        {
+            return false;
+        }
+
+        _pending = false;
         if (_mergeDirty)
         {
             ResolveMerged();
