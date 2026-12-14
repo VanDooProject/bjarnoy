@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Texture, TextureSource, UniformGroup } from 'pixi.js';
 import type { RenderGroup } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { MOTION_STEP_MS, MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { MOTION_STEP_MS, MotionClock, WATER_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 
 /**
  * Clears the bookkeeping the way Pixi's RenderGroupSystem does at the end of a render (updateRenderGroupTransforms, the renderable
@@ -207,8 +207,8 @@ describe('ShaderStateWatch', () => {
 });
 
 describe('MotionClock', () => {
-  const stepsOver = (deltaMs: number, ticks: number) => {
-    const clock = new MotionClock();
+  const stepsOver = (deltaMs: number, ticks: number, stepMs = MOTION_STEP_MS) => {
+    const clock = new MotionClock(stepMs);
     const stepped: number[] = [];
     for (let i = 0; i < ticks; i++) if (clock.step(deltaMs) !== null) stepped.push(i);
     return stepped;
@@ -224,6 +224,11 @@ describe('MotionClock', () => {
 
   it('steps every fifth tick at 144 Hz', () => {
     expect(stepsOver(1000 / 144, 11)).toEqual([0, 5, 10]);
+  });
+
+  it('steps the water every sixth tick at 60 Hz and every fourteenth at 144 Hz (10 fps)', () => {
+    expect(stepsOver(1000 / 60, 13, WATER_MOTION_STEP_MS)).toEqual([0, 6, 12]);
+    expect(stepsOver(1000 / 144, 31, WATER_MOTION_STEP_MS)).toEqual([0, 14, 28]);
   });
 
   it('returns the accumulated delta', () => {
