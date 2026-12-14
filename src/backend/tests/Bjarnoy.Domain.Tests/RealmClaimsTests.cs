@@ -451,6 +451,24 @@ public class RealmClaimsTests
     }
 
     [Fact]
+    public void A_lake_inside_the_island_is_claimed_even_far_from_its_shore()
+    {
+        // Land at distance 2 around a lake of radius 1: the lake's centre has no land neighbour but is not the sea.
+        var ground = ClaimGround.FromTerrain(h => h.DistanceTo(H(0, 0)) switch
+        {
+            0 => Terrain.InlandLake,
+            1 => Terrain.Lake,
+            2 => Terrain.Grass,
+            _ => Terrain.Sea,
+        });
+
+        Assert.True(ground.Claimable(H(0, 0)));
+        Assert.True(ground.Claimable(H(1, 0)));
+        Assert.True(ground.Claimable(H(3, 0)), "coastal sea");
+        Assert.False(ground.Claimable(H(4, 0)), "open sea");
+    }
+
+    [Fact]
     public void Open_sea_does_not_connect_a_tower()
     {
         // The tower stands on open sea inside the disc: the realm never holds the hex, so the tower stays disconnected.
