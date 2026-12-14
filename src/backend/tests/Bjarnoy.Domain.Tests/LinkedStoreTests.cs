@@ -526,7 +526,7 @@ public sealed class LinkedStoreTests
             CentreA, ResourceAmounts.Zero, extra: [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)],
             queue: [Order(BuildingType.Tower, new HexCoord(2, 0), level: 4, minutes: 10)]);
         var store = LinkedStore.Create(
-            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [other], []));
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [other], [], ClaimGround.Everywhere));
 
         Assert.False(store.Realm.Holds(new HexCoord(6, 0)));
 
@@ -546,7 +546,7 @@ public sealed class LinkedStoreTests
         var island = Guid.CreateVersion7();
         var mine = new RealmKey("me", island);
         var member = Member(CentreA, ResourceAmounts.Zero);
-        var context = new RealmClaimContext(mine, [], []);
+        var context = new RealmClaimContext(mine, [], [], ClaimGround.Everywhere);
 
         var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, context);
 
@@ -562,7 +562,7 @@ public sealed class LinkedStoreTests
 
         // Stored rows with an earlier time are kept by a later step.
         var again = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty,
-            new RealmClaimContext(mine, [], [.. store.Coverage]));
+            new RealmClaimContext(mine, [], [.. store.Coverage], ClaimGround.Everywhere));
         again.SettleTo(T0.AddMinutes(30));
         Assert.All(again.Coverage, c => Assert.Equal(T0.AddMinutes(5), c.Since));
     }
@@ -575,7 +575,7 @@ public sealed class LinkedStoreTests
         var member = Member(
             CentreA, ResourceAmounts.Uniform(1000), extra: [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)],
             queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 10), Order(BuildingType.Tower, new HexCoord(2, 0), level: 1, minutes: 20)]);
-        var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], []));
+        var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [], ClaimGround.Everywhere));
 
         // The first step writes the rows (nothing was stored), so it resolves.
         store.SettleTo(T0.AddMinutes(5));
@@ -599,11 +599,11 @@ public sealed class LinkedStoreTests
         var island = Guid.CreateVersion7();
         var mine = new RealmKey("me", island);
         var member = Member(CentreA, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 10)]);
-        var first = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], []));
+        var first = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [], ClaimGround.Everywhere));
         first.SettleTo(T0.AddMinutes(1));
 
         var store = LinkedStore.Create(
-            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [.. first.Coverage]));
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [.. first.Coverage], ClaimGround.Everywhere));
         var created = store.Claims;
         store.SettleTo(T0.AddMinutes(30));
 

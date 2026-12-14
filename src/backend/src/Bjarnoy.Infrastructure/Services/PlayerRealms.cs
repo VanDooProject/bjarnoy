@@ -53,7 +53,7 @@ public static class PlayerRealms
     /// </summary>
     public static async Task<ResolvedClaims> ResolveWorldAsync(
         WorldDbContext dbContext, Guid worldId, DateTimeOffset now, IGiantIndex? giants = null,
-        CancellationToken cancellationToken = default, ResolvedClaimsCache? cache = null)
+        CancellationToken cancellationToken = default, ResolvedClaimsCache? cache = null, IClaimGround? ground = null)
     {
         cache ??= ResolvedClaimsCache.Shared;
 
@@ -91,7 +91,7 @@ public static class PlayerRealms
             [.. rows.Select(r => new Row(
                 r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
                 [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))],
-            now, giants, cancellationToken).ConfigureAwait(false);
+            now, giants, cancellationToken, ground).ConfigureAwait(false);
         if (version is { } stored)
         {
             cache.Set(worldId, stored, resolved);
@@ -106,9 +106,10 @@ public static class PlayerRealms
     /// </summary>
     public static async Task<ResolvedClaims> ResolveStoredAsync(
         WorldDbContext dbContext, Guid worldId, IReadOnlyList<Row> rows, DateTimeOffset now, IGiantIndex? giants,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IClaimGround? ground = null)
     {
         giants ??= await WorldGiants.IndexAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        ground ??= await WorldClaimGround.ForWorldAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var previous = (await dbContext.RealmClaimCoverage
                 .AsNoTracking()
                 .Where(c => c.WorldId == worldId)
@@ -120,7 +121,7 @@ public static class PlayerRealms
             .GroupBy(r => new RealmKey(PlayerKey(r.UserId, r.OwnerId), r.IslandId))
             .Select(g => (Key: g.Key, Members: g.Select(r => new RealmSettlement(r.Id, r.Centre, r.Buildings)).ToList()))
             .ToList();
-        var claims = RealmClaims.Resolve([.. realms.Select(r => new ClaimRealm(r.Key, r.Members))], previous, now, giants);
+        var claims = RealmClaims.Resolve([.. realms.Select(r => new ClaimRealm(r.Key, r.Members))], previous, now, giants, ground);
 
         var result = new Dictionary<Guid, ConnectedRealm>();
         foreach (var (key, members) in realms)
@@ -203,12 +204,13 @@ public static class PlayerRealms
         WorldDbContext dbContext, SettlementEntity entity, RealmSettlement? current, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var giants = await WorldGiants.IndexAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
+        var ground = await WorldClaimGround.ForWorldAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
         var stored = await WorldClaimsStore.LoadRealmsAsync(
-            dbContext, entity.WorldId,
+            dbContext, entity.WorldId, entity.IslandId,
             replacing: current is { } c ? new Dictionary<Guid, RealmSettlement> { [c.Id] = c } : null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
-        var claims = RealmClaims.Resolve(stored.Realms, coverage, now, giants);
+        var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, entity.WorldId, entity.IslandId, cancellationToken).ConfigureAwait(false);
+        var claims = RealmClaims.Resolve(stored.Realms, coverage, now, giants, ground);
 
         var key = new RealmKey(PlayerKey(entity.UserId, entity.OwnerId), entity.IslandId);
         var members = stored.Realms.FirstOrDefault(r => r.Key == key)?.Settlements ?? [];

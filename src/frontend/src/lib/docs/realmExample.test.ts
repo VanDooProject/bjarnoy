@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { coordKey, hexesInRadius } from '../hex/coords';
+import { isClaimableGround } from '../map/claimGround';
 import { claimDiscs } from '../map/shoreline';
 import { StaticWorldModel } from '../map/StaticWorldModel';
 import {
@@ -15,13 +16,16 @@ import {
   realmExampleClaimed,
 } from './realmExample';
 
-/** The realm the rule gives for these towers: every hex within a claim disc of the longhouse or a tower. */
+/** The realm the rule gives for these towers: every hex within a claim disc of the longhouse or a tower that is land or coastal water (not open sea). */
 function expectedClaim(step: number): Set<string> {
   const discs = claimDiscs(REALM_EXAMPLE_LONGHOUSE, REALM_EXAMPLE_LONGHOUSE_LEVEL, REALM_EXAMPLE_STEPS[step]!.map((t) => ({ ...t.coord, level: t.level })));
-  const inLayout = new Set(buildRealmExampleGround().map(coordKey));
+  const layout = buildRealmExampleGround();
+  const inLayout = new Set(layout.map(coordKey));
+  const land = new Set(layout.filter((t) => t.terrain !== 'sea').map(coordKey));
+  const claimable = (c: { q: number; r: number }) => isClaimableGround(c, (q, r) => land.has(coordKey({ q, r })));
   const claimed = new Set<string>();
   for (const d of discs) {
-    for (const c of hexesInRadius(d, d.radius)) if (inLayout.has(coordKey(c))) claimed.add(coordKey(c));
+    for (const c of hexesInRadius(d, d.radius)) if (inLayout.has(coordKey(c)) && claimable(c)) claimed.add(coordKey(c));
   }
   return claimed;
 }
@@ -54,8 +58,11 @@ describe('the realm example island', () => {
     expect(claimed).toEqual(expectedClaim(step));
   });
 
-  it('step 1 is the longhouse alone: radius 3, 37 hexes', () => {
-    expect(realmExampleClaimed(show(0))).toHaveLength(37);
+  it('step 1 is the longhouse alone: its radius-3 disc (37 hexes) minus the open sea', () => {
+    const claimed = realmExampleClaimed(show(0));
+    expect(claimed.length).toBeLessThan(37);
+    const ground = new Map(buildRealmExampleGround().map((t) => [coordKey(t), t]));
+    expect(claimed.filter((c) => ground.get(coordKey(c))!.terrain === 'sea' && !ground.get(coordKey(c))!.isCoastalWater)).toEqual([]);
   });
 
   it('the first tower stands on the edge of the longhouse claim and pushes the border out', () => {

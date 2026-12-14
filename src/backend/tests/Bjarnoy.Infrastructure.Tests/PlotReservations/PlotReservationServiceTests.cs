@@ -39,7 +39,7 @@ public class PlotReservationServiceTests : IDisposable
     private Guid AddWorld(int maxPlayers = 100)
     {
         var worldId = Guid.NewGuid();
-        _dbContext.Worlds.Add(new WorldEntity { Id = worldId, Name = "Test", MaxPlayers = maxPlayers });
+        _dbContext.Worlds.Add(new WorldEntity { Id = worldId, Name = "Test", MaxPlayers = maxPlayers }.WithTerrain());
         return worldId;
     }
 

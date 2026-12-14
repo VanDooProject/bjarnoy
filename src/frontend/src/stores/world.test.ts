@@ -1429,6 +1429,10 @@ describe('useWorldStore refreshPlotSuggestion (islandSettlements)', () => {
     // The fog-gated world list: an anonymous visitor with no realm yet sees
     // nothing from it at all.
     listSettlements.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    // A claim covers land and its coastal ring only: the resident stands on the nearest land, not at the origin's open sea.
+    const land = store.model.findLandfall({ q: 0, r: 0 })!;
     getPlotSuggestion.mockReset().mockResolvedValue({
       islandId: 'island-near',
       plot: { q: 0, r: 0 },
@@ -1436,12 +1440,9 @@ describe('useWorldStore refreshPlotSuggestion (islandSettlements)', () => {
       reserved: true,
       reservedUntil: null,
       islandSettlements: [
-        { id: 'resident-1', name: 'Resident', ownerName: 'Astrid', q: 2, r: 0, longhouseLevel: 1, islandId: 'island-near' },
+        { id: 'resident-1', name: 'Resident', ownerName: 'Astrid', q: land.q, r: land.r, longhouseLevel: 1, islandId: 'island-near' },
       ],
     });
-
-    const store = await loadStoreModule(false);
-    store.worldId = 'world-1';
 
     const outcome = await store.refreshPlotSuggestion('player-1');
 

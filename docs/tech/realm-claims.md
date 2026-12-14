@@ -6,8 +6,8 @@ settlement) and `docs/design/economy.md` (towers connect through hexes the realm
 ## Domain
 
 `RealmClaims.Resolve(realms, previous, now, giants)` (`Bjarnoy.Domain/Buildings/RealmClaims.cs`) is the one place the rule
-lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of the world
-(all islands: realms of different islands simply compete like any other realms, also over sea hexes) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
+lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of one island
+(one island: a claim covers only its realm's island (land, bog lakes and inland lakes) and the sea hexes bordering it, so realms of different islands never compete and an island resolves on its own) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
 
 - A coverage row `(realm, hex, since, held)` exists for every hex the realm's *connected* discs cover, held or not. `held` says the
   realm held the hex when the row was written (the resolve that wrote it).
@@ -140,7 +140,7 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   save.
 - A change to the world's settlements that no settled group carries writes the rows itself: a settlement that ended (`ArmyService`, a razed
   Longhouse or a fallen camp) is dropped from its group (`Drop`) after the group's store kept the claims as loaded, ended settlement included
-  (`WorldClaimsState.Settled`); once the delete is saved `SettlementService.RecomputeClaimsAsync` resolves the whole world at the instant it ended (the battle instant, not the
+  (`WorldClaimsState.Settled`); once the delete is saved `SettlementService.RecomputeClaimsAsync` resolves every island with settlements or coverage rows, one at a time, at the instant it ended (the battle instant, not the
   request's clock) and saves rows and version; the push goes to the owners whose held hexes changed, the ended settlement's owner included.
   Settlements handed to an account (`GuestIslandClaim`, the realm key changes) move the realm's coverage rows and give
   the world a new version in the same save (the tracked `world_claim_state` row, its version being the concurrency token), so
