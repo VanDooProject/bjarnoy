@@ -273,13 +273,22 @@ describe('fade toward the open sea', () => {
     for (const v of ys) if (v.y === bottomY) expect(v.f).toBe(0);
   });
 
-  it('draws no line along the open sea, and the lines running out to sea fade from the shore', () => {
+  it('runs the line from the shore round one corner, fading over two edges, and draws none along the rest of the open sea', () => {
     const lines = linesOf(geometryOf(coast()));
     // No piece is fully faded: those are left out.
     expect(lines.some((l) => l.fade && l.fade[0] === 0 && l.fade[1] === 0)).toBe(false);
-    const fading = lines.filter((l) => l.fade);
-    expect(fading.length).toBeGreaterThan(0);
-    for (const l of fading) expect([...l.fade!].sort()).toEqual([0, 1]);
+    const fading = lines.filter((l) => l.fade).map((l) => [...l.fade!].sort().join('-'));
+    // The edge off the shore (full to half) and the next one round the corner (half to nothing).
+    expect(fading).toContain('0.5-1');
+    expect(fading).toContain('0-0.5');
+    for (const f of fading) expect(['0.5-1', '0-0.5', '0.5-0.5']).toContain(f);
+    // Each fading piece of the second edge meets a first-edge piece at its half-strength end.
+    const pieces = lines.filter((l) => l.fade);
+    const at = (l: BorderLinePiece, s: number) => (l.fade![0] === s ? l.a : l.b);
+    for (const second of pieces.filter((l) => l.fade!.includes(0))) {
+      const p = at(second, 0.5);
+      expect(pieces.some((first) => first.fade!.includes(1) && Math.hypot(at(first, 0.5).x - p.x, at(first, 0.5).y - p.y) < 1e-6)).toBe(true);
+    }
   });
 
   it('neighbouring hexes agree on the strength wherever their washes share a point, so the fade has no seams', () => {

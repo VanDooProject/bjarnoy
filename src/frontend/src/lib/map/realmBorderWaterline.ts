@@ -15,9 +15,10 @@
 //               to corner + dt, f2 ends at the corner, a connector joins them, and F's top face (undropped) hides whatever of t and
 //               the connector lies on it. The wash tilts instead (corner to Q) so neighbouring washes still tessellate.
 // - Out at sea the realm fades: a corner where open sea (sea outside every realm) meets no land has strength 0, every other corner 1.
-//   The wash and the line pieces of a hex carry the strength of the corner each point belongs to; the renderer blends between them,
-//   so a coastal water hex fades from its shore out to the open sea and the line along the open sea is gone. Neighbouring hexes share
-//   their corners, so the fade has no seams.
+//   The wash carries the strength of the corner each point belongs to; the renderer blends between them, so a coastal water hex fades
+//   from its shore out to the open sea. The line fades over two edges: a faded corner the outline reaches straight from a full one
+//   has line strength 0.5, any other faded corner 0, so the line runs from the shore round one corner and is gone along the rest of
+//   the open sea. Neighbouring hexes share their corners, so neither fade has seams.
 import type { AxialCoord } from '../hex/coords';
 import { isoDepthKey, isoGridPosition, isoTopPoints } from '../hex/geometry';
 import type { Pt } from './convexPolygon';
@@ -173,6 +174,28 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
     return hexes.some((h) => source.isOpenSea(h.c.q, h.c.r)) ? 0 : 1;
   };
 
+  /**
+   * The line's strength at corner `k` of `c`: full where the corner is at full strength; at a faded corner half when the outline
+   * reaches it straight from a full-strength corner, else nothing. So the line runs on from the shore over two edges, round one
+   * corner, before it is gone.
+   */
+  const lineStrengthAt = (c: AxialCoord, k: number, realmKey: string, cornerValue: number): number => {
+    if (cornerValue === 1) return 1;
+    for (const h of hexesAtCorner(c, k)) {
+      if (source.realmBorderKeyAt(h.c.q, h.c.r) !== realmKey) continue;
+      // The two edges of h at this corner, each with the index of its far corner in h.
+      for (const [oe, far] of [
+        [(h.k + 5) % 6, (h.k + 5) % 6],
+        [h.k, (h.k + 1) % 6],
+      ]) {
+        const n = neighbourAcrossEdge(h.c, oe);
+        if (source.realmBorderKeyAt(n.q, n.r) === realmKey) continue;
+        if (cornerStrength(h.c, far) === 1) return 0.5;
+      }
+    }
+    return 0;
+  };
+
   const cornerAt = (c: AxialCoord, k: number): Corner => ({
     v: topOf(c)[k],
     hexes: hexesAtCorner(c, k).map((h) => ({ ...h, top: topOf(h.c) })),
@@ -259,6 +282,7 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
     }
 
     const strength = top.map((_, k) => cornerStrength(c, k));
+    const lineStrength = top.map((_, k) => lineStrengthAt(c, k, realmKey, strength[k]));
     const faded = strength.some((x) => x < 1);
     const wash: Pt[] = [];
     const washFade: number[] = [];
@@ -306,8 +330,8 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
         };
       });
       const clips = ends.flatMap((en) => (en.clip ? [en.clip] : []));
-      const sa = strength[e];
-      const sb = strength[(e + 1) % 6];
+      const sa = lineStrength[e];
+      const sb = lineStrength[(e + 1) % 6];
       // Fully faded out: nothing to draw.
       if (sa === 0 && sb === 0) return;
       const fade = sa < 1 || sb < 1 ? { fade: [sa, sb] as [number, number] } : {};
