@@ -1098,7 +1098,7 @@ public sealed class WorldService(
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Called on a poll by <c>EndbossTriggerHostedService</c> rather than on any
+    /// Called on a poll by <c>WorldPhaseTriggerHostedService</c> rather than on any
     /// read path — everything else in this backend is lazy (see
     /// docs/tech/backend.md, "Everything is lazy"), but a world nobody happens
     /// to read would otherwise never trigger its endboss, so this one thing

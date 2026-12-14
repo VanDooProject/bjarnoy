@@ -9,7 +9,7 @@ namespace Bjarnoy.Api.Hosting;
 /// Periodically sweeps expired <c>UserActivitySessionEntity</c> rows (issue
 /// #77's follow-up: the tracker keeps writing session history forever
 /// otherwise). Same shape as <see cref="WeeklyAggregationHostedService"/> and
-/// <see cref="EndbossTriggerHostedService"/>: nothing else ever prunes this
+/// <see cref="WorldPhaseTriggerHostedService"/>: nothing else ever prunes this
 /// table unprompted.
 /// </summary>
 /// <remarks>

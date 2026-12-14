@@ -192,7 +192,7 @@ creating.
 ### The midgame is started per world by an admin
 
 Like the endboss, the midgame is an instant on the world: `MidgameAt` (set by an admin, may be now) fires once, and
-`MidgameStartedAt` / `MidgameStartedGameAt` record when. `EndbossTriggerHostedService` scans for both in the same loop
+`MidgameStartedAt` / `MidgameStartedGameAt` record when. `WorldPhaseTriggerHostedService` scans for both in the same loop
 (`WorldService.TriggerDueEndbossesAsync` and `TriggerDueMidgamesAsync`). Firing only records the start for now.
 
 A world carries three per-world rune settings: `RuneCopies` (at least 2) and the Bifröst pacing `BifrostWakeIntervalTicks`,

@@ -16,15 +16,15 @@ namespace Bjarnoy.Api.Hosting;
 /// and <see cref="WorldService.TriggerDueMidgamesAsync"/> so they can be tested (and driven from an integration test) without waiting on
 /// this timer; this class is only the loop around it.
 /// </remarks>
-public sealed class EndbossTriggerHostedService(
+public sealed class WorldPhaseTriggerHostedService(
     IServiceScopeFactory scopeFactory,
-    ILogger<EndbossTriggerHostedService> logger) : BackgroundService
+    ILogger<WorldPhaseTriggerHostedService> logger) : BackgroundService
 {
     /// <summary>How often the poll runs. Cheap enough to run this often: a no-op scan is one indexed query.</summary>
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
 
     private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
-    private readonly ILogger<EndbossTriggerHostedService> _logger = logger;
+    private readonly ILogger<WorldPhaseTriggerHostedService> _logger = logger;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
