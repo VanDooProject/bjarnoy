@@ -1629,13 +1629,12 @@ public sealed class ArmyService(
         _resolvingDue = true;
         try
         {
+            // The due ones, oldest departure first.
             var due = await _dbContext.Gatherings
-                .Where(g => g.Settlement!.WorldId == worldId)
+                .Where(g => g.Settlement!.WorldId == worldId && g.DepartAt <= now)
+                .OrderBy(g => g.DepartAt).ThenBy(g => g.Id)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            // The due ones, oldest departure first: compared and sorted here (a leftover from SQLite support; can move
-            // into SQL), and a world has few gatherings at a time.
-            due = [.. due.Where(g => g.DepartAt <= now).OrderBy(g => g.DepartAt).ThenBy(g => g.Id)];
             var resolved = false;
             foreach (var gathering in due)
             {
