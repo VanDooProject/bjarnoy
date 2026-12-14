@@ -887,6 +887,13 @@ public sealed class WorldService(
         _dbContext.Islands.AsNoTracking().CountAsync(i => i.WorldId == worldId, cancellationToken);
 
     /// <summary>
+    /// Islands a player could settle: every island of the world that is not wasted. Wasted islands are the endgame
+    /// (Utgard), generated without start positions; green islands are the only ones that can carry a runestone and a hörgr.
+    /// </summary>
+    public Task<int> GetFreeIslandCountAsync(Guid worldId, CancellationToken cancellationToken = default) =>
+        _dbContext.Islands.AsNoTracking().CountAsync(i => i.WorldId == worldId && !i.IsWasted, cancellationToken);
+
+    /// <summary>
     /// Settlement count per world, i.e. player count: one settlement per player
     /// per world today (see <see cref="SettlementService.FoundAsync"/>).
     /// </summary>
@@ -924,6 +931,11 @@ public sealed class WorldService(
         bool? hidden = null,
         bool? renownFollowsSpeed = null,
         MountainStyle? mountainStyle = null,
+        WorldStatus? status = null,
+        int? runeCopies = null,
+        TimeSpan? bifrostStartAfter = null,
+        TimeSpan? bifrostWakeInterval = null,
+        TimeSpan? bifrostLeadTime = null,
         CancellationToken cancellationToken = default)
     {
         var world = await _dbContext.Worlds
@@ -932,6 +944,31 @@ public sealed class WorldService(
         if (world is null)
         {
             return null;
+        }
+
+        if (status is { } newStatus)
+        {
+            world.Status = newStatus;
+        }
+
+        if (runeCopies is { } copies)
+        {
+            world.RuneCopies = copies;
+        }
+
+        if (bifrostStartAfter is { } startAfter)
+        {
+            world.BifrostStartAfterTicks = startAfter.Ticks;
+        }
+
+        if (bifrostWakeInterval is { } wakeInterval)
+        {
+            world.BifrostWakeIntervalTicks = wakeInterval.Ticks;
+        }
+
+        if (bifrostLeadTime is { } leadTime)
+        {
+            world.BifrostLeadTimeTicks = leadTime.Ticks;
         }
 
         if (name is not null && name != world.Name)

@@ -28,8 +28,14 @@ public sealed record AdminWorldResponse(
     DateTimeOffset CreatedAt,
     int Seed,
     WorldGenerationSettingsResponse Generation,
-    string? CreationError)
+    string? CreationError,
+    int? RuneCopies,
+    double? BifrostStartAfterHours,
+    double? BifrostWakeIntervalHours,
+    double? BifrostLeadTimeHours)
 {
+    private static double? ToHours(long? ticks) => ticks is { } t ? TimeSpan.FromTicks(t).TotalHours : null;
+
     public static AdminWorldResponse From(WorldEntity world, int playerCount, SpawnCapacity spawns)
     {
         ArgumentNullException.ThrowIfNull(world);
@@ -56,7 +62,11 @@ public sealed record AdminWorldResponse(
             world.CreatedAt,
             world.Seed,
             WorldGenerationSettingsResponse.From(world.ToGenerationOptions()),
-            world.CreationError);
+            world.CreationError,
+            world.RuneCopies,
+            ToHours(world.BifrostStartAfterTicks),
+            ToHours(world.BifrostWakeIntervalTicks),
+            ToHours(world.BifrostLeadTimeTicks));
     }
 }
 
@@ -211,7 +221,37 @@ public sealed record UpdateWorldSettingsRequest
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<DateTimeOffset?> EndbossAt { get; init; }
+
+    /// <summary>
+    /// Omit to leave unchanged; <c>active</c> or <c>inactive</c>. Activating an inactive world needs all four rune settings
+    /// below, sent here or already stored.
+    /// </summary>
+    public string? Status { get; init; }
+
+    /// <summary>Omit to leave unchanged. At least <see cref="Bjarnoy.Domain.Runes.RuneWorldSettings.MinCopies"/>.</summary>
+    public int? RuneCopies { get; init; }
+
+    /// <summary>Omit to leave unchanged. Hours after the world start before the first circle wakes; greater than 0.</summary>
+    public double? BifrostStartAfterHours { get; init; }
+
+    /// <summary>Omit to leave unchanged. Hours between two circles waking; greater than 0.</summary>
+    public double? BifrostWakeIntervalHours { get; init; }
+
+    /// <summary>Omit to leave unchanged. Hours the aurora shows before its circle wakes; greater than 0.</summary>
+    public double? BifrostLeadTimeHours { get; init; }
 }
+
+/// <summary>The rune-settings wizard's data for a world: its size and what the numbers suggest.</summary>
+public sealed record RuneSettingsSuggestionResponse(
+    int FreeIslands,
+    int ExpectedPlayers,
+    int CopiesByIslands,
+    int CopiesByPlayers,
+    int RecommendedCopies,
+    int MinCopies,
+    double DefaultBifrostStartAfterHours,
+    double DefaultBifrostWakeIntervalHours,
+    double DefaultBifrostLeadTimeHours);
 
 /// <param name="Action">One of <c>pause</c>, <c>maintenance</c>, <c>lock</c>, <c>resume</c>.</param>
 /// <param name="GraceMinutes">

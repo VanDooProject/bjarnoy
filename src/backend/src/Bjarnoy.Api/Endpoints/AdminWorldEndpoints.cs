@@ -6,6 +6,7 @@ using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Hosting;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Runes;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Domain.World.Review;
 using Bjarnoy.Infrastructure.Entities;
@@ -51,8 +52,16 @@ public static class AdminWorldEndpoints
 
         worlds.MapPatch("/{worldId:guid}/settings", UpdateSettings)
             .WithName("AdminUpdateWorldSettings")
-            .WithSummary("Updates a world's speed factor, start date, stop-join toggle, and endboss instant.")
+            .WithSummary(
+                "Updates a world's speed factor, start date, stop-join toggle, endboss instant, rune settings and status. " +
+                "Activating an inactive world needs the rune copies and the three Bifröst timings.")
             .WithConcurrencyRetry();
+
+        worlds.MapGet("/{worldId:guid}/rune-settings/suggestion", GetRuneSettingsSuggestion)
+            .WithName("AdminGetWorldRuneSettingsSuggestion")
+            .WithSummary(
+                "What the activation wizard suggests: the world's free islands, the rune copies by islands, by the expected " +
+                "player count and recommended, and the default Bifröst pacing.");
 
         worlds.MapPost("/{worldId:guid}/run-state", SetRunState)
             .WithName("AdminSetWorldRunState")
@@ -204,12 +213,48 @@ public static class AdminWorldEndpoints
             return TypedResults.NotFound();
         }
 
+        WorldStatus? newStatus = null;
+        if (request.Status is { } statusName)
+        {
+            newStatus = statusName.Trim().ToLowerInvariant() switch
+            {
+                "active" => WorldStatus.Active,
+                "inactive" => WorldStatus.Inactive,
+                _ => null,
+            };
+            if (newStatus is null)
+            {
+                errors[nameof(request.Status)] = ["Status must be 'active' or 'inactive'."];
+            }
+        }
+
+        if (request.RuneCopies is { } runeCopies && !RuneWorldSettings.IsValidCopies(runeCopies))
+        {
+            errors[nameof(request.RuneCopies)] = [$"Every rune needs at least {RuneWorldSettings.MinCopies} copies."];
+        }
+
+        var startAfter = HoursToTimeSpan(request.BifrostStartAfterHours, nameof(request.BifrostStartAfterHours), errors);
+        var wakeInterval = HoursToTimeSpan(request.BifrostWakeIntervalHours, nameof(request.BifrostWakeIntervalHours), errors);
+        var leadTime = HoursToTimeSpan(request.BifrostLeadTimeHours, nameof(request.BifrostLeadTimeHours), errors);
+
         var effectiveStartsAt = request.StartsAt.HasValue ? request.StartsAt.Value : world.StartsAt;
         var effectiveEndbossAt = request.EndbossAt.HasValue ? request.EndbossAt.Value : world.EndbossAt;
 
         if (effectiveEndbossAt is { } endbossAt && effectiveStartsAt is { } startsAt && endbossAt <= startsAt)
         {
             errors[nameof(request.EndbossAt)] = ["The endboss instant must be after the world's start date."];
+        }
+
+        if (newStatus is { } target && target != world.Status)
+        {
+            if (!world.IsProvisioned)
+            {
+                errors[nameof(request.Status)] = ["The world has no map yet; its status cannot be changed."];
+            }
+            else if (target == WorldStatus.Active)
+            {
+                RequireRuneSettings(request, world, errors);
+            }
         }
 
         if (errors.Count > 0)
@@ -240,6 +285,11 @@ public static class AdminWorldEndpoints
                 request.Hidden,
                 request.RenownFollowsSpeed,
                 newMountainStyle,
+                newStatus,
+                request.RuneCopies,
+                startAfter,
+                wakeInterval,
+                leadTime,
                 cancellationToken);
         }
         catch (WorldCreationException ex)
@@ -260,6 +310,82 @@ public static class AdminWorldEndpoints
         var playerCount = await worlds.GetPlayerCountAsync(worldId, cancellationToken);
         var spawns = await worlds.GetSpawnCapacityAsync(worldId, cancellationToken);
         return TypedResults.Ok(AdminWorldResponse.From(updated, playerCount, spawns.GetValueOrDefault(worldId)));
+    }
+
+    /// <summary>Activating a world needs all four rune settings: each one sent in this request or already stored.</summary>
+    private static void RequireRuneSettings(UpdateWorldSettingsRequest request, WorldEntity world, Dictionary<string, string[]> errors)
+    {
+        const string Missing = "Set this before activating the world.";
+        if (request.RuneCopies is null && world.RuneCopies is null)
+        {
+            errors.TryAdd(nameof(request.RuneCopies), [Missing]);
+        }
+
+        if (request.BifrostStartAfterHours is null && world.BifrostStartAfterTicks is null)
+        {
+            errors.TryAdd(nameof(request.BifrostStartAfterHours), [Missing]);
+        }
+
+        if (request.BifrostWakeIntervalHours is null && world.BifrostWakeIntervalTicks is null)
+        {
+            errors.TryAdd(nameof(request.BifrostWakeIntervalHours), [Missing]);
+        }
+
+        if (request.BifrostLeadTimeHours is null && world.BifrostLeadTimeTicks is null)
+        {
+            errors.TryAdd(nameof(request.BifrostLeadTimeHours), [Missing]);
+        }
+    }
+
+    private static TimeSpan? HoursToTimeSpan(double? hours, string field, Dictionary<string, string[]> errors)
+    {
+        if (hours is not { } value)
+        {
+            return null;
+        }
+
+        if (!double.IsFinite(value) || value <= 0 || value > TimeSpan.MaxValue.TotalHours)
+        {
+            errors[field] = ["Must be greater than 0 hours."];
+            return null;
+        }
+
+        return TimeSpan.FromHours(value);
+    }
+
+    private static async Task<Results<Ok<RuneSettingsSuggestionResponse>, NotFound, ValidationProblem>> GetRuneSettingsSuggestion(
+        Guid worldId,
+        int? expectedPlayers,
+        WorldService worlds,
+        CancellationToken cancellationToken)
+    {
+        if (expectedPlayers is < 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(expectedPlayers)] = ["The expected player count cannot be negative."],
+            });
+        }
+
+        var world = await worlds.GetWorldAsync(worldId, cancellationToken);
+        if (world is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var freeIslands = await worlds.GetFreeIslandCountAsync(worldId, cancellationToken);
+        var suggestion = RuneWorldSettings.Suggest(freeIslands, expectedPlayers ?? world.MaxPlayers);
+        var pacing = RuneWorldSettings.DefaultPacing;
+        return TypedResults.Ok(new RuneSettingsSuggestionResponse(
+            suggestion.FreeIslands,
+            suggestion.ExpectedPlayers,
+            suggestion.ByIslands,
+            suggestion.ByPlayers,
+            suggestion.Recommended,
+            RuneWorldSettings.MinCopies,
+            pacing.StartAfter.TotalHours,
+            pacing.WakeInterval.TotalHours,
+            pacing.LeadTime.TotalHours));
     }
 
     /// <summary>
