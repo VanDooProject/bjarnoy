@@ -26,6 +26,7 @@
 import type { AxialCoord } from '../hex/coords';
 import { hexUnionOutline, type Point } from '../hex/geometry';
 import { TILE_ORIENTATIONS, type TileOrientation } from './types';
+import { isActionClip, resolveClip, withActionLoop, type ClipLoop } from './actionClip';
 
 // Mirrors textures.ts's TILE_ART_NATIVE_H (300) — not imported from there to
 // avoid a textures.ts <-> giantTiles.ts import cycle (textures.ts imports
@@ -149,6 +150,8 @@ export interface GiantFamilyClip {
   rest?: string;
   /** See `AtlasClip.source_level` — the art level the clip animates (`level001`); absent or unreadable counts as level 0. */
   source_level?: string | null;
+  /** See `AtlasClip.loop` — `"action"` for a two-loop pass's action clip, which `classifyGiantClips` attaches to its part's ambient clip. */
+  loop?: 'ambient' | 'action';
 }
 
 /** The art level a giant clip animates, from its `source_level` (`level001` → 1); level 0 when absent or unreadable. */
@@ -175,26 +178,24 @@ export function giantClipLevel(clip: Pick<GiantFamilyClip, 'source_level'>): num
 export function classifyGiantClips<T>(
   clips: GiantFamilyClip[],
   resolveFrame: (name: string) => T | undefined,
-): GiantTextureMap<{ textures: T[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: T }> {
-  const result = {} as GiantTextureMap<{ textures: T[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: T }>;
+): GiantTextureMap<ClipLoop<T> & { rest?: T; action?: ClipLoop<T> }> {
+  const result = {} as GiantTextureMap<ClipLoop<T> & { rest?: T; action?: ClipLoop<T> }>;
   for (const orientation of TILE_ORIENTATIONS) result[orientation] = {};
-  for (const clip of clips) {
+  // A part's action clip (`..._part<DIR>_action`) attaches to that part's ambient clip, so ambient clips go first.
+  const ordered = [...clips.filter((c) => !isActionClip(c)), ...clips.filter(isActionClip)];
+  for (const clip of ordered) {
     const orientation = clip.orientation as TileOrientation;
     if (!TILE_ORIENTATIONS.includes(orientation)) continue;
     if (!clip.giant_part || !isGiantPart(clip.giant_part)) continue;
-    const frameValues = clip.frames.map(resolveFrame);
-    if (frameValues.some((v) => v === undefined)) continue;
-    // An overlay clip's frames are parts-only — without its rest image
-    // resolving too, drawing them alone would show a half-built giant, so
-    // this drops the whole clip and falls back to the static frame, same as
-    // any frame failing to resolve above.
-    let rest: T | undefined;
-    if (clip.overlay) {
-      if (!clip.rest) continue;
-      rest = resolveFrame(clip.rest);
-      if (rest === undefined) continue;
+    const resolved = resolveClip(clip, resolveFrame);
+    if (!resolved) continue;
+    const parts = result[orientation];
+    if (isActionClip(clip)) {
+      const entry = withActionLoop(parts[clip.giant_part], resolved);
+      if (entry) parts[clip.giant_part] = entry;
+      continue;
     }
-    result[orientation][clip.giant_part] = { textures: frameValues as T[], fps: clip.fps, playback: clip.playback, pause: clip.pause ?? 0, rest };
+    parts[clip.giant_part] = resolved;
   }
   return result;
 }

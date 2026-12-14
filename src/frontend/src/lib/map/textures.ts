@@ -58,6 +58,7 @@ import {
 import { classifyPeakFrames, PEAK_ART_FAMILY, peakArtFamily, peakPartFor, type PeakCoverage, type PeakPartMap } from './peakPieces';
 import { PALISADE_FAMILY, isRefusal, palisadeTileFor, type PalisadePiece } from './palisadeTiles';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
+import { isActionClip, resolveClip, withActionLoop, type ClipLoop } from './actionClip';
 import { drawsAsSea, type BogTile, type ForestKind, type RiverTile, type Terrain, type Tile, type TileOrientation } from './types';
 import type { RiverVariant } from './worldGenerator';
 import {
@@ -969,6 +970,13 @@ export interface TileAnimClip {
    */
   rest?: Texture;
   /**
+   * The pass's action loop (3D_assets README "Two loops: ambient and action"): a second overlay clip of the action parts only
+   * (a lumberjack felling a tree), drawn over `textures`' frame on its own clock and over the same `rest`. It can pause between
+   * cycles and is held on frame 0 (the idle pose) while the building does not work, while `textures` (trees, smoke) keeps playing.
+   * `textures` is empty when the pass animates nothing but action parts.
+   */
+  action?: ClipLoop<Texture>;
+  /**
    * True for a terrain clip (the biome forests' wind sway) that every tile must play on the one global clock, so
    * a gust travels across neighbouring tiles in phase: the renderer starts it at the shared clock's time, not at 0
    * (`clipPlayback.ts`'s `sharedClockPlayback`). A building clip keeps its own start.
@@ -980,10 +988,25 @@ export interface TileAnimClip {
   swayPeriod?: number;
 }
 
+/** One level's entry in `classifyFamilyClips`'s result: `TileAnimClip`'s shape over a generic frame value. */
+export interface FamilyClipEntry<T> extends ClipLoop<T> {
+  rest?: T;
+  action?: ClipLoop<T>;
+  sharedClock?: boolean;
+  framesPerColumn?: number;
+  swayPeriod?: number;
+}
+
+/** An action clip's name is its ambient clip's plus this suffix (`..._level004_action`), which `ANIM_LEVEL_RE` would not match. */
+const ACTION_CLIP_SUFFIX_RE = /_action$/;
+
 /**
  * One family's `buildings-anim` clips (already filtered to that family — see
  * `AtlasClip.family`), grouped by orientation and keyed by level number.
  * `ANIM_LEVEL_RE` drops any lettered alternate pass (see its own comment).
+ * A two-loop pass's action clip (`loop: "action"`) does not get a level of its
+ * own: it becomes the `action` of its level's ambient entry, or of an entry
+ * with no ambient frames when the pass has no ambient clip (`withActionLoop`).
  * Generic over the frame's resolved value for the same reason
  * `classifyFamilyFrames` is — unit-testable with plain strings, no Pixi
  * dependency (see `textures.test.ts`) — with a real caller supplying a
@@ -994,33 +1017,28 @@ export function classifyFamilyClips<T>(
   clips: AtlasClip[],
   resolveFrame: (name: string) => T | undefined,
   levelOf?: (clip: AtlasClip) => number | undefined,
-): OrientationMap<Map<number, { textures: T[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: T; sharedClock?: boolean; framesPerColumn?: number; swayPeriod?: number }>> {
-  const byOrientation = emptyOrientationMap<
-    Map<number, { textures: T[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: T; sharedClock?: boolean; framesPerColumn?: number; swayPeriod?: number }>
-  >(() => new Map());
-  for (const clip of clips) {
-    const level = levelOf ? levelOf(clip) : ANIM_LEVEL_RE.exec(clip.name) ? Number(ANIM_LEVEL_RE.exec(clip.name)![1]) : undefined;
+): OrientationMap<Map<number, FamilyClipEntry<T>>> {
+  const byOrientation = emptyOrientationMap<Map<number, FamilyClipEntry<T>>>(() => new Map());
+  // An action clip (`<static>_action`, README "Two loops") rides on its ambient clip's entry, so every ambient clip is placed first.
+  const ordered = [...clips.filter((c) => !isActionClip(c)), ...clips.filter(isActionClip)];
+  for (const clip of ordered) {
+    const action = isActionClip(clip);
+    const levelName = action ? clip.name.replace(ACTION_CLIP_SUFFIX_RE, '') : clip.name;
+    const levelMatch = ANIM_LEVEL_RE.exec(levelName);
+    const level = levelOf ? levelOf(clip) : levelMatch ? Number(levelMatch[1]) : undefined;
     if (level === undefined) continue;
     const orientation = clip.orientation as TileOrientation;
     if (!TILE_ORIENTATIONS.includes(orientation)) continue;
-    const frameValues = clip.frames.map(resolveFrame);
-    if (frameValues.some((v) => v === undefined)) continue;
-    // An overlay clip's frames are parts-only — without its rest image
-    // resolving too, drawing them alone would show a half-built building, so
-    // this drops the whole clip and falls back to the static top texture,
-    // same as any frame failing to resolve above.
-    let rest: T | undefined;
-    if (clip.overlay) {
-      if (!clip.rest) continue;
-      rest = resolveFrame(clip.rest);
-      if (rest === undefined) continue;
+    const resolved = resolveClip(clip, resolveFrame);
+    if (!resolved) continue;
+    const levels = byOrientation[orientation];
+    if (action) {
+      const entry = withActionLoop(levels.get(level), resolved);
+      if (entry) levels.set(level, entry);
+      continue;
     }
-    byOrientation[orientation].set(level, {
-      textures: frameValues as T[],
-      fps: clip.fps,
-      playback: clip.playback,
-      pause: clip.pause ?? 0,
-      rest,
+    levels.set(level, {
+      ...resolved,
       ...(clip.shared_clock === true ? { sharedClock: true, framesPerColumn: swayFramesPerColumn(clip), ...(swayPeriodFrames(clip) > 0 ? { swayPeriod: swayPeriodFrames(clip) } : {}) } : {}),
     });
   }
@@ -1310,11 +1328,11 @@ function withAnimClips(statics: TileTextures, animAtlas: LoadedAtlas): TileTextu
           (
             Object.entries(parts) as [
               GiantPart,
-              { textures: Texture[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: Texture },
+              { textures: Texture[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: Texture; action?: ClipLoop<Texture> },
             ][]
           ).map(([part, clip]) => [
             part,
-            { textures: clip.textures, fps: clip.fps, playback: clip.playback, pause: clip.pause, rest: clip.rest },
+            { textures: clip.textures, fps: clip.fps, playback: clip.playback, pause: clip.pause, rest: clip.rest, action: clip.action },
           ]),
         ) as Partial<Record<GiantPart, TileAnimClip>>,
       );

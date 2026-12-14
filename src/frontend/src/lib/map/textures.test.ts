@@ -569,6 +569,54 @@ describe('classifyFamilyClips', () => {
     expect(result.SE.get(3)).toBeUndefined();
   });
 
+  describe('two loops (ambient + action)', () => {
+    const ambient = clip({
+      name: 'lumberjack_SE_level004',
+      orientation: 'SE',
+      frames: ['amb_f00', 'amb_f01'],
+      overlay: true,
+      rest: 'lumberjack_SE_level004_rest',
+      loop: 'ambient',
+      action: 'lumberjack_SE_level004_action',
+    });
+    const action = clip({
+      name: 'lumberjack_SE_level004_action',
+      orientation: 'SE',
+      frames: ['act_f00', 'act_f01', 'act_f02'],
+      fps: 8,
+      pause: 6,
+      overlay: true,
+      rest: 'lumberjack_SE_level004_rest',
+      loop: 'action',
+      ambient: 'lumberjack_SE_level004',
+    });
+
+    it("attaches an action clip to its level's ambient entry instead of dropping it, whichever comes first", () => {
+      for (const clips of [
+        [ambient, action],
+        [action, ambient],
+      ]) {
+        const entry = classifyFamilyClips(clips, resolveAll).SE.get(4);
+        expect(entry?.textures).toEqual(['amb_f00', 'amb_f01']);
+        expect(entry?.rest).toBe('lumberjack_SE_level004_rest');
+        expect(entry?.action).toEqual({ textures: ['act_f00', 'act_f01', 'act_f02'], fps: 8, playback: 'loop', pause: 6 });
+      }
+    });
+
+    it('gives an action-only level an entry with no ambient frames, its rest image and its action', () => {
+      const entry = classifyFamilyClips([{ ...action, ambient: null }], resolveAll).SE.get(4);
+      expect(entry?.textures).toEqual([]);
+      expect(entry?.rest).toBe('lumberjack_SE_level004_rest');
+      expect(entry?.action?.textures).toEqual(['act_f00', 'act_f01', 'act_f02']);
+    });
+
+    it('keeps the ambient loop playing when the action clip does not resolve', () => {
+      const entry = classifyFamilyClips([ambient, action], (name) => (name === 'act_f01' ? undefined : name)).SE.get(4);
+      expect(entry?.textures).toEqual(['amb_f00', 'amb_f01']);
+      expect(entry?.action).toBeUndefined();
+    });
+  });
+
   it('returns an all-empty result for no clips at all (no animation for this family)', () => {
     const result = classifyFamilyClips([], resolveAll);
 

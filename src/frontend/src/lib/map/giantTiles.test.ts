@@ -163,6 +163,19 @@ describe('classifyGiantClips', () => {
     });
   });
 
+  it("attaches a part's action clip to that part's ambient clip rather than replacing it", () => {
+    const result = classifyGiantClips(
+      [
+        giantClip({ family: 'giantnaglfar', orientation: 'SE', giant_part: 'N', frames: ['act_f00'], loop: 'action', overlay: true, rest: 'n_rest', fps: 8 }),
+        giantClip({ family: 'giantnaglfar', orientation: 'SE', giant_part: 'N', frames: ['amb_f00'], loop: 'ambient', overlay: true, rest: 'n_rest' }),
+      ],
+      resolveAll,
+    );
+
+    expect(result.SE.N?.textures).toEqual(['amb_f00']);
+    expect(result.SE.N?.action).toEqual({ textures: ['act_f00'], fps: 8, playback: 'loop', pause: 0 });
+  });
+
   it("carries a giant clip's pause through (0 when an older manifest has none)", () => {
     const result = classifyGiantClips(
       [giantClip({ family: 'giantvolcano', orientation: 'SE', frames: ['giantvolcano_SE_level000_partC_f00'], pause: 2.5 })],
