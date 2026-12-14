@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Combat;
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
@@ -137,7 +138,8 @@ public sealed class CampAmbushService(
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var home = survivors.Home;
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, ambush.At, cancellationToken).ConfigureAwait(false))
+        var routeArea = HexArea.ForRoutesAmong(survivors.RoutePoints().Append(ambush.Hex));
+        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, ambush.At, cancellationToken, routeArea).ConfigureAwait(false))
             .ForOwner(armyEntity.WallOwnerKey);
         armyEntity.ApplyDomain(survivors.ForceFieldRetreat(
             ambush.At, ambush.Hex, home, sampler.TerrainAt, world.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls,

@@ -157,9 +157,10 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
         var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, now, [chosen.Hex], cancellationToken, relationOf).ConfigureAwait(false);
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var routeArea = HexArea.ForRoutesAmong(domain.RoutePoints().Concat(chosen.OtherDomain.RoutePoints()).Append(chosen.Hex));
         var walls = await WorldBridges.RouteIndexAsync(
             _dbContext, worldId, sampler.TerrainAt,
-            rivers.IsWide, chosen.At, cancellationToken).ConfigureAwait(false);
+            rivers.IsWide, chosen.At, cancellationToken, routeArea).ConfigureAwait(false);
         var destroyed = Resolve(
             army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, territory, sampler, army.World!.SpeedFactor, rivers, walls);
         return destroyed ? FieldBattleOutcome.ArmyDestroyed : FieldBattleOutcome.Fought;

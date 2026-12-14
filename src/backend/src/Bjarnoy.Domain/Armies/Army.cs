@@ -120,6 +120,38 @@ public sealed partial record Army
     /// </summary>
     public required Guid? SettlementId { get; init; }
 
+    /// <summary>
+    /// The hexes this army's routes run between (<see cref="HexArea.ForRoutesAmong"/>): its home spot, the hexes of its current movement
+    /// (both legs), the spot it guests at and the building or camp it was sent at.
+    /// </summary>
+    public IEnumerable<HexCoord> RoutePoints()
+    {
+        yield return HomeSpot;
+        switch (Location)
+        {
+            case ArmyLocation.InTransit { Movement: var movement }:
+                foreach (var hex in movement.Path.Concat(movement.ReturnPath))
+                {
+                    yield return hex;
+                }
+
+                break;
+            case ArmyLocation.Supporting { Spot: var spot }:
+                yield return spot;
+                break;
+        }
+
+        if (TargetBuildingCoord is { } building)
+        {
+            yield return building;
+        }
+
+        if (TargetCampCoord is { } camp)
+        {
+            yield return camp;
+        }
+    }
+
     /// <summary>Whether this army has a home settlement to return to (<see cref="SettlementId"/> is set).</summary>
     public bool HasHome => SettlementId is not null;
 

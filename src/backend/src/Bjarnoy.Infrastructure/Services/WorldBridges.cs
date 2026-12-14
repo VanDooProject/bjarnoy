@@ -20,20 +20,24 @@ public static class WorldBridges
     /// list too, with its future instant, so a caller filters by the time it asks about. A bridge of a level that matters for routing
     /// (<see cref="BridgeIndex.CrossingCost"/> differs by level) is read at the level the finished order reaches.</item>
     /// </list>
-    /// A world with no bridge returns an empty list.
+    /// A world with no bridge returns an empty list. With <paramref name="area"/> only the bridges inside it are read; <see langword="null"/> reads the whole world.
     /// </summary>
-    public static async Task<IReadOnlyList<TimedBridge>> TimelineAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<TimedBridge>> TimelineAsync(
+        WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default, HexArea? area = null)
     {
         ArgumentNullException.ThrowIfNull(db);
+        var (qMin, qMax, rMin, rMax) = WorldPalisades.Bounds(area);
         var rows = await db.PlacedBuildings
             .AsNoTracking()
-            .Where(b => b.Island!.WorldId == worldId && b.Type == BuildingType.Bridge)
+            .Where(b => b.Island!.WorldId == worldId && b.Type == BuildingType.Bridge
+                && b.Q >= qMin && b.Q <= qMax && b.R >= rMin && b.R <= rMax)
             .Select(b => new { b.Q, b.R, b.Level, b.SettlementId, UserId = (Guid?)b.Settlement!.UserId, OutsideRealm = b.OutsideRealmSince != null })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var orders = await db.BuildOrders
             .AsNoTracking()
-            .Where(o => o.Settlement!.WorldId == worldId && o.Type == BuildingType.Bridge && o.CompletesAt != null)
+            .Where(o => o.Settlement!.WorldId == worldId && o.Type == BuildingType.Bridge && o.CompletesAt != null
+                && o.Q >= qMin && o.Q <= qMax && o.R >= rMin && o.R <= rMax)
             .Select(o => new { o.Q, o.R, o.Kind, o.TargetLevel, o.SettlementId, o.Settlement!.UserId, o.CompletesAt })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -81,9 +85,10 @@ public static class WorldBridges
     /// palisade gates'.
     /// </summary>
     public static async Task<BridgeIndex> IndexAsync(
-        WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, DateTimeOffset now, CancellationToken cancellationToken = default)
+        WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, DateTimeOffset now,
+        CancellationToken cancellationToken = default, HexArea? area = null)
     {
-        var timeline = await TimelineAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        var timeline = await TimelineAsync(db, worldId, cancellationToken, area).ConfigureAwait(false);
         return await IndexAtAsync(db, worldId, timeline, now, terrainAt, cancellationToken).ConfigureAwait(false);
     }
 
@@ -108,14 +113,14 @@ public static class WorldBridges
 
     /// <summary>
     /// The palisades and bridges (those standing at <paramref name="now"/>, see <see cref="WorldPalisades.IndexAsync"/> and <see cref="IndexAsync"/>) of <paramref name="worldId"/> together, the one lookup each call site that builds a land route asks for
-    /// and binds to the army's owner with <see cref="LandRouteIndex.ForOwner"/>.
+    /// and binds to the army's owner with <see cref="LandRouteIndex.ForOwner"/>. <paramref name="area"/> as for <see cref="TimelineAsync"/>.
     /// </summary>
     public static async Task<LandRouteIndex> RouteIndexAsync(
         WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, DateTimeOffset now,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, HexArea? area = null)
     {
-        var walls = await WorldPalisades.IndexAsync(db, worldId, terrainAt, isWideRiver, now, cancellationToken).ConfigureAwait(false);
-        var bridges = await IndexAsync(db, worldId, terrainAt, now, cancellationToken).ConfigureAwait(false);
+        var walls = await WorldPalisades.IndexAsync(db, worldId, terrainAt, isWideRiver, now, cancellationToken, area).ConfigureAwait(false);
+        var bridges = await IndexAsync(db, worldId, terrainAt, now, cancellationToken, area).ConfigureAwait(false);
         return new LandRouteIndex(walls, bridges);
     }
 }

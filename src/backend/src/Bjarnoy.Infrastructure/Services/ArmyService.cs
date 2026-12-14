@@ -338,7 +338,9 @@ public sealed class ArmyService(
 
         var sampler = session.Sampler;
         var rivers = await WorldRivers.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, settlement.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken).ConfigureAwait(false))
+        var routeArea = HexArea.ForRoutesAmong(
+            groups.Select(g => g.Spot).Concat(waypoints).Append(effectiveDestination).Concat(targetSpots.Select(t => t.Coord)));
+        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, settlement.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken, routeArea).ConfigureAwait(false))
             .ForOwner(WorldPalisades.OwnerKeyOf(settlement.UserId, settlement.Id));
         var dispatchGiantIndex = await WorldGiants.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
         var armyId = Guid.CreateVersion7();
@@ -1021,7 +1023,9 @@ public sealed class ArmyService(
         var world = army.World!;
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, army.WorldId, sampler.TerrainAt, rivers.IsWide, at, cancellationToken).ConfigureAwait(false))
+        var routeArea = HexArea.ForRoutesAmong(domain.RoutePoints().Concat(currentHex is { } here ? [here] : []));
+        var walls = (await WorldBridges.RouteIndexAsync(
+                _dbContext, army.WorldId, sampler.TerrainAt, rivers.IsWide, at, cancellationToken, routeArea).ConfigureAwait(false))
             .ForOwner(army.WallOwnerKey);
         var home = domain.Home;
 
@@ -1099,9 +1103,10 @@ public sealed class ArmyService(
 
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, army.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken).ConfigureAwait(false))
-            .ForOwner(army.WallOwnerKey);
         var domain = army.ToDomain();
+        var walls = (await WorldBridges.RouteIndexAsync(
+                _dbContext, army.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken, HexArea.ForRoutesAmong(domain.RoutePoints().Append(newTarget))).ConfigureAwait(false))
+            .ForOwner(army.WallOwnerKey);
         var home = domain.Home;
 
         // The same founding rules a dispatch is checked against (spacing, river, giant), resolved for the army's home settlement.
@@ -1254,8 +1259,6 @@ public sealed class ArmyService(
         var worldId = army.WorldId;
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken).ConfigureAwait(false))
-            .ForOwner(army.WallOwnerKey);
         var home = domain.Home;
         var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
 
@@ -1290,6 +1293,11 @@ public sealed class ArmyService(
 
             effectiveDestination = move;
         }
+
+        var routeArea = HexArea.ForRoutesAmong(
+            domain.RoutePoints().Concat(waypoints).Append(effectiveDestination).Concat(targetSpots.Select(t => t.Coord)));
+        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken, routeArea).ConfigureAwait(false))
+            .ForOwner(army.WallOwnerKey);
 
         // A hunt's route is planned from where the army stands now.
         HexCoord? targetCampCoord = null;
@@ -1449,8 +1457,9 @@ public sealed class ArmyService(
         {
             var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World, cancellationToken).ConfigureAwait(false);
             var rivers = await WorldRivers.IndexAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
-            var walls = (await WorldBridges.RouteIndexAsync(_dbContext, army.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken).ConfigureAwait(false))
-            .ForOwner(army.WallOwnerKey);
+            var walls = (await WorldBridges.RouteIndexAsync(
+                    _dbContext, army.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken, HexArea.ForRoutesAmong(domain.RoutePoints().Append(destination))).ConfigureAwait(false))
+                .ForOwner(army.WallOwnerKey);
             var home = domain.Home;
 
             // An explicit provisions value is the admin's final word, so it is
@@ -1607,7 +1616,7 @@ public sealed class ArmyService(
     /// (<c>docs/design/troop-movement-range.md</c> §5): everything due before the instant the army finds the wall is settled first, then it
     /// re-routes from where it is then (<see cref="Army.RerouteAroundWall"/>), and the settle goes on. A world without a wall on the
     /// army's way, or only walls that cannot block it (<see cref="WallTimeline.MayBlock"/>), costs one small read
-    /// (<see cref="WorldPalisades.TimelineAsync"/>, once per request and world); a route is only searched when a wall actually blocks it.
+    /// (<see cref="WorldPalisades.TimelineAsync"/>, once per request and world area); a route is only searched when a wall actually blocks it.
     /// </summary>
     /// <summary>Gatherings being resolved right now: their members are settled to the departure without resolving the gathering again.</summary>
     private readonly HashSet<Guid> _resolvingGatherings = [];
@@ -1755,12 +1764,14 @@ public sealed class ArmyService(
 
     /// <summary>The terrain, rivers and walls of the owner's routes at <paramref name="at"/>, as every route planned from a settle uses them.</summary>
     private async Task<(WorldEntity World, TerrainSampler Sampler, RiverIndex Rivers, WallRules? Walls)> RoutingAsync(
-        ArmyEntity army, DateTimeOffset at, CancellationToken cancellationToken)
+        ArmyEntity army, DateTimeOffset at, CancellationToken cancellationToken, IEnumerable<HexCoord>? alsoRoutedTo = null)
     {
         var world = army.World!;
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, world.Id, sampler.TerrainAt, rivers.IsWide, at, cancellationToken).ConfigureAwait(false))
+        var walls = (await WorldBridges.RouteIndexAsync(
+                _dbContext, world.Id, sampler.TerrainAt, rivers.IsWide, at,
+                cancellationToken, HexArea.ForRoutesAmong(army.ToDomain().RoutePoints().Concat(alsoRoutedTo ?? []))).ConfigureAwait(false))
             .ForOwner(army.WallOwnerKey);
         return (world, sampler, rivers, walls);
     }
@@ -1792,7 +1803,7 @@ public sealed class ArmyService(
             _dbContext.Armies.Remove(other);
         }
 
-        var (world, sampler, rivers, walls) = await RoutingAsync(survivor, departAt, cancellationToken).ConfigureAwait(false);
+        var (world, sampler, rivers, walls) = await RoutingAsync(survivor, departAt, cancellationToken, gathering.ToDomain().RoutePoints()).ConfigureAwait(false);
 
         // A boarded fleet that sails to the sea meeting stands there until that meeting leaves.
         DateTimeOffset? parentDepartAt = null;
@@ -1983,40 +1994,56 @@ public sealed class ArmyService(
         return true;
     }
 
-    private readonly Dictionary<Guid, WallTimeline> _wallTimelines = [];
-
-    private readonly Dictionary<Guid, WallBlocking> _wallBlocking = [];
-
-    /// <summary>The world's wall timeline, read once per request (this service is scoped).</summary>
-    private async Task<WallTimeline> WallTimelineAsync(Guid worldId, CancellationToken cancellationToken)
+    /// <summary>One read of a world's wall timeline, for the walls inside <see cref="Area"/> (the whole world when <see langword="null"/>), and the route rules built from it.</summary>
+    private sealed class WallView(HexArea? area, WallTimeline timeline)
     {
-        if (!_wallTimelines.TryGetValue(worldId, out var timeline))
+        public HexArea? Area { get; } = area;
+
+        public WallTimeline Timeline { get; } = timeline;
+
+        public WallBlocking? Blocking { get; set; }
+
+        /// <summary>Whether the walls of <paramref name="needed"/> are all in this read.</summary>
+        public bool Covers(HexArea? needed) => Area is not { } mine || (needed is { } wanted && mine.Covers(wanted));
+    }
+
+    private readonly Dictionary<Guid, WallView> _wallViews = [];
+
+    /// <summary>
+    /// The world's wall timeline for the walls the routes of <paramref name="needed"/> can meet, read once per request (this service is scoped).
+    /// The first army of a request reads only its own area; an army outside it makes the one read of the whole world every later army
+    /// shares, so a request that settles many armies costs at most those two reads.
+    /// </summary>
+    private async Task<WallView> WallViewAsync(Guid worldId, HexArea? needed, CancellationToken cancellationToken)
+    {
+        if (_wallViews.TryGetValue(worldId, out var view) && view.Covers(needed))
         {
-            timeline = new WallTimeline(await WorldPalisades.TimelineAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false));
-            _wallTimelines[worldId] = timeline;
+            return view;
         }
 
-        return timeline;
+        var area = view is null ? needed : null;
+        view = new WallView(area, new WallTimeline(await WorldPalisades.TimelineAsync(_dbContext, worldId, cancellationToken, area).ConfigureAwait(false)));
+        _wallViews[worldId] = view;
+        return view;
     }
 
     /// <summary>
-    /// The route rules of the world's wall timeline at any instant (<see cref="WallBlocking"/>), built once per request and world: the one
+    /// The route rules of the world's wall timeline at any instant (<see cref="WallBlocking"/>), built once per read and world: the one
     /// rule set both <see cref="FindWallEncounterAsync"/> and <see cref="RerouteAroundWallAsync"/> use.
     /// </summary>
-    private async Task<WallBlocking> WallBlockingAsync(WorldEntity world, CancellationToken cancellationToken)
+    private async Task<WallBlocking> WallBlockingAsync(WorldEntity world, WallView view, CancellationToken cancellationToken)
     {
-        if (!_wallBlocking.TryGetValue(world.Id, out var blocking))
+        if (view.Blocking is not { } blocking)
         {
-            var timeline = await WallTimelineAsync(world.Id, cancellationToken).ConfigureAwait(false);
             var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
             var rivers = await WorldRivers.IndexAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false);
 
             // Only a gate cares who the friends are, so a world without one skips the guild queries.
-            var areFriends = timeline.Walls.Any(w => w.Wall.IsGate)
+            var areFriends = view.Timeline.Walls.Any(w => w.Wall.IsGate)
                 ? await WorldPalisades.FriendsAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false)
                 : null;
-            blocking = new WallBlocking(timeline, sampler.TerrainAt, rivers.IsWide, areFriends, rivers.IsRiver);
-            _wallBlocking[world.Id] = blocking;
+            blocking = new WallBlocking(view.Timeline, sampler.TerrainAt, rivers.IsWide, areFriends, rivers.IsRiver);
+            view.Blocking = blocking;
         }
 
         return blocking;
@@ -2037,7 +2064,8 @@ public sealed class ArmyService(
             return null;
         }
 
-        var timeline = await WallTimelineAsync(army.WorldId, cancellationToken).ConfigureAwait(false);
+        var view = await WallViewAsync(army.WorldId, HexArea.ForRoutesAmong(domain.RoutePoints()), cancellationToken).ConfigureAwait(false);
+        var timeline = view.Timeline;
         var ownerKey = army.WallOwnerKey;
 
         // The timeline alone rules out what cannot block (an own gate, a half-open end nobody built beside since the route was planned),
@@ -2048,7 +2076,7 @@ public sealed class ArmyService(
             return null;
         }
 
-        var blocking = await WallBlockingAsync(army.World!, cancellationToken).ConfigureAwait(false);
+        var blocking = await WallBlockingAsync(army.World!, view, cancellationToken).ConfigureAwait(false);
         return WallEncounters.FindEarliest(
             movement, (hex, from, before) => blocking.FirstBlockingIn(hex, ownerKey, from, before, movement.PlannedAt, now), now);
     }
@@ -2064,8 +2092,10 @@ public sealed class ArmyService(
         var domain = army.ToDomain();
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false);
-        var walls = (await WallBlockingAsync(world, cancellationToken).ConfigureAwait(false)).IndexAt(encounter.At);
-        var bridges = await WorldBridges.IndexAsync(_dbContext, world.Id, sampler.TerrainAt, encounter.At, cancellationToken).ConfigureAwait(false);
+        var area = HexArea.ForRoutesAmong(domain.RoutePoints().Append(encounter.Hex));
+        var view = await WallViewAsync(world.Id, area, cancellationToken).ConfigureAwait(false);
+        var walls = (await WallBlockingAsync(world, view, cancellationToken).ConfigureAwait(false)).IndexAt(encounter.At);
+        var bridges = await WorldBridges.IndexAsync(_dbContext, world.Id, sampler.TerrainAt, encounter.At, cancellationToken, area).ConfigureAwait(false);
         var rules = new LandRouteIndex(walls, bridges).ForOwner(army.WallOwnerKey);
 
         var result = domain.RerouteAroundWall(
