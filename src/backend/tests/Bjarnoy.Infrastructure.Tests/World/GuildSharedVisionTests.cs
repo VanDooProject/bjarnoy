@@ -165,6 +165,22 @@ public class GuildSharedVisionTests : IDisposable
     }
 
     [Fact]
+    public async Task The_sight_resolves_the_claims_of_the_islands_of_the_viewers_and_their_guildmates_settlements_only()
+    {
+        var otherIsland = Guid.NewGuid();
+        _dbContext.Islands.Add(new IslandEntity { Id = otherIsland, WorldId = _worldId, Index = 1, Name = "Elsewhere" }.WithLand());
+        AddSettlement(Viewer, HexCoord.Origin);
+        AddSettlement(Stranger, MateHome).IslandId = otherIsland;
+        await _dbContext.SaveChangesAsync(Ct);
+
+        await NewArea().GetAsync(_worldId, Viewer, persist: false, Ct);
+
+        var cache = ResolvedClaimsCache.Shared;
+        Assert.True(cache.TryGetIsland(_worldId, _worldId, Guid.Empty, out _));
+        Assert.False(cache.TryGetIsland(_worldId, otherIsland, Guid.Empty, out _));
+    }
+
+    [Fact]
     public async Task A_non_members_vision_is_not_shared()
     {
         AddSettlement(Viewer, HexCoord.Origin);
