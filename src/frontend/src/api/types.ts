@@ -905,26 +905,43 @@ export interface AdminWorldResponse {
   creationError: string | null;
   /** Copies of each rune in this world; null while not set. */
   runeCopies: number | null;
-  /** Bifröst pacing in hours (null while not set): after the world start before the first circle wakes. */
-  bifrostStartAfterHours: number | null;
+  /** Bifröst pacing in hours (null while not set). */
   /** Hours between two circles waking. */
   bifrostWakeIntervalHours: number | null;
   /** Hours the aurora shows on the map before its circle wakes. */
   bifrostLeadTimeHours: number | null;
+  /** When the midgame starts (set by an admin, may be now); null while none is scheduled. */
+  midgameAt: string | null;
+  /** When the midgame actually started; null until it has. The midgame settings are fixed from then on. */
+  midgameStartedAt: string | null;
 }
 
-/** What the activation wizard suggests for a world (`GET /admin/worlds/{id}/rune-settings/suggestion`). */
+/** One island on the midgame wizard's map (`MidgameIslandResponse`). */
+export interface MidgameIslandResponse {
+  id: string;
+  index: number;
+  name: string;
+  q: number;
+  r: number;
+  /** No settlement on it. */
+  free: boolean;
+  /** Share of its land without a building, 0 to 1; approximate. */
+  freeLandShare: number;
+}
+
+/** What the midgame wizard shows for a world (`GET /admin/worlds/{id}/rune-settings/suggestion`). */
 export interface RuneSettingsSuggestionResponse {
-  /** Islands a player could settle (no wasted islands). */
+  /** Islands with no settlement that are not wasted. */
   freeIslands: number;
   expectedPlayers: number;
   copiesByIslands: number;
   copiesByPlayers: number;
   recommendedCopies: number;
   minCopies: number;
-  defaultBifrostStartAfterHours: number;
   defaultBifrostWakeIntervalHours: number;
   defaultBifrostLeadTimeHours: number;
+  /** Every island that is not wasted, in island order. */
+  islands: MidgameIslandResponse[];
 }
 
 /**
@@ -1010,10 +1027,9 @@ export interface UpdateWorldSettingsRequest {
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;
-  /** `active` or `inactive`. Activating an inactive world needs the four rune settings, sent here or already stored. */
-  status?: 'active' | 'inactive';
+  /** Scheduling a midgame (a value, may be now) needs the three settings below, sent here or already stored; refused once started. */
+  midgameAt?: string | null;
   runeCopies?: number;
-  bifrostStartAfterHours?: number;
   bifrostWakeIntervalHours?: number;
   bifrostLeadTimeHours?: number;
 }

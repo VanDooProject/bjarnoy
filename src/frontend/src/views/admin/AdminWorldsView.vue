@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import DateTimeField from '../../components/admin/DateTimeField.vue';
-import WorldActivationWizard from '../../components/admin/WorldActivationWizard.vue';
-import type { AdminWorldResponse, MountainStyle, UpdateWorldSettingsRequest } from '../../api/types';
+import MidgameStartWizard from '../../components/admin/MidgameStartWizard.vue';
+import type { AdminWorldResponse, MountainStyle } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { dateTimePattern, formatDateTime, formatRelativeTime, parseDateTime } from '../../lib/dateTimeFormat';
@@ -28,11 +28,6 @@ interface Draft {
   renownFollowsSpeed: boolean;
   hidden: boolean;
   endbossAt: string;
-  /** Rune settings as typed; empty while not set. Hours for the three Bifröst times. */
-  runeCopies: string;
-  bifrostStartAfterHours: string;
-  bifrostWakeIntervalHours: string;
-  bifrostLeadTimeHours: string;
   /** The run state picked in the dropdown; only applied with the Apply button. */
   runState: string;
   graceMinutes: string;
@@ -41,10 +36,6 @@ interface Draft {
 }
 
 const drafts = reactive<Record<string, Draft>>({});
-
-function numberText(value: number | null): string {
-  return value === null ? '' : String(value);
-}
 
 function draftFor(world: AdminWorldResponse): Draft {
   return {
@@ -57,10 +48,6 @@ function draftFor(world: AdminWorldResponse): Draft {
     renownFollowsSpeed: world.renownFollowsSpeed,
     hidden: world.hidden,
     endbossAt: formatDateTime(world.endbossAt, locale.value),
-    runeCopies: numberText(world.runeCopies),
-    bifrostStartAfterHours: numberText(world.bifrostStartAfterHours),
-    bifrostWakeIntervalHours: numberText(world.bifrostWakeIntervalHours),
-    bifrostLeadTimeHours: numberText(world.bifrostLeadTimeHours),
     runState: world.runState,
     graceMinutes: '0',
     saving: false,
@@ -91,7 +78,7 @@ const newWorld = reactive({
 });
 
 function editedFields(d: Draft): string {
-  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.mountainStyle, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes, d.runeCopies, d.bifrostStartAfterHours, d.bifrostWakeIntervalHours, d.bifrostLeadTimeHours]);
+  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.mountainStyle, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes]);
 }
 
 // A new-world form with a name or seed typed, or a world setting changed but not saved.
@@ -199,60 +186,8 @@ function hasMap(world: AdminWorldResponse): boolean {
   return world.status !== 'creating' && world.status !== 'failed';
 }
 
-/** The rune settings typed in a draft as a request fragment, or `'invalid'` after putting the reason on the draft. */
-function runeSettingsFrom(draft: Draft): UpdateWorldSettingsRequest | 'invalid' {
-  const request: UpdateWorldSettingsRequest = {};
-  // A number input's v-model turns into a number once it is edited, whatever the ref was typed as.
-  if (String(draft.runeCopies).trim() !== '') {
-    const copies = Number(draft.runeCopies);
-    if (!Number.isInteger(copies) || copies < MIN_RUNE_COPIES) {
-      draft.error = t('adminWorlds.runes.invalidCopies', { min: MIN_RUNE_COPIES });
-      return 'invalid';
-    }
-    request.runeCopies = copies;
-  }
-  const hours = [
-    ['bifrostStartAfterHours', draft.bifrostStartAfterHours],
-    ['bifrostWakeIntervalHours', draft.bifrostWakeIntervalHours],
-    ['bifrostLeadTimeHours', draft.bifrostLeadTimeHours],
-  ] as const;
-  for (const [key, text] of hours) {
-    if (String(text).trim() === '') continue;
-    const value = Number(text);
-    if (!Number.isFinite(value) || value <= 0) {
-      draft.error = t('adminWorlds.runes.invalidHours');
-      return 'invalid';
-    }
-    request[key] = value;
-  }
-  return request;
-}
-
-// The backend's rule (RuneWorldSettings.MinCopies); the wizard reads it from the suggestion.
-const MIN_RUNE_COPIES = 2;
-
-// The world whose activation wizard is open.
-const activating = ref<AdminWorldResponse | null>(null);
-
-function onActivated(updated: AdminWorldResponse) {
-  applyUpdated(updated);
-}
-
-async function deactivate(world: AdminWorldResponse) {
-  const draft = drafts[world.id];
-  if (!draft || draft.saving) return;
-  if (!window.confirm(t('adminWorlds.confirmDeactivate', { name: world.name }))) return;
-
-  draft.saving = true;
-  draft.error = null;
-  try {
-    applyUpdated(await api.adminUpdateWorldSettings(world.id, { status: 'inactive' }));
-  } catch (err) {
-    draft.error = err instanceof ApiError ? err.message : t('adminWorlds.statusError');
-  } finally {
-    draft.saving = false;
-  }
-}
+// The world whose midgame wizard is open.
+const startingMidgame = ref<AdminWorldResponse | null>(null);
 
 function applyUpdated(updated: AdminWorldResponse) {
   const index = worlds.value.findIndex((w) => w.id === updated.id);
@@ -283,15 +218,10 @@ async function saveSettings(world: AdminWorldResponse) {
     return;
   }
 
-  // An empty rune field means "not set": nothing is sent for it.
-  const rune = runeSettingsFrom(draft);
-  if (rune === 'invalid') return;
-
   draft.saving = true;
   draft.error = null;
   try {
     const updated = await api.adminUpdateWorldSettings(world.id, {
-      ...rune,
       name,
       speedFactor,
       startsAt: startsAt.iso,
@@ -421,6 +351,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <th :title="$t('adminWorlds.columns.spawnsHint')">{{ $t('adminWorlds.columns.spawns') }}</th>
           <th>{{ $t('adminWorlds.columns.joinable') }}</th>
           <th>{{ $t('adminWorlds.columns.endboss') }}</th>
+          <th>{{ $t('adminWorlds.columns.midgame') }}</th>
           <th>{{ $t('adminWorlds.columns.frozenIsles') }}</th>
           <th>{{ $t('adminWorlds.columns.mountainStyle') }}</th>
           <th>{{ $t('adminWorlds.columns.generationVersion') }}</th>
@@ -438,6 +369,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <td>{{ world.freeSpawnCount }} / {{ world.spawnCount }}</td>
           <td>{{ world.joinsClosed ? $t('adminWorlds.joins.closed') : $t('adminWorlds.joins.open') }}</td>
           <td>{{ world.endbossTriggeredAt ? $t('adminWorlds.endbossStatus.triggered') : world.endbossAt ? $t('adminWorlds.endbossStatus.scheduled') : $t('adminWorlds.endbossStatus.none') }}</td>
+          <td>{{ world.midgameStartedAt ? $t('adminWorlds.midgameStatus.started') : world.midgameAt ? $t('adminWorlds.midgameStatus.scheduled') : $t('adminWorlds.midgameStatus.none') }}</td>
           <td>{{ world.frozenIslesEnabled ? $t('adminWorlds.frozenIsles.enabled') : $t('adminWorlds.frozenIsles.disabled') }}</td>
           <td>{{ mountainStyleName(world.mountainStyle) }}</td>
           <td>{{ world.generation.generationVersion }}</td>
@@ -492,46 +424,6 @@ async function applyRunState(world: AdminWorldResponse) {
 
         <label :for="`endboss-${world.id}`">{{ $t('adminWorlds.fields.endbossAt') }}</label>
         <DateTimeField :id="`endboss-${world.id}`" v-model="drafts[world.id].endbossAt" />
-
-        <label :for="`rune-copies-${world.id}`">{{ $t('adminWorlds.runes.copies') }}</label>
-        <input
-          :id="`rune-copies-${world.id}`"
-          v-model="drafts[world.id].runeCopies"
-          type="number"
-          min="2"
-          step="1"
-          :placeholder="$t('adminWorlds.runes.notSet')"
-        />
-
-        <label :for="`bifrost-start-${world.id}`">{{ $t('adminWorlds.runes.startAfter') }}</label>
-        <input
-          :id="`bifrost-start-${world.id}`"
-          v-model="drafts[world.id].bifrostStartAfterHours"
-          type="number"
-          min="0"
-          step="any"
-          :placeholder="$t('adminWorlds.runes.notSet')"
-        />
-
-        <label :for="`bifrost-interval-${world.id}`">{{ $t('adminWorlds.runes.wakeInterval') }}</label>
-        <input
-          :id="`bifrost-interval-${world.id}`"
-          v-model="drafts[world.id].bifrostWakeIntervalHours"
-          type="number"
-          min="0"
-          step="any"
-          :placeholder="$t('adminWorlds.runes.notSet')"
-        />
-
-        <label :for="`bifrost-lead-${world.id}`">{{ $t('adminWorlds.runes.leadTime') }}</label>
-        <input
-          :id="`bifrost-lead-${world.id}`"
-          v-model="drafts[world.id].bifrostLeadTimeHours"
-          type="number"
-          min="0"
-          step="any"
-          :placeholder="$t('adminWorlds.runes.notSet')"
-        />
       </div>
 
       <p v-if="hasMap(world) && drafts[world.id]?.error" class="error">{{ drafts[world.id].error }}</p>
@@ -541,11 +433,8 @@ async function applyRunState(world: AdminWorldResponse) {
           {{ drafts[world.id]?.saving ? $t('adminWorlds.saving') : $t('adminWorlds.saveSettings') }}
         </button>
 
-        <button v-if="world.status === 'inactive'" class="activate" :disabled="drafts[world.id]?.saving" @click="activating = world">
-          {{ $t('adminWorlds.activate') }}
-        </button>
-        <button v-else-if="world.status === 'active'" class="deactivate" :disabled="drafts[world.id]?.saving" @click="deactivate(world)">
-          {{ $t('adminWorlds.deactivate') }}
+        <button v-if="!world.midgameStartedAt" class="start-midgame" :disabled="drafts[world.id]?.saving" @click="startingMidgame = world">
+          {{ $t('adminWorlds.startMidgame') }}
         </button>
 
         <span class="run-state">
@@ -574,7 +463,7 @@ async function applyRunState(world: AdminWorldResponse) {
       </div>
     </section>
 
-    <WorldActivationWizard v-if="activating" :world="activating" @close="activating = null" @activated="onActivated" />
+    <MidgameStartWizard v-if="startingMidgame" :world="startingMidgame" @close="startingMidgame = null" @started="applyUpdated" />
   </div>
 </template>
 

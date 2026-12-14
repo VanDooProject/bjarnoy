@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia';
 import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminWorldsView from './AdminWorldsView.vue';
 import type { AdminWorldResponse } from '../../api/types';
+import { ApiError } from '../../api/client';
 import { createTestI18n } from '../../test/i18n';
 import adminWorlds from '../../i18n/locales/en/adminWorlds.json';
+import { DEFAULT_GENERATION } from '../../lib/map/worldGenerator';
 import { generationSettings } from '../../lib/map/testing/generationFixture';
 
-const { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState, adminGetRuneSettingsSuggestion } = vi.hoisted(
+const { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState, adminGetRuneSettingsSuggestion, getTerrainChunks, getWorld } = vi.hoisted(
   () => ({
     adminGetRuneSettingsSuggestion: vi.fn(),
+    getTerrainChunks: vi.fn(),
+    getWorld: vi.fn(),
     adminListWorlds: vi.fn(),
     adminCreateWorld: vi.fn(),
     adminUpdateWorldSettings: vi.fn(),
@@ -22,7 +26,7 @@ vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState, adminGetRuneSettingsSuggestion },
+    api: { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState, adminGetRuneSettingsSuggestion, getTerrainChunks, getWorld },
   };
 });
 
@@ -51,12 +55,24 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     generation: generationSettings(),
     creationError: null,
     runeCopies: null,
-    bifrostStartAfterHours: null,
     bifrostWakeIntervalHours: null,
     bifrostLeadTimeHours: null,
+    midgameAt: null,
+    midgameStartedAt: null,
     ...overrides,
   };
 }
+
+// The real canvas needs WebGL; the wizard only has to hand it the model built from the world's islands.
+const panTo = vi.fn();
+vi.mock('../../components/map/WorldMapCanvas.vue', () => ({
+  default: {
+    name: 'WorldMapCanvas',
+    props: ['worldModel', 'playerId'],
+    setup: () => ({ renderer: { panTo } }),
+    template: '<div class="map-container" />',
+  },
+}));
 
 async function mountView(worlds: AdminWorldResponse[] = [world()]) {
   adminListWorlds.mockResolvedValue(worlds);
@@ -472,7 +488,12 @@ describe('AdminWorldsView', () => {
     expect(wrapper.text()).toContain('at least three characters');
   });
 
-  describe('rune settings and the activation wizard', () => {
+  describe('starting the midgame', () => {
+    const islands = [
+      { id: 'i-settled', index: 0, name: 'Hvalsey', q: 0, r: 0, free: false, freeLandShare: 0.6 },
+      { id: 'i-small', index: 1, name: 'Skarn', q: 10, r: 0, free: true, freeLandShare: 1 },
+      { id: 'i-big', index: 2, name: 'Vik', q: 20, r: 0, free: true, freeLandShare: 1 },
+    ];
     const suggestion = {
       freeIslands: 480,
       expectedPlayers: 1000,
@@ -480,9 +501,9 @@ describe('AdminWorldsView', () => {
       copiesByPlayers: 5,
       recommendedCopies: 5,
       minCopies: 2,
-      defaultBifrostStartAfterHours: 336,
       defaultBifrostWakeIntervalHours: 12,
       defaultBifrostLeadTimeHours: 48,
+      islands,
     };
 
     function field(testId: string): HTMLInputElement {
@@ -497,46 +518,69 @@ describe('AdminWorldsView', () => {
       await flushPromises();
     }
 
-    async function openWizard() {
+    // The dialog teleports into the document body, so a wizard left mounted by one test would answer the next one's queries.
+    const mounted: { unmount: () => void }[] = [];
+    afterEach(() => {
+      mounted.splice(0).forEach((w) => w.unmount());
+    });
+
+    async function openWizard(overrides: Partial<AdminWorldResponse> = {}) {
       adminGetRuneSettingsSuggestion.mockResolvedValue(suggestion);
-      const wrapper = await mountView([world({ status: 'inactive' })]);
-      await wrapper.find('button.activate').trigger('click');
+      getTerrainChunks.mockResolvedValue([]);
+      getWorld.mockResolvedValue({ seed: 1234, generation: DEFAULT_GENERATION, mountainStyle: 'singleTile' });
+      const wrapper = await mountView([world(overrides)]);
+      mounted.push(wrapper);
+      await wrapper.find('button.start-midgame').trigger('click');
       await flushPromises();
       return wrapper;
     }
 
-    it('offers Activate only on an inactive world and Deactivate on an active one', async () => {
-      const inactive = await mountView([world({ status: 'inactive' })]);
-      expect(inactive.find('button.activate').exists()).toBe(true);
-      expect(inactive.find('button.deactivate').exists()).toBe(false);
+    it('shows the midgame column as none, scheduled and started and hides the button once started', async () => {
+      const none = await mountView([world()]);
+      expect(none.find('button.start-midgame').exists()).toBe(true);
 
-      const active = await mountView([world()]);
-      expect(active.find('button.activate').exists()).toBe(false);
-      expect(active.find('button.deactivate').exists()).toBe(true);
+      const scheduled = await mountView([world({ midgameAt: '2026-06-01T00:00:00Z' })]);
+      expect(scheduled.find('tbody').text()).toContain(adminWorlds.midgameStatus.scheduled);
+
+      const started = await mountView([world({ midgameAt: '2026-06-01T00:00:00Z', midgameStartedAt: '2026-06-01T00:00:10Z' })]);
+      expect(started.find('tbody').text()).toContain(adminWorlds.midgameStatus.started);
+      expect(started.find('button.start-midgame').exists()).toBe(false);
     });
 
-    it('prefills the wizard with the recommended copies and the default pacing and activates with them', async () => {
+    it('prefills copies, pacing and the instant and starts the midgame with them in one request', async () => {
       const wrapper = await openWizard();
 
       expect(adminGetRuneSettingsSuggestion).toHaveBeenCalledWith('world-1', 500);
       expect(document.body.querySelector('[data-testid="wizard-suggestion"]')!.textContent).toContain('Free islands: 480');
       expect(field('wizard-copies').value).toBe('5');
-      expect(field('wizard-start-after').value).toBe('336');
       expect(field('wizard-wake-interval').value).toBe('12');
       expect(field('wizard-lead-time').value).toBe('48');
+      expect(field('wizard-start-at').value).not.toBe('');
 
-      adminUpdateWorldSettings.mockResolvedValue(world({ status: 'active', runeCopies: 5 }));
+      adminUpdateWorldSettings.mockResolvedValue(world({ runeCopies: 5, midgameAt: '2026-06-01T00:00:00Z' }));
       document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
       await flushPromises();
 
-      expect(adminUpdateWorldSettings).toHaveBeenCalledWith('world-1', {
-        status: 'active',
-        runeCopies: 5,
-        bifrostStartAfterHours: 336,
-        bifrostWakeIntervalHours: 12,
-        bifrostLeadTimeHours: 48,
-      });
-      expect(wrapper.findAll('tbody tr td')[1]!.text()).toBe('Active');
+      const body = adminUpdateWorldSettings.mock.calls[0]![1];
+      expect(body).toMatchObject({ runeCopies: 5, bifrostWakeIntervalHours: 12, bifrostLeadTimeHours: 48 });
+      expect(Math.abs(new Date(body.midgameAt as string).getTime() - Date.now())).toBeLessThan(120_000);
+      expect(body).not.toHaveProperty('status');
+      expect(wrapper.find('tbody').text()).toContain(adminWorlds.midgameStatus.scheduled);
+    });
+
+    it('draws the map from the world seed and its islands and lists free islands before settled ones', async () => {
+      await openWizard();
+
+      const canvas = document.body.querySelector('[data-testid="midgame-map"] .map-container');
+      expect(canvas).not.toBeNull();
+      expect(getTerrainChunks).toHaveBeenCalledWith('world-1');
+      expect(getWorld).toHaveBeenCalledWith('world-1');
+      const rows = [...document.body.querySelectorAll('[data-testid="midgame-island"]')];
+      expect(rows.map((r) => r.querySelector('.name')!.textContent)).toEqual(['Skarn', 'Vik', 'Hvalsey']);
+      expect(rows.map((r) => r.getAttribute('data-free'))).toEqual(['true', 'true', 'false']);
+
+      (rows[2] as HTMLElement).click();
+      expect(panTo).toHaveBeenCalledWith({ q: 0, r: 0 });
     });
 
     it('reloads the suggestion for a new expected player count and follows it until the copies are edited', async () => {
@@ -553,47 +597,45 @@ describe('AdminWorldsView', () => {
       expect(field('wizard-copies').value).toBe('7');
     });
 
-    it('refuses copies below the minimum without calling the API', async () => {
+    it('refuses copies below the minimum, bad hours and a bad instant without calling the API', async () => {
       await openWizard();
 
       await setField('wizard-copies', '1');
       document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
       await flushPromises();
+      expect(document.body.querySelector('p.error')!.textContent).toContain('at least 2 copies');
+
+      await setField('wizard-copies', '3');
+      await setField('wizard-lead-time', '0');
+      document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
+      await flushPromises();
+      expect(document.body.querySelector('p.error')!.textContent).toContain('greater than 0');
+
+      await setField('wizard-lead-time', '48');
+      await setField('wizard-start-at', 'tomorrow');
+      document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
+      await flushPromises();
+      expect(document.body.querySelector('p.error')!.textContent).toContain('valid date');
 
       expect(adminUpdateWorldSettings).not.toHaveBeenCalled();
-      expect(document.body.querySelector('[role="alert"]')!.textContent).toContain('at least 2 copies');
     });
 
-    it('shows the settings of an existing world in its panel and saves a change', async () => {
-      const wrapper = await mountView([
-        world({ runeCopies: 3, bifrostStartAfterHours: 336, bifrostWakeIntervalHours: 12, bifrostLeadTimeHours: 48 }),
-      ]);
-      expect((wrapper.find('#rune-copies-world-1').element as HTMLInputElement).value).toBe('3');
-      expect((wrapper.find('#bifrost-lead-world-1').element as HTMLInputElement).value).toBe('48');
+    it('starts from the stored settings of a world whose midgame is only scheduled', async () => {
+      await openWizard({ runeCopies: 3, bifrostWakeIntervalHours: 6, bifrostLeadTimeHours: 24, midgameAt: '2026-06-01T12:00:00Z' });
 
-      adminUpdateWorldSettings.mockResolvedValue(world({ runeCopies: 4 }));
-      await wrapper.find('#rune-copies-world-1').setValue('4');
-      await wrapper.find('.actions button').trigger('click');
-      await flushPromises();
-
-      expect(adminUpdateWorldSettings.mock.calls[0]![1]).toMatchObject({
-        runeCopies: 4,
-        bifrostStartAfterHours: 336,
-        bifrostWakeIntervalHours: 12,
-        bifrostLeadTimeHours: 48,
-      });
+      expect(field('wizard-copies').value).toBe('3');
+      expect(field('wizard-wake-interval').value).toBe('6');
+      expect(field('wizard-lead-time').value).toBe('24');
     });
 
-    it('sends no rune settings for a world that has none set', async () => {
-      const wrapper = await mountView();
-      adminUpdateWorldSettings.mockResolvedValue(world());
+    it('shows the API refusal in the wizard', async () => {
+      await openWizard();
+      adminUpdateWorldSettings.mockRejectedValue(new ApiError(400, { title: 'Bad Request', detail: 'The midgame has started.' } as never));
 
-      await wrapper.find('.actions button').trigger('click');
+      document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
       await flushPromises();
 
-      const body = adminUpdateWorldSettings.mock.calls[0]![1];
-      expect(body).not.toHaveProperty('runeCopies');
-      expect(body).not.toHaveProperty('bifrostLeadTimeHours');
+      expect(document.body.querySelector('p.error')!.textContent).toContain('The midgame has started.');
     });
   });
 });

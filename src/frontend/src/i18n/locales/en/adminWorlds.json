@@ -29,7 +29,8 @@
     "generationVersion": "Generation version",
     "renownFollowsSpeed": "Renown follows speed",
     "hidden": "Hidden",
-    "seed": "Seed"
+    "seed": "Seed",
+    "midgame": "Midgame"
   },
   "statuses": {
     "active": "Active",
@@ -93,32 +94,35 @@
   "applyRunState": "Apply",
   "creatingNote": "The map is being generated. This page updates when it is done; the world can be set up then.",
   "failedNote": "Creating the world failed: {reason} Create it again with the same name.",
-  "runes": {
-    "heading": "Runes",
+  "midgameStatus": {
+    "started": "Started",
+    "scheduled": "Scheduled",
+    "none": "—"
+  },
+  "startMidgame": "Start midgame …",
+  "midgame": {
+    "title": "Start the midgame of {name}",
+    "expectedPlayers": "Expected players",
     "copies": "Copies of each rune",
-    "startAfter": "Bifröst start (hours after world start)",
+    "copiesHint": "At least {min}: a bindrune uses an extra copy of its partner rune.",
     "wakeInterval": "A circle wakes every (hours)",
-    "leadTime": "Lead time on the map (hours)",
-    "notSet": "Not set",
+    "leadTime": "Aurora shows before its circle wakes (hours)",
+    "startAt": "Midgame starts at",
+    "startAtHint": "Empty: now. The first aurora shows at this instant, the first circle wakes one lead time later.",
+    "freeIslands": "Free islands: {count}",
+    "byIslands": "By free islands: {count} copies",
+    "byPlayers": "By expected players: {count} copies",
+    "recommended": "Recommended: {count} copies",
+    "mapHeading": "Islands",
+    "legendFree": "Free (no settlement)",
+    "legendSettled": "Settled",
+    "freeLand": "{percent} % free land",
     "invalidCopies": "Every rune needs at least {min} copies.",
     "invalidHours": "Enter hours greater than 0.",
-    "incomplete": "Set the copies and all three Bifröst times before activating.",
-    "wizard": {
-      "title": "Activate {name}",
-      "expectedPlayers": "Expected players",
-      "freeIslands": "Free islands: {count}",
-      "byIslands": "By islands: {count} copies",
-      "byPlayers": "By expected players: {count} copies",
-      "recommended": "Recommended: {count} copies",
-      "copiesHint": "At least {min}: a bindrune uses an extra copy of its partner rune.",
-      "loadError": "Could not load the suggestion.",
-      "activateError": "Could not activate the world.",
-      "activate": "Activate",
-      "activating": "Activating …"
-    }
-  },
-  "activate": "Activate …",
-  "deactivate": "Deactivate",
-  "confirmDeactivate": "Deactivate world \"{name}\"?",
-  "statusError": "Could not change the status."
+    "invalidStartAt": "Enter a valid date and time.",
+    "loadError": "Could not load the world's islands.",
+    "startError": "Could not start the midgame.",
+    "start": "Start midgame",
+    "starting": "Starting …"
+  }
 }

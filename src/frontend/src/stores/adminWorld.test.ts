@@ -39,9 +39,10 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     generation: generationSettings(),
     creationError: null,
     runeCopies: null,
-    bifrostStartAfterHours: null,
     bifrostWakeIntervalHours: null,
     bifrostLeadTimeHours: null,
+    midgameAt: null,
+    midgameStartedAt: null,
     ...overrides,
   };
 }
