@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import GuidancePointer from './GuidancePointer.vue';
+import { introMounted } from '../../intro/introSignal';
 
 describe('GuidancePointer', () => {
   it('renders the given label and applies the rotation angle', () => {
@@ -62,5 +63,33 @@ describe('GuidancePointer', () => {
     expect(poke().classes()).not.toContain('poking');
     wrapper.unmount();
     vi.useRealTimers();
+  });
+
+  it('measures nothing while the landing intro covers the page, and places the chip once it is gone', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(80);
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(20);
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    // Runs every callback queued for the next frame (the placement loop and any other rAF the component asked for).
+    const runFrame = () => frames.splice(0).forEach((cb) => cb(0));
+    introMounted.value = true;
+    const wrapper = mount(GuidancePointer, { props: { screen: { x: 300, y: 300 }, label: 'x' } });
+
+    runFrame();
+    expect(rect).not.toHaveBeenCalled();
+    expect((wrapper.get('.chip').element as HTMLElement).style.left).toBe('');
+
+    introMounted.value = false;
+    runFrame();
+    expect(rect).toHaveBeenCalled();
+    expect((wrapper.get('.chip').element as HTMLElement).style.left).not.toBe('');
+
+    wrapper.unmount();
+    width.mockRestore();
+    height.mockRestore();
+    rect.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

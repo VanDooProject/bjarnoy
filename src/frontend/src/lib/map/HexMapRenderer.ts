@@ -38,7 +38,7 @@ import {
   badgeOccluded,
   type OcclusionCircle,
 } from './markerOcclusion';
-import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY, type Renderer } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, neighbors, parseKey } from '../hex/coords';
 import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
@@ -56,6 +56,7 @@ import {
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
+import { animUnit } from './atlas';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
 import { easeAlpha } from './alphaEase';
@@ -79,8 +80,9 @@ import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
+import { LayerCache } from './layerCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
@@ -109,17 +111,18 @@ import {
   giantTopTextureFor,
   peakBaseTextureFor,
   peakTopTextureFor,
-  loadAnimAtlases,
   loadBuildingAtlases,
   loadLevel1Atlases,
-  loadPackAnimAtlases,
   loadPackAtlases,
   loadTerrainAtlas,
   mergeTileTextures,
+  requestAnimUnits,
+  requestPackAnimUnits,
   riverBuildingArtFor,
   palisadeArtFor,
   riverTexturesFor,
   textureKeyFor,
+  animUnitFor,
   topAnimFor,
   topAnimTextures,
   topTextureFor,
@@ -316,6 +319,8 @@ export interface FogDebugFlags {
   waveCull: boolean;
   /** §1c's live, client-computed army vision reveal (armyVisionEntryOf/setArmyVisionSources below) — off stops feeding any army position into the shader between mask fetches, so fog only ever reflects the last backend-authoritative mask. Useful for telling a client-side interpolation/reveal bug apart from a backend mask bug. */
   armyVisionReveal: boolean;
+  /** Skips the dark tier's filter pass, the white mist mesh and the field re-render while no hex in view (plus a margin) has any fog — compare with it off. */
+  skipOutOfView: boolean;
 }
 /**
  * Fog knobs that are a *value* rather than an on/off — same debug-only
@@ -358,6 +363,7 @@ export const fogDebugFlags: FogDebugFlags = {
   terrainCull: true,
   waveCull: true,
   armyVisionReveal: true,
+  skipOutOfView: true,
 };
 
 import { fogPerfStats } from './fog/fogPerfStats';
@@ -2168,10 +2174,10 @@ export function realmWashAlpha(mode: 'world' | 'settlement', zoom: number): numb
 /** One child of the camera-transformed `world` container — see `worldLayerOrder`. */
 export type WorldLayerName =
   | 'water'
-  | 'riverFlow'
-  | 'bogLake'
   | 'terrainBase'
   | 'bogEdges'
+  | 'ground'
+  | 'top'
   | 'waves'
   | 'terrainFlat'
   | 'rivers'
@@ -2199,7 +2205,8 @@ export type WorldLayerName =
  * cover, and the opaque island polygons in `terrainFlat` cover it wherever there
  * is land.
  *
- * **Settlement mode**: between `terrainBase` and `borderLayer` — above all the
+ * **Settlement mode**: `terrainBase` and `bogEdges` are not entries of their own: they are the two nodes of the `ground` slot (a LayerCache,
+ * shaded into one texture while nothing on them changes; world mode lists them directly). The water sits between the ground and `borderLayer` — above all the
  * ground art (the painted water tiles included; the shader composites over
  * them rather than replacing them), below the tall art in `terrainTop`, which
  * therefore draws over the water. No container split, so the coastline's
@@ -2207,8 +2214,12 @@ export type WorldLayerName =
  * mesh (foam and crest lines cover it); the realm borders, pinned highlight and
  * reach wash stay above it.
  *
- * `riverFlow` (the river flow's own mesh, water-shader.md §4.4e) follows `water` directly in both modes, so it draws over the
- * water mesh's beach foam. It only has anything to draw in settlement mode.
+ * The `top` slot holds `realmWash`, `borders` and `terrainTop` (settlement mode): a LayerCache that shades them into one texture; world
+ * mode lists them directly.
+ *
+ * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
+ * shaded into one cached texture (LayerCache). The river only has anything to draw in settlement mode. The bog lake gust is a third
+ * mesh in the same slot, below the sea (settlement mode only, empty in world mode); the bog edge fringe is cut out of its mask.
  *
  * Note what is deliberately *not* here: `terrainBase` is not split into sea and
  * land halves with the mesh between them. Every tile in the pack, water
@@ -2223,17 +2234,18 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
   const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'areaOverlay', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
-  const settlementRest = rest.filter((name) => name !== 'hover');
+  const settlementRest = rest.filter((name) => name !== 'hover' && name !== 'realmWash' && name !== 'borders' && name !== 'terrainTop');
   // Rivers only get their own vector-line layer in world mode — settlement
   // mode already draws them as sprite tile art baked into terrainBase/
   // terrainTop (see riverTexturesFor), so riverLayer is simply never added
   // to the scene graph there (rebuildRivers is never called for that mode
   // either, so it always stays empty).
-  // The bog lake gust sits right on the ground art it shades, under `bogEdges`: the bog edge fringe paints moss over the rim of a lake
-  // tile, and the lake mask (baked from the tile art alone) can't know that, so anything drawn later has to cover the gust, not take it.
+  // The bog lake gust has no slot of its own: it shades with the water (a mesh in the `water` slot's cache). The bog edge fringe paints
+  // moss over the rim of a lake tile, which the lake mask (baked from the tile art alone) can't know, so the fringe is cut out of the mask
+  // itself (cutBogEdgesFromLakeMask) instead of the gust being drawn under it.
   return mode === 'world'
-    ? ['water', 'riverFlow', 'terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
-    : ['terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', 'riverFlow', ...settlementRest];
+    ? ['water', 'terrainBase', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
+    : ['ground', 'waves', 'terrainFlat', 'hover', 'water', 'top', ...settlementRest];
 }
 
 /**
@@ -2500,6 +2512,8 @@ export class HexMapRenderer {
   private bogEdgeOverPool: Graphics[] = [];
   private bogEdgeCache = new Map<string, { under: GraphicsContext | null; over: GraphicsContext | null }>();
   private bogEdgeCacheKey = '';
+  // The contexts the layer shows right now (what the lake mask has cut out of it).
+  private bogEdgeShown: { under: GraphicsContext[]; over: GraphicsContext[] } = { under: [], over: [] };
   // World-mode wave squiggles: pooled Sprites sharing one baked squiggle texture (see bakeWaveTexture); a frame only
   // moves them (drawWaves), `rebuildWaves` syncs the pool to the visible wave points.
   private waveLayer = new Container();
@@ -2509,6 +2523,14 @@ export class HexMapRenderer {
   // here because which view this is decides whether it draws a sea body at all
   // (§4.1), and `options` isn't in scope for a field initialiser.
   private waterLayer: WaterLayer;
+  private waterCache: LayerCache;
+  // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
+  // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
+  private groundCache: LayerCache;
+  // The realm wash, the borders and the buildings/toppings above the water, shaded into one texture. The clips (6 fps, all on the
+  // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
+  // Settlement mode only, like the ground cache.
+  private topCache: LayerCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
   private waterDryEntries: DryEntry[] = [];
@@ -2816,9 +2838,12 @@ export class HexMapRenderer {
    * via `setAnimationsEnabled` (see `useHexMapRenderer`'s wiring to
    * `animationPreference.effective`), synced onto `this.textures`/
    * `topAnimState` by `syncAnimationAtlases` (called from every `rebuildAll`,
-   * same pattern as `maybeLoadWastedPack`). `animCoreReady`/`wastedAnimReady`
-   * track which anim atlases are actually merged in right now, so
-   * `syncAnimationAtlases` only loads/unloads each one once per toggle.
+   * same pattern as `maybeLoadWastedPack`). The animation pages are loaded
+   * on demand, for the clips the settlement view draws (see
+   * `requestDrawnAnimUnits`): `drawnAnimUnits` is what the last
+   * `rebuildTerrain` drew, `animUnitsRequested` what has been asked of the
+   * atlases since animations turned on, `wastedAnimActive` whether the
+   * wasted pack's animation atlas is being fed too.
    */
   private animationsEnabled = false;
   // Water / fog motion (the player's per-device "Water motion" / "Fog drift"
@@ -2827,8 +2852,9 @@ export class HexMapRenderer {
   // as it always has.
   private waterMotion = true;
   private fogMotion = true;
-  private animCoreReady = false;
-  private wastedAnimReady = false;
+  private drawnAnimUnits = new Set<string>();
+  private animUnitsRequested = new Set<string>();
+  private wastedAnimActive = false;
   /**
    * Bumped on every disable. A load kicked off under an older generation
    * merges nothing when it resolves: off -> on while the first load is still
@@ -2953,10 +2979,22 @@ export class HexMapRenderer {
   private renderRequested = true;
   // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
   private readonly shaderWatch = new ShaderStateWatch();
-  // The 30 fps cap of the map's motion (water, lakes, fog drift, building clips); see onTick.
+  // The 30 fps clock of the fog's reveal cross-fade (`motionNowMs`); see onTick.
   private readonly motionClock = new MotionClock();
-  /** The clock the fog reads: `performance.now()` as of the last motion step, so its drift and fades step with the rest of the motion. */
+  // The shared motion step (building clips, sea, river, the world map's wave squiggles, lake gusts, fog drift): 12 fps while a
+  // building clip plays, 10 fps otherwise. The clips, `mapAnimMs`, `lakeClockMs` and `slowMotionNowMs` only advance on its steps.
+  private readonly slowMotionClock = new MotionClock(SLOW_MOTION_STEP_MS);
+  /** The lake gust's clock: `animClockMs` (the forests' clock, so the gust keeps their phase) as of the last slow-motion step. */
+  private lakeClockMs = 0;
+  /** `performance.now()` as of the last slow-motion step: the clock the fog's drift reads. */
+  private slowMotionNowMs = performance.now();
+  // The squiggles are redrawn on a slow-motion step, after a rebuild placed new ones, and when the zoom changed (their fade follows it).
+  private wavesStale = true;
+  private wavesDrawnAtZoom = Number.NaN;
+  /** `performance.now()` as of the last 30 fps motion step: the fog's clock while a reveal cross-fade runs. */
   private motionNowMs = performance.now();
+  /** The clock the fog reads (never going back when it switches between the two above). */
+  private fogNowMs = 0;
   // `confineCamera` option: user input stays enabled but is clamped to these
   // limits, cached by `settlementCameraOrigin` (recomputed on every resize)
   // so a pointer move never re-measures the crop.
@@ -2978,6 +3016,19 @@ export class HexMapRenderer {
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
+    // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
+    // place of its own under the fringe. It is empty in world mode.
+    const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
+    this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
+    // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
+    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear', () => antialiasPreference.enabled);
+    this.topCache = new LayerCache(
+      [this.realmWashLayer, this.borderLayer, this.terrainTop.container],
+      [],
+      () => this.options.mode === 'settlement' && waterDebugFlags.topCache,
+      'linear',
+      () => antialiasPreference.enabled,
+    );
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
     this.camera =
@@ -3164,11 +3215,11 @@ export class HexMapRenderer {
   /** §3's layer stack, by name — shared by mount() (initial child order) and setMode() (reorder on a mode switch). */
   private layersByName(): Record<WorldLayerName, Container> {
     return {
-      water: this.waterLayer.mesh,
-      riverFlow: this.waterLayer.river.mesh,
-      bogLake: this.bogLakeLayer.mesh,
+      water: this.waterCache.slot,
       terrainBase: this.terrainBase.container,
       bogEdges: this.bogEdgeLayer,
+      ground: this.groundCache.slot,
+      top: this.topCache.slot,
       waves: this.waveLayer,
       terrainFlat: this.terrainFlat,
       rivers: this.riverLayer,
@@ -3374,6 +3425,9 @@ export class HexMapRenderer {
     this.app.renderer.resize(width, height);
     // Resizing clears the canvas.
     this.renderRequested = true;
+    this.waterCache.invalidate();
+    this.groundCache.invalidate();
+    this.topCache.invalidate();
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
     // The fog filter's target follows the canvas; the old size's targets are freed.
@@ -3418,9 +3472,20 @@ export class HexMapRenderer {
     this.options.onCameraChange?.();
   }
 
+  /** Once a tick, after the layers' own ticks, and on a mode switch: re-shades the cached layers that need it. True when a draw is due. */
+  private updateLayerCaches(): boolean {
+    if (!this.app) return false;
+    const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
+    // Every cache updates, whatever the others return.
+    const water = this.waterCache.update(frame);
+    const ground = this.groundCache.update(frame);
+    const top = this.topCache.update(frame);
+    return water || ground || top;
+  }
+
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
   private watchShaders() {
-    const meshes = [this.waterLayer.mesh, this.waterLayer.river.mesh, this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
+    const meshes = [this.whiteMistLayer.mesh];
     for (const mesh of meshes) this.shaderWatch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
     this.shaderWatch.watch(this.fogDesaturateFilter.resources, () => this.darkTierFiltered && shownOnStage(this.underFogLayer));
   }
@@ -3440,14 +3505,22 @@ export class HexMapRenderer {
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // Water, lakes, fog drift and building clips step at a capped 30 fps (MotionClock): a tick that is not a step leaves them as
-    // they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover) runs per tick.
+    // Building clips, water, lake gusts and fog drift share one step (MotionClock): a tick that is not a step leaves them as they
+    // are, so it draws only if something else changed. Everything else below (camera, markers, fades,
+    // hover, the fog's reveal cross-fade) runs per tick.
     const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
-    if (motionDelta !== null) {
-      this.motionNowMs = performance.now();
-      // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
-      this.mapAnimMs += motionDelta * waterDebugTuning.mapAnimationSpeed;
-      this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
+    // 12 fps while a building clip plays (the clips' 6/4/12 fps land on whole steps), 10 fps otherwise.
+    this.slowMotionClock.setStepMs(this.topAnimState.size > 0 ? CLIP_MOTION_STEP_MS : SLOW_MOTION_STEP_MS);
+    const waterDelta = this.slowMotionClock.step(this.app!.ticker.deltaMS);
+    // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
+    if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
+    if (motionDelta !== null) this.motionNowMs = performance.now();
+    if (waterDelta !== null) {
+      // While clips play, they advance by whole 12 fps steps (wholeSteps), so a 6 fps clip changes frame on every second step.
+      const clipDelta = clampAnimationDeltaMs(waterDelta);
+      this.advanceTopAnimations((this.topAnimState.size > 0 ? wholeSteps(clipDelta) : clipDelta) * waterDebugTuning.mapAnimationSpeed);
+      this.lakeClockMs = this.animClockMs;
+      this.slowMotionNowMs = performance.now();
     }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
     this.tickBuildGhostShake();
@@ -3495,7 +3568,7 @@ export class HexMapRenderer {
       this.world.alpha = easeAlpha(this.world.alpha, 1, this.app!.ticker.deltaMS, zoomTransitionTuning.fadeMs);
     }
     if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
-      if (motionDelta !== null) this.drawWaves();
+      if (waterDelta !== null || this.wavesStale || this.camera.zoom !== this.wavesDrawnAtZoom) this.drawWaves();
     }
     // Not drawing them this frame costs nothing, and a stale reading of what
     // they used to cost would be worse than no reading.
@@ -3505,7 +3578,8 @@ export class HexMapRenderer {
     // the gesture that owes it ends.
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
-    this.bogLakeLayer.tick(this.animClockMs);
+    this.bogLakeLayer.tick(this.lakeClockMs);
+    if (this.updateLayerCaches()) this.renderRequested = true;
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
     // founded one (world mode) means there's nothing to fog — without this,
@@ -3513,8 +3587,10 @@ export class HexMapRenderer {
     // the rest of the renderer deliberately leaves unfogged.
     const fogActive = this.isFogActive();
     // The dark tier is off (no filter pass at all) while a debug view shows the field's channels: the filter would grade them.
-    const darkTierVisible = fogActive && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
-    const mistVisible = fogActive && fogDebugFlags.maskUnknown;
+    // No fog anywhere in view: the filter, the mist and the field render would change no pixel, so none of them runs.
+    const fogInView = fogActive && this.fogInView();
+    const darkTierVisible = fogInView && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
+    const mistVisible = fogInView && fogDebugFlags.maskUnknown;
     this.whiteMistLayer.mesh.visible = mistVisible;
     if (darkTierVisible !== this.darkTierFiltered) {
       this.darkTierFiltered = darkTierVisible;
@@ -3530,7 +3606,9 @@ export class HexMapRenderer {
       showEffectiveMask: fogDebugFlags.showEffectiveMask,
     };
     this.fogField.setDebug(debug);
-    this.fogField.tick(this.motionNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
+    // The drift steps with the slow motion; a reveal cross-fade (founding, §2.6) runs per motion step so it stays smooth.
+    this.fogNowMs = Math.max(this.fogNowMs, this.fogField.revealing ? this.motionNowMs : this.slowMotionNowMs);
+    this.fogField.tick(this.fogNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
     // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
@@ -4512,6 +4590,21 @@ export class HexMapRenderer {
     return this.drawn;
   }
 
+  /** How many times the sea and river were shaded into the cached water texture. Read-only, for perf checks. */
+  get waterShadeCount(): number {
+    return this.waterCache.shadeCount;
+  }
+
+  /** How many times the realm wash, borders and buildings were shaded into the cached top texture. Read-only, for perf checks. */
+  get topShadeCount(): number {
+    return this.topCache.shadeCount;
+  }
+
+  /** How many times the ground art and bog edges were shaded into the cached ground texture. Read-only, for perf checks. */
+  get groundShadeCount(): number {
+    return this.groundCache.shadeCount;
+  }
+
   /**
    * Screen-space centre of a hex's top face — e.g. for a test/debug script
    * (see main.ts's __demoWorld-style hooks) to click a specific known hex
@@ -5209,11 +5302,12 @@ export class HexMapRenderer {
   }
 
   /**
-   * Loads or releases `buildings-anim`/`wasted-buildings-anim` (see
-   * `textures.ts`'s `loadAnimAtlases`/`loadPackAnimAtlases` and their
-   * `unload*` counterparts) to match `this.animationsEnabled`. World mode
-   * never draws tile art at all (`WORLD_TERRAIN_FILL`), so this is a no-op
-   * there — same guard `maybeLoadWastedPack` uses.
+   * Releases `buildings-anim`/`wasted-buildings-anim` (see `textures.ts`'s
+   * `unloadAnimAtlases`/`unloadPackAnimAtlases`) once `this.animationsEnabled`
+   * is off. Loading is not done here: it follows what the map draws
+   * (`requestDrawnAnimUnits`, run right after each `rebuildTerrain`). World
+   * mode never draws tile art at all (`WORLD_TERRAIN_FILL`), so this is a
+   * no-op there — same guard `maybeLoadWastedPack` uses.
    *
    * Disabling merely drops `animTop` from `this.textures` and rebuilds:
    * `topAnimFor` then resolves undefined for every tile, and the ordinary
@@ -5226,54 +5320,11 @@ export class HexMapRenderer {
    */
   private syncAnimationAtlases() {
     if (this.options.mode !== 'settlement' || !this.textures) return;
+    if (this.animationsEnabled) return;
 
-    if (this.animationsEnabled) {
-      const generation = this.animGeneration;
-      if (!this.animCoreReady) {
-        this.animCoreReady = true;
-        loadAnimAtlases(
-          (partial) => {
-            // Clips arrive page by page; merge each batch as it lands (same
-            // guards as the final result below).
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, partial);
-            this.rebuildAll();
-          },
-          (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }),
-        )
-          .then((anim) => {
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, anim);
-            this.rebuildAll();
-          })
-          .catch((err) => {
-            this.animCoreReady = false;
-            console.warn('Animation atlas failed to load; buildings stay on static art', err);
-          });
-      }
-      if (!this.wastedAnimReady && this.options.worldModel.isWastedRevealed()) {
-        this.wastedAnimReady = true;
-        loadPackAnimAtlases('wasted', (partial) => {
-          if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-          this.textures = mergeTileTextures(this.textures, partial);
-          this.rebuildAll();
-        })
-          .then((anim) => {
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, anim);
-            this.rebuildAll();
-          })
-          .catch((err) => {
-            this.wastedAnimReady = false;
-            console.warn('Wasted animation atlas failed to load; wasted buildings stay on static art', err);
-          });
-      }
-      return;
-    }
-
-    if (this.animCoreReady || this.wastedAnimReady) {
-      this.animCoreReady = false;
-      this.wastedAnimReady = false;
+    if (this.animUnitsRequested.size > 0 || this.wastedAnimActive) {
+      this.animUnitsRequested.clear();
+      this.wastedAnimActive = false;
       this.animGeneration++;
       this.textures = { ...this.textures, animTop: {} };
       // The rebuild below only re-syncs the top sprites it actually redraws
@@ -5295,6 +5346,53 @@ export class HexMapRenderer {
         unloadPackAnimAtlases('wasted');
       });
     }
+  }
+
+  /**
+   * Asks the animation atlases for the clips of the units `rebuildTerrain` just drew (`drawnAnimUnits`: a family in one orientation),
+   * only those no earlier call asked for, so panning to new ground loads just what that ground shows. Run right after each
+   * `rebuildTerrain`; each batch of pages merges into `this.textures` and rebuilds, which finds nothing new to ask for. Nothing loads
+   * while animations are off. Once the wasted pack is revealed its animation atlas is asked for every unit requested so far (and
+   * for each later one), since the unit of a wasted tile is not known apart from a green one.
+   */
+  private requestDrawnAnimUnits() {
+    if (this.options.mode !== 'settlement' || !this.textures || !this.animationsEnabled) return;
+    const fresh = [...this.drawnAnimUnits].filter((u) => !this.animUnitsRequested.has(u));
+    const wastedNow = !this.wastedAnimActive && this.options.worldModel.isWastedRevealed();
+    for (const u of fresh) this.animUnitsRequested.add(u);
+    if (fresh.length > 0) this.loadAnim(requestAnimUnits, fresh, true);
+    if (wastedNow) {
+      this.wastedAnimActive = true;
+      this.loadAnim((units, onTextures) => requestPackAnimUnits('wasted', units, onTextures), [...this.animUnitsRequested], false);
+    } else if (this.wastedAnimActive && fresh.length > 0) {
+      this.loadAnim((units, onTextures) => requestPackAnimUnits('wasted', units, onTextures), fresh, false);
+    }
+  }
+
+  /** Runs one anim request, merging each batch of clips into `this.textures` (unless animations went off or the renderer went away meanwhile) and rebuilding. */
+  private loadAnim(
+    request: (
+      units: string[],
+      onTextures: (textures: TileTextures) => void,
+      onPage?: (loaded: number, total: number) => void,
+    ) => Promise<void>,
+    units: string[],
+    progress: boolean,
+  ) {
+    const generation = this.animGeneration;
+    const live = () => !this.destroyed && !!this.textures && this.animationsEnabled && generation === this.animGeneration;
+    request(
+      units,
+      (partial) => {
+        if (!live()) return;
+        this.textures = mergeTileTextures(this.textures!, partial);
+        this.rebuildAll();
+      },
+      progress ? (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }) : undefined,
+    ).catch((err) => {
+      if (generation === this.animGeneration) for (const u of units) this.animUnitsRequested.delete(u);
+      console.warn('Animation atlas failed to load; buildings stay on static art', err);
+    });
   }
 
   /**
@@ -5380,6 +5478,7 @@ export class HexMapRenderer {
       fogPerfStats.terrainCulledCount = 0;
     } else {
       this.rebuildTerrain(groundCoords, fogActive);
+      this.requestDrawnAnimUnits();
     }
     fogPerfStats.terrainMs = performance.now() - phaseStart;
 
@@ -5391,6 +5490,8 @@ export class HexMapRenderer {
 
     phaseStart = performance.now();
     this.rebuildBogEdges(groundCoords);
+    // After the bog edges: the lake mask has the fringe cut out of it, so it is drawn from the terrain's lake entries and the edges' shapes.
+    this.refreshBogLake();
     fogPerfStats.bogEdgesMs = performance.now() - phaseStart;
 
     phaseStart = performance.now();
@@ -5565,6 +5666,7 @@ export class HexMapRenderer {
     this.waterLayer.setRiverFlowTexture(this.riverFlow.draw(renderer, this.riverFlowEntries, TILE_W), this.riverFlow.rect, this.riverFlow.psiTexture);
     // Both masks are render textures the water shaders sample: redrawn in place, the same source object changes content.
     this.renderRequested = true;
+    this.waterCache.invalidate();
   }
 
   /**
@@ -5589,9 +5691,31 @@ export class HexMapRenderer {
       }
       return;
     }
-    this.bogLakeLayer.setLake(this.bogLakeMask.draw(renderer, bounds, this.bogLakeEntries, TILE_W), bounds);
-    // The lake mask is a render texture redrawn in place.
+    const mask = this.bogLakeMask.draw(renderer, bounds, this.bogLakeEntries, TILE_W);
+    this.cutBogEdgesFromLakeMask(renderer, bounds);
+    this.bogLakeLayer.setLake(mask, bounds);
+    // The lake mask is a render texture redrawn in place; the lake gust sits in the water cache, which samples it.
     this.renderRequested = true;
+    this.waterCache.invalidate();
+  }
+
+  /**
+   * Erases the bog edge fringe (the peat rims and the moss, both halves) from the lake wet mask, so the gust never shades what the fringe
+   * paints over a lake tile's rim. The mask is baked from the tile art alone and can't know about the fringe, which is why the gust used to
+   * sit under the bog edges; cutting it out lets the gust draw with the water. The Graphics here only share the layer's cached contexts.
+   */
+  private cutBogEdgesFromLakeMask(renderer: Renderer, bounds: { minX: number; minY: number; maxX: number; maxY: number }) {
+    const { under, over } = this.bogEdgeShown;
+    if (under.length === 0 && over.length === 0) return;
+    const cut = new Container();
+    for (const ctx of [...under, ...over]) {
+      const g = new Graphics(ctx);
+      g.blendMode = 'erase';
+      cut.addChild(g);
+    }
+    this.bogLakeMask.cut(renderer, bounds, cut);
+    // Graphics given a context don't own it: only the shells go.
+    cut.destroy({ children: true });
   }
 
   /**
@@ -5602,6 +5726,55 @@ export class HexMapRenderer {
   private waterMaskTerrain(): TerrainLookup {
     return waterMaskTerrainFor(this.options.worldModel);
   }
+
+  /** Whether the last `fogInView()` found fog-free ground only (the fog work was skipped). */
+  get fogSkipped(): boolean {
+    return this.fogSkippedLast;
+  }
+
+  /**
+   * False only when the server mask provably has no fog in view: every hex in the visible rect (plus one hex each side)
+   * has R = G = 0 within 2 hex steps (`FogCoverage.allFogFreeIn`). Army vision only lowers the mask, so it can't add fog.
+   * Cached per camera, viewport, coverage object, revealing and debug state. Coming back to fog invalidates the field.
+   */
+  private fogInView(): boolean {
+    const coverage = this.options.worldModel.getFogCoverage();
+    const revealing = this.fogField.revealing;
+    const key = fogDebugFlags.skipOutOfView && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
+    const c = this.camera;
+    const cache = this.fogInViewCache;
+    if (
+      !cache || cache.coverage !== coverage || cache.revealing !== revealing || cache.enabled !== key
+      || cache.x !== c.x || cache.y !== c.y || cache.zoom !== c.zoom
+      || cache.w !== this.viewport.width || cache.h !== this.viewport.height
+    ) {
+      let inView = true;
+      if (key && coverage && !revealing) {
+        const rect = visibleWorldRect(c, this.viewport);
+        const colPitch = TILE_W * 0.75;
+        inView = !coverage.allFogFreeIn(
+          Math.floor(rect.minX / colPitch) - 1,
+          Math.ceil(rect.maxX / colPitch) + 1,
+          Math.floor(rect.minY / TILE_H) - 1,
+          Math.ceil(rect.maxY / TILE_H) + 1,
+        );
+      }
+      // The field was not updated while skipped: drop its stale snapshots (and drift blend) before it shows again.
+      if (inView && cache && !cache.inView) this.fogField.invalidate();
+      this.fogInViewCache = {
+        coverage, revealing, enabled: key, x: c.x, y: c.y, zoom: c.zoom,
+        w: this.viewport.width, h: this.viewport.height, inView,
+      };
+    }
+    this.fogSkippedLast = !this.fogInViewCache!.inView;
+    return this.fogInViewCache!.inView;
+  }
+
+  private fogInViewCache: {
+    coverage: FogCoverageLookup | null; revealing: boolean; enabled: boolean;
+    x: number; y: number; zoom: number; w: number; h: number; inView: boolean;
+  } | null = null;
+  private fogSkippedLast = false;
 
   /**
    * True only when it's certain no settlement's fog influence
@@ -5814,6 +5987,7 @@ export class HexMapRenderer {
 
     const { worldModel } = this.options;
     const textures = this.textures!;
+    this.drawnAnimUnits.clear();
     type Entry = {
       texture: Texture;
       coord: AxialCoord;
@@ -5884,6 +6058,11 @@ export class HexMapRenderer {
             ? giantTopTextureFor(textures, plainFamily, giantOrientation, tile.giant!.part)
             : undefined) ??
           giantAnim?.textures[0];
+        // The clip's own family is the one whose static art is drawn (the wasted variant when it has art, else the plain family).
+        const drawnGiantFamily = giantTopTextureFor(textures, giantFamily, giantOrientation, tile.giant!.part)
+          ? giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false)
+          : tile.giant!.family;
+        this.drawnAnimUnits.add(animUnit(drawnGiantFamily, giantOrientation));
         if (giantTexture) {
           // Degrades gracefully when the real art hasn't landed in the
           // vendored atlas yet (giantTopTextureFor returns undefined) — the
@@ -5897,6 +6076,10 @@ export class HexMapRenderer {
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
         if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
+        if (top && plan.animated) {
+          const unit = animUnitFor(textures, plan.tile, plan.art);
+          if (unit) this.drawnAnimUnits.add(unit);
+        }
       }
       // A river hex has never counted as drawn here (its own top is the river's).
       if (plan.kind !== 'river') fogPerfStats.terrainDrawnCount++;
@@ -5939,7 +6122,6 @@ export class HexMapRenderer {
       if (entry) this.riverFlowEntries.push(entry);
     }
     this.refreshWaterDry();
-    this.refreshBogLake();
   }
 
   // zip 7: world-map islands are flat coloured hexes, not tile art — see
@@ -6096,6 +6278,7 @@ export class HexMapRenderer {
     if (WAVE_STROKE * this.camera.zoom < WAVE_MIN_STROKE_PX) {
       this.wavePoints = [];
       this.syncWavePool();
+      this.wavesStale = true;
       fogPerfStats.waveDrawnCount = 0;
       fogPerfStats.waveCulledCount = 0;
       return;
@@ -6142,6 +6325,7 @@ export class HexMapRenderer {
     }
     this.wavePoints = points;
     this.syncWavePool();
+    this.wavesStale = true;
     fogPerfStats.waveDrawnCount = points.length;
     fogPerfStats.waveCulledCount = culled;
   }
@@ -6199,6 +6383,8 @@ export class HexMapRenderer {
   // zip 7 prototype's `vr-swell`: each wave nudges up-and-right and back,
   // independently timed — not a scrolling/drifting pattern.
   private drawWaves() {
+    this.wavesStale = false;
+    this.wavesDrawnAtZoom = this.camera.zoom;
     if (this.wavePoints.length === 0) {
       this.waveLayer.visible = false;
       fogPerfStats.waveDrawMs = 0;
@@ -6626,6 +6812,7 @@ export class HexMapRenderer {
       }
       for (let i = contexts.length; i < pool.length; i++) pool[i].visible = false;
     };
+    this.bogEdgeShown = { under: underCtx, over: overCtx };
     sync(this.bogEdgeUnder, this.bogEdgeUnderPool, underCtx);
     sync(this.bogEdgeOver, this.bogEdgeOverPool, overCtx);
   }
@@ -8157,6 +8344,12 @@ export class HexMapRenderer {
     this.drawMillSources(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
+    this.waterCache.invalidate();
+    this.groundCache.invalidate();
+    this.topCache.invalidate();
+    // Hands the nodes the new mode's cache setting asks for to the right parent (a cache's nodes sit in its slot or in its detached
+    // root, never in `world` directly) before the order below is applied: in world mode `world` takes them itself.
+    this.updateLayerCaches();
     this.syncSeaBackdrop();
     // World mode draws no sea tiles, so nothing is dry there.
     this.waterDryEntries = [];
@@ -8231,6 +8424,9 @@ export class HexMapRenderer {
     this.fogDesaturateFilter.destroy();
     this.whiteMistLayer.destroy();
     this.fogField.destroy();
+    this.waterCache.destroy();
+    this.groundCache.destroy();
+    this.topCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();
     this.riverFlow.destroy();

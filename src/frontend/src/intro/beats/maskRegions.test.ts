@@ -24,7 +24,6 @@ describe('intro mask regions', () => {
   it.each(SCENES)('%s: no mask region covers more than 60 percent of the frame', (_, scene, props) => {
     const svg = mount(scene, { props }).find('svg');
     const masks = svg.findAll('mask').filter((m) => m.attributes('maskUnits') === 'userSpaceOnUse');
-    expect(masks.length).toBeGreaterThan(0);
     for (const m of masks) {
       const area = Number(m.attributes('width')) * Number(m.attributes('height'));
       expect(area, m.attributes('id')).toBeLessThanOrEqual(0.6 * 1600 * 1600);

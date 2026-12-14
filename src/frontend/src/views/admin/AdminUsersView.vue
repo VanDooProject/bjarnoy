@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import type { AdminUserResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
+import { useAdminWorldStore } from '../../stores/adminWorld';
 import { useAuthStore } from '../../stores/auth';
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const auth = useAuthStore();
+const adminWorld = useAdminWorldStore();
 
 const users = ref<AdminUserResponse[]>([]);
 const totalCount = ref(0);
@@ -32,21 +34,37 @@ interface Draft {
 
 const drafts = reactive<Record<string, Draft>>({});
 
+// Renown is kept per player per world: these are the stored totals of the world
+// picked in the admin header's world selector (players without a row are absent = 0).
+const renownByUser = ref<Record<string, number>>({});
+
 function draftFor(user: AdminUserResponse): Draft {
   return {
     displayName: user.displayName ?? '',
     role: user.role,
-    renown: Math.floor(user.renown),
+    renown: Math.floor(renownByUser.value[user.id] ?? 0),
     extraQueueSlots: user.extraQueueSlots,
     saving: false,
     error: null,
   };
 }
 
+async function loadRenown(worldId: string | null) {
+  const next: Record<string, number> = {};
+  if (worldId) {
+    for (const entry of await api.adminListWorldRenown(worldId)) next[entry.userId] = entry.renown;
+  }
+  // The selection may have moved on while the request was running.
+  if (adminWorld.selectedWorldId !== worldId) return false;
+  renownByUser.value = next;
+  return true;
+}
+
 async function load() {
   loading.value = true;
   loadError.value = null;
   try {
+    await loadRenown(adminWorld.selectedWorldId);
     const result = await api.adminListUsers({
       search: search.value || undefined,
       status: statusFilter.value || undefined,
@@ -66,6 +84,23 @@ async function load() {
 }
 
 onMounted(load);
+
+// Another world means other renown values: reload them and drop the drafts typed for the old one.
+watch(
+  () => adminWorld.selectedWorldId,
+  async (worldId) => {
+    try {
+      if (!(await loadRenown(worldId))) return;
+    } catch {
+      loadError.value = t('adminUsers.loadError');
+      return;
+    }
+    for (const user of users.value) {
+      const draft = drafts[user.id];
+      if (draft) draft.renown = Math.floor(renownByUser.value[user.id] ?? 0);
+    }
+  },
+);
 
 function onSearch() {
   page.value = 1;
@@ -200,11 +235,17 @@ async function saveNumberField(
 }
 
 function saveRenown(user: AdminUserResponse) {
+  const worldId = adminWorld.selectedWorldId;
+  if (!worldId) return Promise.resolve();
   return saveNumberField(
     user,
     drafts[user.id]?.renown ?? Number.NaN,
     { invalid: t('adminUsers.renownInvalid'), error: t('adminUsers.renownError') },
-    (id, renown) => api.adminSetUserRenown(id, { renown }),
+    async (id, renown) => {
+      const updated = await api.adminSetUserRenown(id, { worldId, renown });
+      if (adminWorld.selectedWorldId === worldId) renownByUser.value = { ...renownByUser.value, [id]: renown };
+      return updated;
+    },
   );
 }
 
@@ -245,7 +286,7 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
             <th>{{ $t('adminUsers.columns.role') }}</th>
             <th>{{ $t('adminUsers.columns.status') }}</th>
             <th>{{ $t('adminUsers.columns.premium') }}</th>
-            <th>{{ $t('adminUsers.columns.renown') }}</th>
+            <th v-if="adminWorld.selectedWorldId">{{ $t('adminUsers.columns.renown') }}</th>
             <th>{{ $t('adminUsers.columns.extraQueueSlots') }}</th>
             <th>{{ $t('adminUsers.columns.settlements') }}</th>
             <th>{{ $t('adminUsers.columns.created') }}</th>
@@ -278,7 +319,7 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
                 {{ user.isPremium ? $t('adminUsers.premium.revoke') : $t('adminUsers.premium.grant') }}
               </button>
             </td>
-            <td class="renown">
+            <td v-if="adminWorld.selectedWorldId" class="renown">
               <input
                 v-model.number="drafts[user.id].renown"
                 type="number"
