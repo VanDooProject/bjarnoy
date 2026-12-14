@@ -1,4 +1,5 @@
 import { noteServerTime, resetServerClock } from '../lib/time/serverClock';
+import { withIslands } from '../lib/islandsQuery';
 import { ApiError, openStream } from './client';
 
 /** What a push event says changed; mirrors `PushKind` in the backend (`PushKindNames`). */
@@ -111,6 +112,8 @@ export interface EventStreamOptions {
   worldId: string;
   /** The client-local owner id (`X-Owner-Id`); the server prefers the account's own realm when signed in. */
   ownerId?: string;
+  /** The islands to subscribe to (`islands` query); fixed for the life of the stream, so a changed set means a new stream. */
+  islands?: readonly string[];
   /** One push event (not `ping`). */
   onEvent: (kind: PushKind) => void;
   /** The stream is up (headers arrived). */
@@ -133,7 +136,7 @@ export interface EventStream {
  * reconnect needs no further catch-up.
  */
 export function openEventStream(options: EventStreamOptions): EventStream {
-  const path = `/worlds/${encodeURIComponent(options.worldId)}/events`;
+  const path = withIslands(`/worlds/${encodeURIComponent(options.worldId)}/events`, options.islands);
   let closed = false;
   let connected = false;
   let attempt = 0;

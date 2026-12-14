@@ -197,6 +197,8 @@ let cameraHashTimer: ReturnType<typeof setTimeout> | undefined;
 // then would be a newer navigation and cancel it. Cleared once any navigation settles, so an aborted leave writes again.
 let leaving = false;
 function onCameraChange() {
+  const renderer = canvasRef.value?.renderer;
+  if (renderer) world.noteCameraView(renderer.cameraFrame);
   clearTimeout(cameraHashTimer);
   if (leaving) return;
   cameraHashTimer = setTimeout(writeCameraHash, CAMERA_HASH_DEBOUNCE_MS);

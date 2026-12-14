@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { withIslands } from '../lib/islandsQuery';
 import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
 import type { InboxKind } from '../lib/units/inbox';
@@ -421,10 +422,11 @@ export const api = {
   // caller's realm from (fog-gated: own settlements plus every explored
   // rival) — see CallerRealmResolver/ExploredAreaService. Omitting it (an
   // anonymous caller with no realm at all) just gets an empty list back.
-  listSettlements: (worldId: string, ownerId?: string) =>
-    request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
-  listRivalBuildings: (worldId: string, ownerId?: string) =>
-    request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
+  // `islands` narrows the read to those islands (`withIslands`); absent reads everything the caller has seen.
+  listSettlements: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<SettlementSummary[]>(withIslands(`/worlds/${worldId}/settlements`, islands), { headers: ownerHeader(ownerId) }),
+  listRivalBuildings: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<RivalBuilding[]>(withIslands(`/worlds/${worldId}/rival-buildings`, islands), { headers: ownerHeader(ownerId) }),
   getClaimHolders: (worldId: string, ownerId?: string) =>
     request<ClaimHoldersResponse>(`/worlds/${worldId}/claim-holders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildOrders: (worldId: string, ownerId?: string) =>

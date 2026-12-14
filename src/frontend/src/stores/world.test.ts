@@ -1239,7 +1239,7 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBe('palisade');
     expect(store.model.rivalBuildingOwner(4, 1)).toBe('user-rival');
-    expect(listRivalBuildings).toHaveBeenCalledWith('world-1', undefined);
+    expect(listRivalBuildings).toHaveBeenCalledWith('world-1', undefined, []);
 
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBeUndefined();
@@ -5237,5 +5237,71 @@ describe('useWorldStore push stream', () => {
     store.ownerId = 'player-1';
     store.startEventStream();
     expect(openEventStream).not.toHaveBeenCalled();
+  });
+});
+
+describe('useWorldStore island subscription', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function liveStore() {
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    store.resetPerWorldCaches();
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    // Two islands far apart; the camera frames one at a time.
+    store.model.setIslands([
+      { id: 'near', name: 'Near', q: 0, r: 0 },
+      { id: 'far', name: 'Far', q: 100000, r: 0 },
+    ]);
+    store.myRealms = [{ islandId: 'own-island' } as never];
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    return store;
+  }
+
+  const frameOn = (x: number, y: number) => ({ camera: { x, y, zoom: 1 }, viewport: { width: 800, height: 600 } });
+
+  it('opens the stream and reads with the own islands, then reopens when a new island comes into view', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    store.startEventStream();
+    expect(openEventStream.mock.calls.at(-1)![0].islands).toEqual(['own-island']);
+
+    await store.refreshWorldSettlements();
+    expect(listSettlements).toHaveBeenLastCalledWith('world-1', 'player-1', ['own-island']);
+    expect(listRivalBuildings).toHaveBeenLastCalledWith('world-1', 'player-1', ['own-island']);
+
+    // Camera rests on the island at the origin (its grid centre is near (84, 22)): one reopen, after the debounce.
+    store.noteCameraView(frameOn(84, 22));
+    store.noteCameraView(frameOn(84, 22));
+    expect(openEventStream).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(openEventStream).toHaveBeenCalledTimes(2);
+    expect(closeEventStream).toHaveBeenCalledTimes(1);
+    expect(openEventStream.mock.calls.at(-1)![0].islands).toEqual(['near', 'own-island']);
+
+    // The same island again changes nothing.
+    store.noteCameraView(frameOn(84, 22));
+    vi.advanceTimersByTime(1000);
+    expect(openEventStream).toHaveBeenCalledTimes(2);
+
+    await store.refreshWorldSettlements();
+    expect(listSettlements).toHaveBeenLastCalledWith('world-1', 'player-1', ['near', 'own-island']);
+    store.stopEventStream();
+  });
+
+  it('forgets the shown islands when the world changes', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    store.noteCameraView(frameOn(84, 22));
+    vi.advanceTimersByTime(1000);
+    expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
+    store.resetPerWorldCaches();
+    store.myRealms = [];
+    expect(store.subscribedIslands()).toEqual([]);
   });
 });
