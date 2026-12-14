@@ -78,6 +78,28 @@ public class FoundingSettlementPersistenceTests(AppHostFixture fixture)
             $"/api/v1/worlds/{world.Id}/settlements", cancellationToken);
         Assert.Single(settlements!);
 
+        // Same condition as a bare Assert.Empty, but it prints what actually
+        // arrived. Assert.Empty truncates the collection in its message
+        // ("Collection: [\"Failed to load resource: the server responded
+        // with\"···]"), which for a console error is the half that carries no
+        // information at all — the status code and the failing URL are in the
+        // part it cuts off, so a CI-only failure here could not be diagnosed
+        // without a round trip.
+        Assert.True(
+            consoleErrors.Count == 0,
+            $"Unexpected console errors: [{string.Join(" | ", consoleErrors)}]");
+
+        // The first player is done in the browser, so their page closes before
+        // the second player's loads. Left open, it keeps drawing its map on the
+        // browser's one GPU process (software GL in CI), and the second
+        // founding's first settled frames compile shaders and upload textures
+        // through that same process. With it open, the second founding's camera
+        // ease took about twice as long locally, and on CI it ran past
+        // FoundStartingSettlementAsync's 15 s settled-camera wait (always the
+        // second player, never the first). ReportsModalTests closes each
+        // phase's context for the same reason.
+        await page.Context.CloseAsync();
+
         // Regression coverage for bootstrapLiveWorld() joining the wrong
         // (or no) world for a second player: a fresh browser context, like
         // a second person opening the site in another window, with its own
@@ -110,16 +132,8 @@ public class FoundingSettlementPersistenceTests(AppHostFixture fixture)
             .Union(settlementsForSecondOwner!.Select(s => s.Id));
         Assert.Equal(2, distinctSettlementIds.Count());
 
-        // Same condition as a bare Assert.Empty, but it prints what actually
-        // arrived. Assert.Empty truncates the collection in its message
-        // ("Collection: [\"Failed to load resource: the server responded
-        // with\"···]"), which for a console error is the half that carries no
-        // information at all — the status code and the failing URL are in the
-        // part it cuts off, so a CI-only failure here could not be diagnosed
-        // without a round trip.
         Assert.True(
-            consoleErrors.Count == 0,
-            $"Unexpected console errors: [{string.Join(" | ", consoleErrors)}]");
-        Assert.Empty(secondPageConsoleErrors);
+            secondPageConsoleErrors.Count == 0,
+            $"Unexpected console errors on the second player's page: [{string.Join(" | ", secondPageConsoleErrors)}]");
     }
 }

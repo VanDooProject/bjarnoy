@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Trade;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -72,12 +73,12 @@ public sealed record TradeCancelResult(TradeCancelOutcome Outcome, TradeOfferEnt
 /// </para>
 /// </remarks>
 public sealed class TradeService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     LinkedGroupLoader groups,
     ILogger<TradeService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly LinkedGroupLoader _groups = groups;
     private readonly ILogger<TradeService> _logger = logger;
@@ -137,6 +138,7 @@ public sealed class TradeService(
             State = TradeOfferState.Open,
         };
         _dbContext.TradeOffers.Add(entity);
+        _dbContext.Outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Trade);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -181,6 +183,7 @@ public sealed class TradeService(
         };
         session.Apply(settlementId, refunded);
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
+        _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -264,6 +267,8 @@ public sealed class TradeService(
         var toAcceptorEntity = ToEntity(decision.ToAcceptor!);
         var toPosterEntity = ToEntity(decision.ToPoster!);
         _dbContext.Shipments.AddRange(toAcceptorEntity, toPosterEntity);
+        _dbContext.Outbox.Add(acceptorSession.Anchor.WorldId, acceptorSession.Anchor.OwnerId, PushKind.Trade);
+        _dbContext.Outbox.Add(posterSession.Anchor.WorldId, posterSession.Anchor.OwnerId, PushKind.Trade);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -365,20 +370,21 @@ public sealed class TradeService(
     /// null) as arrived once their carts have walked the whole way: the cargo is lost, nothing is deposited anywhere
     /// (<c>docs/design/economy.md</c>). Their carts still walk home as usual.
     /// </summary>
-    private async Task SettleLostShipmentsAsync(Guid settlementId, CancellationToken cancellationToken)
+    /// <returns>How many shipments were marked as arrived.</returns>
+    public async Task<int> SettleLostShipmentsAsync(Guid settlementId, CancellationToken cancellationToken = default)
     {
         var lost = await _dbContext.Shipments
             .Where(s => s.FromSettlementId == settlementId && s.ToSettlementId == null && s.DeliveredAt == null)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (lost.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return;
+            return 0;
         }
 
         // ArrivesAt is compared client-side, as in SettleDeliveriesAsync.
@@ -390,10 +396,14 @@ public sealed class TradeService(
 
         if (arrived.Count > 0)
         {
+            // The sender's shipments list shows its cargo as arrived.
+            _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
             await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             _logger.LogInformation(
                 "Settlement {Id}: {Count} shipment(s) arrived at a settlement that no longer exists; their cargo is lost.", settlementId, arrived.Count);
         }
+
+        return arrived.Count;
     }
 
     /// <summary>
@@ -402,7 +412,7 @@ public sealed class TradeService(
     /// that finds nothing due writes nothing, like every other lazy settle
     /// in this codebase.
     /// </summary>
-    public async Task SettleDeliveriesAsync(Guid settlementId, CancellationToken cancellationToken = default)
+    public async Task<int> SettleDeliveriesAsync(Guid settlementId, CancellationToken cancellationToken = default)
     {
         // Nothing in transit to this settlement: nothing to load or settle.
         var inbound = await _dbContext.Shipments
@@ -410,13 +420,13 @@ public sealed class TradeService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (inbound.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return;
+            return 0;
         }
 
         var now = session.Now;
@@ -425,7 +435,7 @@ public sealed class TradeService(
         var due = inbound.Where(s => s.ArrivesAt <= now).ToList();
         if (due.Count == 0)
         {
-            return;
+            return 0;
         }
 
         // The cargo goes into the linked realm's shared stock.
@@ -461,6 +471,19 @@ public sealed class TradeService(
             offer.Version = Guid.NewGuid();
         }
 
+        // The receiver's shipments list changed, and so did the sender's (its cargo is now delivered).
+        _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
+        var senderIds = due.Select(s => s.FromSettlementId).Distinct().ToList();
+        var senderOwners = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => senderIds.Contains(s.Id))
+            .Select(s => s.OwnerId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var senderOwner in senderOwners)
+        {
+            _dbContext.Outbox.Add(session.Anchor.WorldId, senderOwner, PushKind.Trade);
+        }
+
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("Settlement {Id} received {Count} shipment(s).", settlementId, due.Count);
@@ -469,6 +492,8 @@ public sealed class TradeService(
         {
             await TryCompleteOfferAsync(offerId, cancellationToken).ConfigureAwait(false);
         }
+
+        return due.Count;
     }
 
     /// <summary>
@@ -539,21 +564,25 @@ public sealed class TradeService(
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Flips this settlement's overdue open offers to Expired and refunds their escrow.</summary>
-    private async Task SettleExpiriesAsync(Guid settlementId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Flips this settlement's overdue open offers to Expired and refunds their escrow. Also called by the due scheduler when an
+    /// offer's time is up.
+    /// </summary>
+    /// <returns>How many offers expired.</returns>
+    public async Task<int> SettleExpiriesAsync(Guid settlementId, CancellationToken cancellationToken)
     {
         var open = await _dbContext.TradeOffers
             .Where(o => o.PosterSettlementId == settlementId && o.State == TradeOfferState.Open)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (open.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return;
+            return 0;
         }
 
         var now = session.Now;
@@ -562,7 +591,7 @@ public sealed class TradeService(
         var overdue = open.Where(o => o.ExpiresAt <= now).ToList();
         if (overdue.Count == 0)
         {
-            return;
+            return 0;
         }
 
         // The escrow goes back into the linked realm's shared stock.
@@ -578,7 +607,9 @@ public sealed class TradeService(
 
         session.Apply(settlementId, settled);
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
+        _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return overdue.Count;
     }
 
     private static ShipmentEntity ToEntity(Shipment shipment) => new()

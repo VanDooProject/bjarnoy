@@ -65,10 +65,11 @@ export const router = createRouter({
       component: () => import('../views/SimulatorView.vue'),
       meta: { requiresAuth: true },
     },
-    // Messages is a window over the game now (lib/modalRoute.ts); the old pages' links keep working. The auth guard asks for a
-    // login on the way (`windowRequiresAuth`).
+    // Messages is a window over the game now (lib/modalRoute.ts); `/messages` and `/messages/<conversationId>` open it. The old
+    // `/messages/<userId>` links are gone with the per-player conversations: an id that is no conversation shows "No such
+    // conversation". The auth guard asks for a login on the way (`windowRequiresAuth`).
     { path: '/messages', redirect: { path: '/settlement', query: { messages: null } } },
-    { path: '/messages/:userId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.userId) } }) },
+    { path: '/messages/:conversationId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.conversationId) } }) },
     {
       path: '/impressum',
       name: 'impressum',

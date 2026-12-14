@@ -26,6 +26,8 @@ export interface ConstructionDial {
   state: 'building' | 'queued' | 'pending';
   /** 1-based place among the queued (non-pending) orders in queue order; null unless `state` is `queued`. */
   queuePosition: number | null;
+  /** The order razes the building: its elapsed arc runs counter-clockwise. */
+  raze?: boolean;
   /**
    * `Date.now()`-epoch ms the server refused the build this pending dial
    * stood for: the dial plays `dialRejectFrame` from then and is pruned.
@@ -64,7 +66,7 @@ export function constructionDialsFromQueue(queue: BuildOrderResponse[], fetchedA
     const key = `${o.q},${o.r}`;
     const existing = byHex.get(key);
     if (existing && (existing.building || !building)) continue;
-    byHex.set(key, { dial: { coord: { q: o.q, r: o.r }, startMs, endMs, state, queuePosition }, building });
+    byHex.set(key, { dial: { coord: { q: o.q, r: o.r }, startMs, endMs, state, queuePosition, raze: o.kind === 'raze' }, building });
   }
   return [...byHex.values()].map((e) => e.dial);
 }

@@ -9,6 +9,7 @@ import type {
   ResourceLine,
 } from '../../api/types';
 import { i18n } from '../../i18n';
+import { battleOutcomeWord, missionWord } from './outcomeWords';
 
 /** A readable label for a wire building-type name, falling back to the raw value for anything unmapped. */
 export function buildingLabel(type: string): string {
@@ -22,7 +23,7 @@ export function buildingLabel(type: string): string {
  * phase 7, another player's dispatch), so it's labelled rather than assumed.
  */
 export function missionLabel(mission: string): string {
-  return mission === 'raid' ? i18n.global.t('hud.battleReport.missionRaid') : i18n.global.t('hud.battleReport.missionAttack');
+  return missionWord(mission);
 }
 
 /** True when the settlement on `viewerSide` of this report came out on top. */
@@ -32,7 +33,7 @@ export function isVictoryFor(report: { winner: string }, viewerSide: 'attacker' 
 
 /** `"Victory"` / `"Defeat"` from the given side's point of view. */
 export function outcomeLabel(report: { winner: string }, viewerSide: 'attacker' | 'defender'): string {
-  return isVictoryFor(report, viewerSide) ? i18n.global.t('hud.battleReport.victory') : i18n.global.t('hud.battleReport.defeat');
+  return battleOutcomeWord(isVictoryFor(report, viewerSide));
 }
 
 /** Sum of every resource in a loot line — a single "how much was taken" number for a summary row. */

@@ -68,8 +68,6 @@ public class SettlementEntity
     /// </summary>
     public Guid UserId { get; set; }
 
-    public UserEntity? Owner { get; set; }
-
     /// <summary>Hex the longhouse stands on.</summary>
     public int CentreQ { get; set; }
 
@@ -169,6 +167,13 @@ public class SettlementEntity
         return army.HomeSpot;
     }
 
+    /// <summary>This settlement as <see cref="FleetDocking"/> sees it (the buildings must be loaded).</summary>
+    public FleetDockSite ToDockSite()
+    {
+        var working = Buildings.Where(b => b.Type.IsDock() && b.OutsideRealmSince == null).Select(b => new HexCoord(b.Q, b.R)).ToList();
+        return new FleetDockSite(Id, OwnerId, UserId, new HexCoord(CentreQ, CentreR), working.Count > 0, working);
+    }
+
     /// <summary>
     /// Rebuilds the domain aggregate from the stored columns. <paramref name="terrainAt"/> tells whether the centre can harbour
     /// ships (<see cref="Settlement.CentreHarboursShips"/>, never stored); without it the centre does not.
@@ -230,16 +235,7 @@ public class SettlementEntity
         ],
         TrainingQueue =
         [
-            .. TrainingQueue.OrderBy(o => o.StartedAt).Select(o => new TrainingOrder
-            {
-                Id = o.Id,
-                BuildingCoord = new HexCoord(o.BuildingQ, o.BuildingR),
-                UnitType = o.UnitType,
-                Count = o.Count,
-                StartedAt = o.StartedAt,
-                PerUnitDuration = o.PerUnitDuration,
-                Delivered = o.Delivered,
-            }),
+            .. TrainingQueue.OrderBy(o => o.StartedAt).Select(o => o.ToDomain()),
         ],
         Feast = FeastStartedAt is { } startedAt && FeastEndsAt is { } endsAt
             ? new Feast(startedAt, endsAt, FeastRenownGain)
@@ -634,6 +630,18 @@ public class TrainingOrderEntity
 
     /// <summary>How many units of this order already joined the garrison.</summary>
     public int Delivered { get; set; }
+
+    /// <summary>The domain value of this order (its <see cref="TrainingOrder.NextUnitAt"/> is when the next unit finishes).</summary>
+    public TrainingOrder ToDomain() => new()
+    {
+        Id = Id,
+        BuildingCoord = new HexCoord(BuildingQ, BuildingR),
+        UnitType = UnitType,
+        Count = Count,
+        StartedAt = StartedAt,
+        PerUnitDuration = PerUnitDuration,
+        Delivered = Delivered,
+    };
 }
 
 /// <summary>

@@ -46,14 +46,14 @@ public enum FieldBattleOutcome
 /// minimal-surprise call given the rest of this codebase's "no background
 /// job, compute on read" design.
 /// </remarks>
-public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBattleService> logger)
+public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBattleService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly ILogger<FieldBattleService> _logger = logger;
 
     /// <summary>
     /// Checks <paramref name="army"/> (already settled to <paramref name="now"/>
-    /// by the caller, and still tracked by this same <see cref="GameDbContext"/>)
+    /// by the caller, and still tracked by this same <see cref="WorldDbContext"/>)
     /// for an in-flight interception that has already happened as of
     /// <paramref name="now"/>, and resolves it if so.
     /// </summary>
@@ -151,7 +151,7 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
         }
 
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
-        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, cancellationToken).ConfigureAwait(false);
+        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, now, cancellationToken).ConfigureAwait(false);
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var walls = await WorldBridges.RouteIndexAsync(

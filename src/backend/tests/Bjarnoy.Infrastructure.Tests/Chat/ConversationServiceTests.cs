@@ -15,7 +15,8 @@ public sealed class ConversationServiceTests : IDisposable
 
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _db;
+    private readonly WorldDbContext _db;
+    private readonly GameDbContext _account;
     private readonly TestTimeProvider _clock = new(T0);
     private readonly ConversationService _service;
 
@@ -25,20 +26,22 @@ public sealed class ConversationServiceTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
-        _service = new ConversationService(_db, _clock, null!, new UserPlayerDirectory(_db));
+        _db = new WorldDbContext(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
+        _account = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+        _service = new ConversationService(_db, _clock, null!, new UserPlayerDirectory(_account));
     }
 
     public void Dispose()
     {
         _db.Dispose();
+        _account.Dispose();
         _postgres.DropDatabase(_connectionString);
     }
 
     private async Task<Guid> UserAsync(string name)
     {
         var user = new UserEntity { UserName = name, NormalizedUserName = name.ToUpperInvariant(), PasswordHash = "x" };
-        _db.Users.Add(user);
+        _db.AddUsers(user);
         await _db.SaveChangesAsync(Ct);
         return user.Id;
     }

@@ -17,6 +17,7 @@ import {
   type BuildingHudInput,
   type HudRow,
 } from './buildingHud';
+import { makePendingOrder } from './pendingBuild';
 import { DIAL_FINISH_MS, DIAL_MIN_LABEL_PX, DIAL_REJECT_MS, dialLevelFontPx, dialRadiusPx, dialScale, type ConstructionDial } from '../map/constructionDial';
 
 const stock = (o: Partial<Record<'wood' | 'stone' | 'food' | 'iron', number>> = {}) => ({ wood: 0, stone: 0, food: 0, iron: 0, ...o });
@@ -126,16 +127,44 @@ describe('upgrade state', () => {
   });
 
   it('is max at the type ceiling, with a full ring', () => {
-    const vm = buildingHudViewModel(input({ type: 'tower', level: 5 }));
-    expect(vm.maxLevel).toBe(5);
+    const vm = buildingHudViewModel(input({ type: 'tower', level: 25 }));
+    expect(vm.maxLevel).toBe(25);
     expect(vm.upgrade.state).toBe('max');
     expect(vm.dial).toMatchObject({ ring: 'max', progress: 1 });
   });
 
-  it('stays ready when affordable but the hex waits behind another order', () => {
+  it('is about the waiting order, not the next level, while the hex has one', () => {
     const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3), def(4)], queue: [order({ state: 'waiting' })] }));
-    expect(vm.upgrade.state).toBe('ready');
-    expect(vm.dial.ring).toBe('ready');
+    expect(vm.upgrade).toMatchObject({ state: 'queued', targetLevel: 3, startsInSeconds: 0 });
+    expect(vm.dial.ring).toBe('upgrading');
+  });
+
+  it('shows a waiting upgrade and when it starts, not the level after it', () => {
+    // The bug: a Longhouse queued to 12 behind six running orders read "↑ 4m", the time until level 13 is affordable.
+    const longhouseDefs = Array.from({ length: 30 }, (_, i) => def(i + 1, { type: 'longhouse' }));
+    const running = [19, 20, 20, 21, 21, 21].map((left, i) => order({ id: `b${i}`, q: 10 + i, r: 0, completesInSeconds: left }));
+    const waiting = order({ id: 'lh', building: 'longhouse', targetLevel: 12, state: 'waiting', slotCost: 5, completesInSeconds: null });
+    const vm = buildingHudViewModel(
+      input({
+        type: 'longhouse',
+        level: 11,
+        definitions: longhouseDefs,
+        queue: [...running, waiting],
+        available: stock(),
+        construction: { slots: 6, slotsUsed: 6, maxWaitingOrders: 6, waitingOrders: 1 },
+      }),
+    );
+    expect(vm.upgrade).toMatchObject({ state: 'queued', targetLevel: 12, startsInSeconds: 21 });
+    expect(vm.upgrade.affordableInSeconds).toBeUndefined();
+    expect(rowsFor(vm, 'near', { premium: true })[0]).toMatchObject({ kind: 'upgrade', state: 'queued', targetLevel: 12, startsInSeconds: 21 });
+    // The estimate counts down between polls.
+    expect(ageViewModel(vm, { queue: 5, training: 0, feast: 0 }).upgrade.startsInSeconds).toBe(16);
+  });
+
+  it('gives no start time for a just-clicked order the server has not accepted yet', () => {
+    const pending = makePendingOrder('lumberjack', { q: 1, r: 2 }, 'build', 3);
+    const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3), def(4)], queue: [pending] }));
+    expect(vm.upgrade).toMatchObject({ state: 'queued', targetLevel: 3, startsInSeconds: null });
   });
 
   it('wears the crown only on a maxed Longhouse', () => {

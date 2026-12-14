@@ -328,12 +328,12 @@ public sealed record SettlementResponse(
     /// <see cref="Build"/>.
     /// </summary>
     public static async Task<SettlementResponse> ForOwnerAsync(
-        GameDbContext db, SettlementEntity entity, GameClock clock, DateTimeOffset gameNow, CancellationToken ct)
+        WorldDbContext db, IPlayerDirectory players, SettlementEntity entity, GameClock clock, DateTimeOffset gameNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entity);
 
-        var session = await new LinkedGroupLoader(db, TimeProvider.System, new UserPlayerDirectory(db)).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
+        var session = await new LinkedGroupLoader(db, TimeProvider.System, players, new WorldClaims(db)).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Settlement {entity.Id} no longer exists.");
         return Build(session, entity.Id, clock, gameNow);
     }
@@ -440,7 +440,9 @@ public sealed record SettlementResponse(
             [.. store.Realm.SettlementIds
                 .OrderBy(other => other == entity.Id ? 0 : 1)
                 .Select(other => new RealmMemberResponse(
-                    other, [.. store.Realm.DiscsOf(other).Select(d => new ClaimDiscResponse(d.Centre.Q, d.Centre.R, d.Radius))]))],
+                    other,
+                    [.. store.Realm.DiscsOf(other).Select(d => new ClaimDiscResponse(d.Centre.Q, d.Centre.R, d.Radius))],
+                    HexRunResponse.From(store.Realm.HeldHexesOf(other))))],
             realmId,
             [.. component]);
     }
@@ -461,7 +463,10 @@ public sealed record GarrisonSpotResponse(
 public sealed record ClaimDiscResponse(int Q, int R, int Radius);
 
 /// <summary>One settlement of the owner's realm and the connected claim discs it contributes (longhouse disc first).</summary>
-public sealed record RealmMemberResponse(Guid SettlementId, IReadOnlyList<ClaimDiscResponse> Discs);
+/// <param name="SettlementId">The settlement.</param>
+/// <param name="Discs">Its connected claim discs (vision and previews), longhouse disc first.</param>
+/// <param name="Held">The hexes it holds (<c>docs/tech/realm-claims.md</c>): the part of its discs the realm owns under the first-claim rule.</param>
+public sealed record RealmMemberResponse(Guid SettlementId, IReadOnlyList<ClaimDiscResponse> Discs, IReadOnlyList<HexRunResponse> Held);
 
 /// <param name="Running">Whether game time is advancing.</param>
 /// <param name="AcceptsCommands">Whether new actions are being taken.</param>
@@ -621,7 +626,7 @@ public static class SettlementRelations
     /// everything that is not theirs is a rival. Loads the guild data once, not per settlement.
     /// </summary>
     public static async Task<Func<SettlementEntity, string>> ForCallerAsync(
-        GameDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
+        WorldDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(isMine);
         var relationOfUser = await OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
@@ -634,7 +639,7 @@ public static class SettlementRelations
     /// key a client colours by when it must not learn the owner's ids (a foreign army: <see cref="ForeignArmyResponse"/>).
     /// </summary>
     public static async Task<Func<Guid, string>> OfUserForCallerAsync(
-        GameDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
+        WorldDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
     {
         var guildRelation = callerUserId is not null
             ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)

@@ -2,7 +2,6 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { AdminActivityPage, SettlementPage } from './pages';
-import { openRingOnGuidedHex } from './helpers';
 import { layoutOverflow } from './support/geometry';
 
 // Second mobile-readiness sweep (after mobile.spec.ts): defects found by
@@ -37,7 +36,7 @@ for (const [name, viewport] of [
   ['portrait', PHONE],
   ['landscape', PHONE_LANDSCAPE],
 ] as const) {
-  test.describe(`admin shell on a phone, ${name}`, { tag: '@g2' }, () => {
+  test.describe(`admin shell on a phone, ${name}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
     // The admin header was one row (brand, seven tabs, world picker,
@@ -65,7 +64,7 @@ for (const [name, viewport] of [
   });
 }
 
-test.describe('ring menu labels on a phone', { tag: '@g2' }, () => {
+test.describe('ring menu labels on a phone', () => {
   test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
 
   // A long single word used to split mid-word inside its bubble
@@ -94,8 +93,8 @@ test.describe('ring menu labels on a phone', { tag: '@g2' }, () => {
       });
     }
     const settlement = await SettlementPage.openLanding(page);
-    await settlement.claimLandfall();
-    await openRingOnGuidedHex(settlement, chip);
+    await settlement.onboarding.claimLandfall();
+    await settlement.onboarding.openRingOnGuidedHex(chip);
     // The onboarding ring is the map's: Build, then a category, then its buildings. Check every layer.
     const broken: string[] = [];
     broken.push(...(await brokenLabels(page)));
@@ -169,22 +168,22 @@ async function brokenLabels(page: Page): Promise<string[]> {
     );
 }
 
-test.describe('touch wording on a phone', { tag: '@g2' }, () => {
+test.describe('touch wording on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // The onboarding told a phone player to "Click this plot" / "Click an
   // empty hex"; a touch screen gets "Tap" instead.
   test('the onboarding says tap, not click, on a touch screen', async ({ page }) => {
     const settlement = await SettlementPage.openLanding(page);
-    await expect(settlement.guidancePointer).toContainText('Tap this plot');
-    await expect(settlement.checklist).toContainText('Tap your plot to place it');
-    await settlement.claimLandfall();
-    await expect(settlement.checklist).toContainText('Tap an empty hex in your border');
+    await expect(settlement.onboarding.guidancePointer).toContainText('Tap this plot');
+    await expect(settlement.onboarding.checklist).toContainText('Tap your plot to place it');
+    await settlement.onboarding.claimLandfall();
+    await expect(settlement.onboarding.checklist).toContainText('Tap an empty hex in your border');
     await expect(page.locator('#app')).not.toContainText(/click/i);
   });
 });
 
-test.describe('account pages on a phone', { tag: '@g2' }, () => {
+test.describe('account pages on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // The phone tap-target rule made both footer links inline, so the short
@@ -201,15 +200,35 @@ test.describe('account pages on a phone', { tag: '@g2' }, () => {
   }
 });
 
-test.describe('messages on a phone', { tag: '@g2' }, () => {
+test.describe('messages on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
+  const message = { id: 'm1', conversationId: 'someone-else', senderUserId: 'someone-else', senderUserName: 'floki', senderDisplayName: null, body: 'hey there', sentAt: '2026-01-16T12:00:00Z', attachments: [], readAt: null, readReceiptVisible: false };
   const conversation = {
-    otherUserId: 'someone-else',
-    otherUserName: 'floki',
-    otherDisplayName: null,
+    id: 'someone-else',
+    kind: 'direct',
+    name: null,
+    guild: null,
+    otherUser: { id: 'someone-else', userName: 'floki', displayName: null },
+    membersPreview: [],
+    memberCount: 2,
     unreadCount: 0,
-    lastMessage: { id: 'm1', senderUserId: 'someone-else', recipientUserId: 'user-1', body: 'hey there', sentAt: '2026-01-16T12:00:00Z', readAt: null, readReceiptVisible: false },
+    createdAt: '2026-01-01T00:00:00Z',
+    lastMessage: { id: 'm1', senderUserId: 'someone-else', senderName: 'floki', bodyPreview: 'hey there', attachmentCount: 0, sentAt: '2026-01-16T12:00:00Z' },
+  };
+
+  // A guild member: the list holds the guild chat, which is what shows "New group" (a player in no guild has nobody to start one with).
+  const guildChat = {
+    id: 'guild-chat',
+    kind: 'guild',
+    name: null,
+    guild: { id: 'g1', name: 'Iron Oath', tag: 'IRN' },
+    otherUser: null,
+    membersPreview: [],
+    memberCount: 3,
+    unreadCount: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    lastMessage: { id: 'g1m', senderUserId: 'x', senderName: 'x', bodyPreview: 'hi', attachmentCount: 0, sentAt: '2026-01-15T12:00:00Z' },
   };
 
   // Messages is a window over the game (`?messages`): on a phone it shows the list first, a picked conversation replaces it, and
@@ -219,33 +238,34 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
     await adminAuth.loginAsPlayer('e2e-player');
     // A selected world, as the leaderboards spec seeds it. Nothing is founded, so the window opens over the landing page.
     await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
-    await page.route('**/api/v1/messages/conversations?*', (route) => route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } }));
-    await page.route('**/api/v1/messages/conversations/someone-else**', (route) => {
-      if (route.request().method() === 'POST') return route.fulfill({ json: { markedRead: 0 } });
-      return route.fulfill({ json: { items: [conversation.lastMessage], totalCount: 1, page: 1, pageSize: 50 } });
+    await page.route('**/api/v1/conversations**', (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith('/unread-count')) return route.fulfill({ json: { unread: 0 } });
+      if (pathname.endsWith('/read')) return route.fulfill({ json: { markedRead: 0 } });
+      if (pathname.endsWith('/messages')) return route.fulfill({ json: { items: [message], totalCount: 1, page: 1, pageSize: 50 } });
+      if (pathname.endsWith('/someone-else')) return route.fulfill({ json: conversation });
+      return route.fulfill({ json: { items: [conversation, guildChat], page: 1, pageSize: 20 } });
     });
-    await page.route('**/api/v1/profiles/someone-else', (route) =>
-      route.fulfill({ json: { id: 'someone-else', userName: 'floki', displayName: null, bio: null, createdAt: '2026-01-15T00:00:00Z', settlementCount: 1 } }),
-    );
     // The old pages' links still work: they land on the window (over the landing page here, nothing is founded yet).
     await page.goto('/messages');
     await expect(page).toHaveURL(/\/\?messages$/);
 
     const dialog = page.getByTestId('messages-modal');
-    await expect(dialog.getByTestId('conversation-row')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeVisible();
     await expect(dialog.getByTestId('conversation-thread')).toHaveCount(0);
+    await expectFullyInViewport(page, dialog.getByTestId('new-group-button'), 'new group button');
 
-    await dialog.getByTestId('conversation-row').click();
+    await dialog.getByTestId('conversation-row').filter({ hasText: 'floki' }).click();
     await expect(page).toHaveURL(/\/\?messages=someone-else$/);
     await expect(dialog.getByTestId('conversation-thread')).toBeVisible();
-    await expect(dialog.getByTestId('conversation-row')).toBeHidden();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeHidden();
     await expectFullyInViewport(page, dialog.locator('textarea'), 'composer');
 
     const back = dialog.getByRole('button', { name: 'Back' });
     await expectFullyInViewport(page, back, 'back chevron');
     await back.click();
     await expect(page).toHaveURL(/\/\?messages$/);
-    await expect(dialog.getByTestId('conversation-row')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeVisible();
 
     await back.click();
     await expect(page).not.toHaveURL(/messages/);
@@ -253,7 +273,7 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('docs top bar on a phone', { tag: '@g2' }, () => {
+test.describe('docs top bar on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // The compact bar ellipsised "I already have a realm" to "I already hav…";
@@ -266,7 +286,7 @@ test.describe('docs top bar on a phone', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('landscape phone gets the phone HUD', { tag: '@g2' }, () => {
+test.describe('landscape phone gets the phone HUD', () => {
   test.use({ viewport: PHONE_LANDSCAPE, hasTouch: true, isMobile: true });
 
   // 844px is wider than the phone breakpoint, so a phone held sideways got
@@ -290,7 +310,7 @@ test.describe('landscape phone gets the phone HUD', { tag: '@g2' }, () => {
 // top-left — the ☰ button, then one pill per resource — and the drawer opens
 // as a side sheet from the left. The settlement bubble moves to the right of
 // the rail; nothing of the HUD may span the top edge any more.
-test.describe('landscape rail HUD', { tag: '@g2' }, () => {
+test.describe('landscape rail HUD', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 
   async function box(locator: Locator, what: string) {
@@ -387,9 +407,9 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
   test('the account nudge stays on screen and the completion banner waits for it', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.openLanding(page);
-    await settlement.claimLandfall();
-    await settlement.placeGuidedBuildings();
-    const nudge = settlement.profileNudge;
+    await settlement.onboarding.claimLandfall();
+    await settlement.onboarding.placeGuidedBuildings();
+    const nudge = settlement.onboarding.profileNudge;
     await expect(nudge).toBeVisible();
     await expectFullyInViewport(page, nudge, 'profile nudge');
     const trigger = await box(page.getByTestId('returning-player-trigger'), 'jarl trigger');
@@ -397,10 +417,10 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
     expect(trigger.y).toBeLessThan(24);
     // The nudge is the one call to action while it is up; the completion
     // banner and its "Enter your settlement" follow once it is answered.
-    await expect(settlement.continueButton).toHaveCount(0);
+    await expect(settlement.onboarding.continueButton).toHaveCount(0);
     await nudge.getByTestId('profile-nudge-later').click();
-    await expect(settlement.continueButton).toBeVisible();
-    await expectFullyInViewport(page, settlement.continueButton, 'enter-settlement button');
+    await expect(settlement.onboarding.continueButton).toBeVisible();
+    await expectFullyInViewport(page, settlement.onboarding.continueButton, 'enter-settlement button');
   });
 
   // The landfall banner was a full-width card and the slim checklist docks
@@ -408,12 +428,12 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
   test('the landfall banner is a compact pill and the checklist sits in the corner', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.openLanding(page);
-    await settlement.claimLandfall();
+    await settlement.onboarding.claimLandfall();
     const viewport = page.viewportSize()!;
-    const banner = await box(settlement.banner.first(), 'landfall banner');
+    const banner = await box(settlement.onboarding.banner.first(), 'landfall banner');
     expect(banner.height, 'one line').toBeLessThanOrEqual(48);
     expect(banner.width).toBeLessThan(viewport.width * 0.7);
-    const tray = await box(settlement.checklist, 'checklist');
+    const tray = await box(settlement.onboarding.checklist, 'checklist');
     expect(viewport.height - (tray.y + tray.height), 'checklist bottom gap').toBeLessThanOrEqual(16);
     expect(viewport.width - (tray.x + tray.width), 'checklist right gap').toBeLessThanOrEqual(16);
   });
@@ -425,10 +445,10 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
     test('the guidance chip stays below the landfall banner', async ({ page }) => {
       test.setTimeout(MAP_SPEC_TIMEOUT_MS);
       const settlement = await SettlementPage.openLanding(page);
-      await settlement.claimLandfall();
-      const banner = settlement.banner.first();
+      await settlement.onboarding.claimLandfall();
+      const banner = settlement.onboarding.banner.first();
       await expect(banner).toBeVisible();
-      const chip = settlement.guidancePointer.locator('.chip');
+      const chip = settlement.onboarding.guidancePointer.locator('.chip');
       await expect(chip).toBeVisible();
       // One in-page read of both boxes per poll attempt. The map's render loop keeps the
       // main thread busy, so every Playwright box lookup waits for a frame; four of them in
@@ -475,7 +495,7 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('demo tag on a phone', { tag: '@g2' }, () => {
+test.describe('demo tag on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // Demo mode is local development only; on a phone it is a small "Demo"
