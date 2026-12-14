@@ -2638,9 +2638,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<long?>("BifrostLeadTimeTicks")
                         .HasColumnType("bigint");
 
-                    b.Property<long?>("BifrostStartAfterTicks")
-                        .HasColumnType("bigint");
-
                     b.Property<long?>("BifrostWakeIntervalTicks")
                         .HasColumnType("bigint");
 
@@ -2734,6 +2731,15 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<int>("MaxPlayers")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("MidgameAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MidgameStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MidgameStartedGameAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("integer");

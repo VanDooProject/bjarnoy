@@ -887,11 +887,34 @@ public sealed class WorldService(
         _dbContext.Islands.AsNoTracking().CountAsync(i => i.WorldId == worldId, cancellationToken);
 
     /// <summary>
-    /// Islands a player could settle: every island of the world that is not wasted. Wasted islands are the endgame
-    /// (Utgard), generated without start positions; green islands are the only ones that can carry a runestone and a hörgr.
+    /// The islands the midgame's hörgr can go on: not wasted (wasted islands are the endgame, Utgard) and without a settlement,
+    /// each with its share of land nobody has built on (1 for an island without buildings). The midgame starts in a running
+    /// world, so settled islands are listed too, marked as not free, for the admin's map.
     /// </summary>
-    public Task<int> GetFreeIslandCountAsync(Guid worldId, CancellationToken cancellationToken = default) =>
-        _dbContext.Islands.AsNoTracking().CountAsync(i => i.WorldId == worldId && !i.IsWasted, cancellationToken);
+    public async Task<IReadOnlyList<IslandSettlementState>> GetIslandSettlementStatesAsync(
+        Guid worldId, CancellationToken cancellationToken = default)
+    {
+        var islands = await _dbContext.Islands.AsNoTracking()
+            .Where(i => i.WorldId == worldId && !i.IsWasted)
+            .OrderBy(i => i.Index)
+            .Select(i => new { i.Id, i.Index, i.Name, Q = i.CentreQ, R = i.CentreR, i.TileCount })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var settled = (await _dbContext.Settlements.AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => s.IslandId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
+        var built = await _dbContext.PlacedBuildings.AsNoTracking()
+            .Where(b => b.Island!.WorldId == worldId)
+            .GroupBy(b => b.IslandId)
+            .Select(g => new { IslandId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.IslandId, x => x.Count, cancellationToken).ConfigureAwait(false);
+
+        return [.. islands.Select(i => new IslandSettlementState(
+            i.Id, i.Index, i.Name, i.Q, i.R,
+            !settled.Contains(i.Id),
+            i.TileCount <= 0 ? 0 : Math.Clamp(1.0 - (built.GetValueOrDefault(i.Id) / (double)i.TileCount), 0, 1)))];
+    }
 
     /// <summary>
     /// Settlement count per world, i.e. player count: one settlement per player
@@ -931,11 +954,11 @@ public sealed class WorldService(
         bool? hidden = null,
         bool? renownFollowsSpeed = null,
         MountainStyle? mountainStyle = null,
-        WorldStatus? status = null,
         int? runeCopies = null,
-        TimeSpan? bifrostStartAfter = null,
         TimeSpan? bifrostWakeInterval = null,
         TimeSpan? bifrostLeadTime = null,
+        bool hasMidgameAt = false,
+        DateTimeOffset? midgameAt = null,
         CancellationToken cancellationToken = default)
     {
         var world = await _dbContext.Worlds
@@ -946,19 +969,9 @@ public sealed class WorldService(
             return null;
         }
 
-        if (status is { } newStatus)
-        {
-            world.Status = newStatus;
-        }
-
         if (runeCopies is { } copies)
         {
             world.RuneCopies = copies;
-        }
-
-        if (bifrostStartAfter is { } startAfter)
-        {
-            world.BifrostStartAfterTicks = startAfter.Ticks;
         }
 
         if (bifrostWakeInterval is { } wakeInterval)
@@ -1020,6 +1033,11 @@ public sealed class WorldService(
         if (hasEndbossAt)
         {
             world.EndbossAt = endbossAt;
+        }
+
+        if (hasMidgameAt)
+        {
+            world.MidgameAt = midgameAt;
         }
 
         // Speed, clock and tuning changes alter what every player of the world sees.
@@ -1132,6 +1150,46 @@ public sealed class WorldService(
             _logger.LogInformation(
                 "World {WorldId} ({Name}) endboss triggered at {EndbossAt} (scanned at {Now}).",
                 world.Id, world.Name, world.EndbossAt, now);
+        }
+
+        return due;
+    }
+
+    /// <summary>
+    /// Starts the midgame of every world whose <see cref="WorldEntity.MidgameAt"/> has come and has not fired yet. Same scan as
+    /// <see cref="TriggerDueEndbossesAsync"/> and run by the same hosted service loop; <see cref="WorldEntity.MidgameStartedAt"/>
+    /// is the idempotency marker. Firing only records the start: hörgr placement and the Bifröst follow in later changes.
+    /// </summary>
+    /// <returns>The worlds whose midgame just started.</returns>
+    public async Task<IReadOnlyList<WorldEntity>> TriggerDueMidgamesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+
+        var due = await _dbContext.Worlds
+            .Where(w => w.MidgameAt.HasValue && !w.MidgameStartedAt.HasValue)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        due = [.. due.Where(w => w.MidgameAt!.Value <= now)];
+
+        if (due.Count == 0)
+        {
+            return [];
+        }
+
+        foreach (var world in due)
+        {
+            world.MidgameStartedAt = now;
+            world.MidgameStartedGameAt = world.ToClock().ToGameTime(now);
+            _dbContext.Outbox.AddBroadcast(world.Id, PushKind.Resync);
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var world in due)
+        {
+            _logger.LogInformation(
+                "World {WorldId} ({Name}) midgame started at {MidgameAt} (scanned at {Now}).",
+                world.Id, world.Name, world.MidgameAt, now);
         }
 
         return due;

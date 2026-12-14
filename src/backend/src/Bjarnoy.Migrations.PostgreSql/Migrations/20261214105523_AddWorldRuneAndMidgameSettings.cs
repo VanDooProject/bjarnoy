@@ -1,11 +1,12 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace Bjarnoy.Migrations.PostgreSql.Migrations
 {
     /// <inheritdoc />
-    public partial class AddWorldRuneSettings : Migration
+    public partial class AddWorldRuneAndMidgameSettings : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -17,15 +18,27 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<long>(
-                name: "BifrostStartAfterTicks",
+                name: "BifrostWakeIntervalTicks",
                 table: "worlds",
                 type: "bigint",
                 nullable: true);
 
-            migrationBuilder.AddColumn<long>(
-                name: "BifrostWakeIntervalTicks",
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "MidgameAt",
                 table: "worlds",
-                type: "bigint",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "MidgameStartedAt",
+                table: "worlds",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "MidgameStartedGameAt",
+                table: "worlds",
+                type: "timestamp with time zone",
                 nullable: true);
 
             migrationBuilder.AddColumn<int>(
@@ -43,11 +56,19 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                 table: "worlds");
 
             migrationBuilder.DropColumn(
-                name: "BifrostStartAfterTicks",
+                name: "BifrostWakeIntervalTicks",
                 table: "worlds");
 
             migrationBuilder.DropColumn(
-                name: "BifrostWakeIntervalTicks",
+                name: "MidgameAt",
+                table: "worlds");
+
+            migrationBuilder.DropColumn(
+                name: "MidgameStartedAt",
+                table: "worlds");
+
+            migrationBuilder.DropColumn(
+                name: "MidgameStartedGameAt",
                 table: "worlds");
 
             migrationBuilder.DropColumn(

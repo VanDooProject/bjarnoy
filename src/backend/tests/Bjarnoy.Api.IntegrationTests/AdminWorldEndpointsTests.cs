@@ -1417,7 +1417,6 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     private static readonly UpdateWorldSettingsRequest AllRuneSettings = new()
     {
         RuneCopies = 3,
-        BifrostStartAfterHours = 336,
         BifrostWakeIntervalHours = 12,
         BifrostLeadTimeHours = 48,
     };
@@ -1425,45 +1424,60 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     private async Task<HttpResponseMessage> PatchSettingsAsync(HttpClient client, Guid worldId, UpdateWorldSettingsRequest request) =>
         await client.PatchJsonAsync($"/api/v1/admin/worlds/{worldId}/settings", request, Ct);
 
+    private async Task<AdminWorldResponse> GetAdminWorldAsync(HttpClient client, Guid worldId)
+    {
+        var listed = await (await client.GetAsync("/api/v1/admin/worlds", Ct)).ReadStrictAsync<List<AdminWorldResponse>>(Ct);
+        return listed.Single(w => w.Id == worldId);
+    }
+
+    private async Task<IReadOnlyList<Guid>> TriggerDueMidgamesAsync()
+    {
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var worlds = scope.ServiceProvider.GetRequiredService<WorldService>();
+        return [.. (await worlds.TriggerDueMidgamesAsync(Ct)).Select(w => w.Id)];
+    }
+
     [Fact]
-    public async Task Activating_an_inactive_world_without_rune_settings_is_refused_and_names_each_missing_value()
+    public async Task Scheduling_the_midgame_without_rune_settings_is_refused_and_names_each_missing_value()
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
-        Assert.Equal(HttpStatusCode.OK, (await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { Status = "inactive" })).StatusCode);
 
-        var refused = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { Status = "active", RuneCopies = 3 });
+        var refused = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest
+        {
+            RuneCopies = 3,
+            MidgameAt = Optional<DateTimeOffset?>.Of(_fixture.Factory.Time.GetUtcNow()),
+        });
 
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         var body = await refused.Content.ReadAsStringAsync(Ct);
-        Assert.Contains("BifrostStartAfterHours", body, StringComparison.Ordinal);
         Assert.Contains("BifrostWakeIntervalHours", body, StringComparison.Ordinal);
         Assert.Contains("BifrostLeadTimeHours", body, StringComparison.Ordinal);
         Assert.DoesNotContain("\"RuneCopies\"", body, StringComparison.Ordinal);
 
-        // Refused means untouched: still inactive, and the copies sent with the refused request were not stored.
-        var listed = await (await client.GetAsync("/api/v1/admin/worlds", Ct)).ReadStrictAsync<List<AdminWorldResponse>>(Ct);
-        var stored = listed.Single(w => w.Id == world.Id);
-        Assert.Equal("inactive", stored.Status);
+        // Refused means untouched.
+        var stored = await GetAdminWorldAsync(client, world.Id);
+        Assert.Null(stored.MidgameAt);
         Assert.Null(stored.RuneCopies);
     }
 
     [Fact]
-    public async Task Activating_an_inactive_world_with_all_rune_settings_in_the_same_request_stores_them()
+    public async Task Scheduling_the_midgame_with_all_settings_in_the_same_request_stores_them_and_status_is_untouched()
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
-        await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { Status = "inactive" });
+        var at = _fixture.Factory.Time.GetUtcNow().AddHours(5);
 
-        var response = await PatchSettingsAsync(client, world.Id, AllRuneSettings with { Status = "active" });
+        var response = await PatchSettingsAsync(client, world.Id, AllRuneSettings with { MidgameAt = Optional<DateTimeOffset?>.Of(at) });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
         Assert.Equal("active", updated.Status);
+        Assert.Equal(at, updated.MidgameAt);
+        Assert.Null(updated.MidgameStartedAt);
         Assert.Equal(3, updated.RuneCopies);
-        Assert.Equal(336, updated.BifrostStartAfterHours);
         Assert.Equal(12, updated.BifrostWakeIntervalHours);
         Assert.Equal(48, updated.BifrostLeadTimeHours);
 
@@ -1474,34 +1488,104 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task Activating_an_inactive_world_uses_rune_settings_stored_earlier()
+    public async Task Scheduling_the_midgame_uses_rune_settings_stored_earlier_and_it_can_be_cancelled_before_it_starts()
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
-        await PatchSettingsAsync(client, world.Id, AllRuneSettings with { Status = "inactive" });
+        await PatchSettingsAsync(client, world.Id, AllRuneSettings);
+        var at = _fixture.Factory.Time.GetUtcNow().AddHours(5);
 
-        var response = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { Status = "active" });
+        var scheduled = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { MidgameAt = Optional<DateTimeOffset?>.Of(at) });
+        Assert.Equal(HttpStatusCode.OK, scheduled.StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("active", (await response.ReadStrictAsync<AdminWorldResponse>(Ct)).Status);
+        var cancelled = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { MidgameAt = Optional<DateTimeOffset?>.Of(null) });
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        Assert.Null((await cancelled.ReadStrictAsync<AdminWorldResponse>(Ct)).MidgameAt);
     }
 
     [Fact]
-    public async Task Rune_settings_can_be_changed_later_through_the_settings_patch_and_other_fields_leave_them_alone()
+    public async Task The_midgame_trigger_fires_exactly_once_at_its_instant_and_records_when()
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
+        var at = _fixture.Factory.Time.GetUtcNow().AddHours(1);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await PatchSettingsAsync(client, world.Id, AllRuneSettings with { MidgameAt = Optional<DateTimeOffset?>.Of(at) })).StatusCode);
 
-        var set = await PatchSettingsAsync(client, world.Id, AllRuneSettings);
-        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.DoesNotContain(world.Id, await TriggerDueMidgamesAsync());
+
+        _fixture.Factory.Time.Advance(TimeSpan.FromHours(2));
+        var firedAt = _fixture.Factory.Time.GetUtcNow();
+        Assert.Contains(world.Id, await TriggerDueMidgamesAsync());
+        Assert.DoesNotContain(world.Id, await TriggerDueMidgamesAsync());
+
+        // Read from the database: the admin token has expired with the clock moved on.
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
+        Assert.Equal(firedAt, row.MidgameStartedAt);
+        Assert.Equal(at, row.MidgameAt);
+        Assert.NotNull(row.MidgameStartedGameAt);
+    }
+
+    [Fact]
+    public async Task A_midgame_scheduled_for_now_fires_on_the_next_scan()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await PatchSettingsAsync(client, world.Id, AllRuneSettings with { MidgameAt = Optional<DateTimeOffset?>.Of(_fixture.Factory.Time.GetUtcNow()) })).StatusCode);
+
+        Assert.Contains(world.Id, await TriggerDueMidgamesAsync());
+    }
+
+    [Fact]
+    public async Task Once_the_midgame_has_started_its_instant_and_rune_settings_are_refused()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var now = _fixture.Factory.Time.GetUtcNow();
+        await PatchSettingsAsync(client, world.Id, AllRuneSettings with { MidgameAt = Optional<DateTimeOffset?>.Of(now) });
+        Assert.Contains(world.Id, await TriggerDueMidgamesAsync());
+
+        foreach (var request in new[]
+        {
+            new UpdateWorldSettingsRequest { MidgameAt = Optional<DateTimeOffset?>.Of(now.AddDays(1)) },
+            new UpdateWorldSettingsRequest { MidgameAt = Optional<DateTimeOffset?>.Of(null) },
+            new UpdateWorldSettingsRequest { RuneCopies = 9 },
+            new UpdateWorldSettingsRequest { BifrostWakeIntervalHours = 1 },
+            new UpdateWorldSettingsRequest { BifrostLeadTimeHours = 1 },
+        })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await PatchSettingsAsync(client, world.Id, request)).StatusCode);
+        }
+
+        var stored = await GetAdminWorldAsync(client, world.Id);
+        Assert.Equal(3, stored.RuneCopies);
+        Assert.Equal(now, stored.MidgameAt);
+
+        // Everything else stays editable.
+        Assert.Equal(HttpStatusCode.OK, (await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { SpeedFactor = 2 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rune_settings_can_be_changed_before_the_midgame_starts_and_other_fields_leave_them_alone()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        Assert.Equal(HttpStatusCode.OK, (await PatchSettingsAsync(client, world.Id, AllRuneSettings)).StatusCode);
 
         var changed = await (await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { RuneCopies = 5, BifrostLeadTimeHours = 24.5 }))
             .ReadStrictAsync<AdminWorldResponse>(Ct);
         Assert.Equal(5, changed.RuneCopies);
         Assert.Equal(24.5, changed.BifrostLeadTimeHours);
-        Assert.Equal(336, changed.BifrostStartAfterHours);
+        Assert.Equal(12, changed.BifrostWakeIntervalHours);
 
         var other = await (await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { SpeedFactor = 2 }))
             .ReadStrictAsync<AdminWorldResponse>(Ct);
@@ -1509,29 +1593,28 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task A_world_that_never_got_rune_settings_reports_them_as_not_set_and_stays_active()
+    public async Task A_world_without_a_midgame_reports_the_settings_as_not_set()
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
 
-        var listed = await (await client.GetAsync("/api/v1/admin/worlds", Ct)).ReadStrictAsync<List<AdminWorldResponse>>(Ct);
-        var stored = listed.Single(w => w.Id == world.Id);
+        var stored = await GetAdminWorldAsync(client, world.Id);
 
-        Assert.Equal("active", stored.Status);
         Assert.Null(stored.RuneCopies);
-        Assert.Null(stored.BifrostStartAfterHours);
         Assert.Null(stored.BifrostWakeIntervalHours);
         Assert.Null(stored.BifrostLeadTimeHours);
+        Assert.Null(stored.MidgameAt);
+        Assert.Null(stored.MidgameStartedAt);
     }
 
     [Theory]
-    [InlineData(0, 1, 1, 1, "RuneCopies")]
-    [InlineData(1, 1, 1, 1, "RuneCopies")]
-    [InlineData(2, 0, 1, 1, "BifrostStartAfterHours")]
-    [InlineData(2, 1, -1, 1, "BifrostWakeIntervalHours")]
-    [InlineData(2, 1, 1, 0, "BifrostLeadTimeHours")]
-    public async Task Rune_settings_below_the_rules_are_rejected(int copies, double start, double interval, double lead, string field)
+    [InlineData(0, 1, 1, "RuneCopies")]
+    [InlineData(1, 1, 1, "RuneCopies")]
+    [InlineData(2, 0, 1, "BifrostWakeIntervalHours")]
+    [InlineData(2, -1, 1, "BifrostWakeIntervalHours")]
+    [InlineData(2, 1, 0, "BifrostLeadTimeHours")]
+    public async Task Rune_settings_below_the_rules_are_rejected(int copies, double interval, double lead, string field)
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
@@ -1540,7 +1623,6 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
         var response = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest
         {
             RuneCopies = copies,
-            BifrostStartAfterHours = start,
             BifrostWakeIntervalHours = interval,
             BifrostLeadTimeHours = lead,
         });
@@ -1550,23 +1632,12 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task An_unknown_status_is_rejected()
+    public async Task The_midgame_suggestion_lists_the_islands_free_or_settled_without_wasted_ones_and_follows_the_expected_players()
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
-
-        var response = await PatchSettingsAsync(client, world.Id, new UpdateWorldSettingsRequest { Status = "full" });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task The_rune_suggestion_counts_free_islands_without_wasted_ones_and_follows_the_expected_players()
-    {
-        using var client = _fixture.CreateClient();
-        var world = await CreateWorldAsync(client);
-        Authorize(client, await CreateAdminTokenAsync(client));
+        var settlement = await FoundSettlementAsync(client, world);
 
         await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
         {
@@ -1575,30 +1646,28 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
             await db.SaveChangesAsync(Ct);
         }
 
-        int green;
-        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
-        {
-            green = await scope.ServiceProvider.GetRequiredService<GameDbContext>()
-                .Islands.CountAsync(i => i.WorldId == world.Id && !i.IsWasted, Ct);
-        }
-
         var response = await client.GetAsync($"/api/v1/admin/worlds/{world.Id}/rune-settings/suggestion?expectedPlayers=1000", Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var suggestion = await response.ReadStrictAsync<RuneSettingsSuggestionResponse>(Ct);
-        Assert.Equal(green, suggestion.FreeIslands);
+        Assert.DoesNotContain(suggestion.Islands, i => i.Name == "Wasted one");
+        var settled = Assert.Single(suggestion.Islands, i => !i.Free);
+        Assert.Equal(settlement.IslandId, settled.Id);
+        Assert.InRange(settled.FreeLandShare, 0, 1);
+        Assert.All(suggestion.Islands.Where(i => i.Free), i => Assert.Equal(1, i.FreeLandShare));
+        var free = suggestion.Islands.Count(i => i.Free);
+        Assert.Equal(free, suggestion.FreeIslands);
         Assert.Equal(1000, suggestion.ExpectedPlayers);
-        Assert.Equal(green / 48, suggestion.CopiesByIslands);
+        Assert.Equal(free / 48, suggestion.CopiesByIslands);
         Assert.Equal(5, suggestion.CopiesByPlayers);
-        Assert.Equal(Math.Max(2, Math.Min(green / 48, 5)), suggestion.RecommendedCopies);
+        Assert.Equal(Math.Max(2, Math.Min(free / 48, 5)), suggestion.RecommendedCopies);
         Assert.Equal(2, suggestion.MinCopies);
-        Assert.Equal(336, suggestion.DefaultBifrostStartAfterHours);
         Assert.Equal(12, suggestion.DefaultBifrostWakeIntervalHours);
         Assert.Equal(48, suggestion.DefaultBifrostLeadTimeHours);
     }
 
     [Fact]
-    public async Task The_rune_suggestion_is_admin_only_404s_for_an_unknown_world_and_refuses_negative_players()
+    public async Task The_midgame_suggestion_is_admin_only_404s_for_an_unknown_world_and_refuses_negative_players()
     {
         using var anonymous = _fixture.CreateClient();
         var world = await CreateWorldAsync(anonymous);

@@ -30,9 +30,10 @@ public sealed record AdminWorldResponse(
     WorldGenerationSettingsResponse Generation,
     string? CreationError,
     int? RuneCopies,
-    double? BifrostStartAfterHours,
     double? BifrostWakeIntervalHours,
-    double? BifrostLeadTimeHours)
+    double? BifrostLeadTimeHours,
+    DateTimeOffset? MidgameAt,
+    DateTimeOffset? MidgameStartedAt)
 {
     private static double? ToHours(long? ticks) => ticks is { } t ? TimeSpan.FromTicks(t).TotalHours : null;
 
@@ -64,9 +65,10 @@ public sealed record AdminWorldResponse(
             WorldGenerationSettingsResponse.From(world.ToGenerationOptions()),
             world.CreationError,
             world.RuneCopies,
-            ToHours(world.BifrostStartAfterTicks),
             ToHours(world.BifrostWakeIntervalTicks),
-            ToHours(world.BifrostLeadTimeTicks));
+            ToHours(world.BifrostLeadTimeTicks),
+            world.MidgameAt,
+            world.MidgameStartedAt);
     }
 }
 
@@ -223,25 +225,27 @@ public sealed record UpdateWorldSettingsRequest
     public Optional<DateTimeOffset?> EndbossAt { get; init; }
 
     /// <summary>
-    /// Omit to leave unchanged; <c>active</c> or <c>inactive</c>. Activating an inactive world needs all four rune settings
-    /// below, sent here or already stored.
+    /// Omit to leave unchanged; send explicit <c>null</c> to cancel a scheduled midgame. A value (may be now or in the past: it
+    /// then starts on the next scan) needs the rune copies, the wake interval and the lead time, sent here or already stored.
+    /// Refused once the midgame has started.
     /// </summary>
-    public string? Status { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<DateTimeOffset?> MidgameAt { get; init; }
 
-    /// <summary>Omit to leave unchanged. At least <see cref="Bjarnoy.Domain.Runes.RuneWorldSettings.MinCopies"/>.</summary>
+    /// <summary>Omit to leave unchanged. At least <see cref="Bjarnoy.Domain.Runes.RuneWorldSettings.MinCopies"/>. Refused once the midgame has started.</summary>
     public int? RuneCopies { get; init; }
 
-    /// <summary>Omit to leave unchanged. Hours after the world start before the first circle wakes; greater than 0.</summary>
-    public double? BifrostStartAfterHours { get; init; }
-
-    /// <summary>Omit to leave unchanged. Hours between two circles waking; greater than 0.</summary>
+    /// <summary>Omit to leave unchanged. Hours between two circles waking; greater than 0. Refused once the midgame has started.</summary>
     public double? BifrostWakeIntervalHours { get; init; }
 
-    /// <summary>Omit to leave unchanged. Hours the aurora shows before its circle wakes; greater than 0.</summary>
+    /// <summary>Omit to leave unchanged. Hours the aurora shows before its circle wakes; greater than 0. Refused once the midgame has started.</summary>
     public double? BifrostLeadTimeHours { get; init; }
 }
 
-/// <summary>The rune-settings wizard's data for a world: its size and what the numbers suggest.</summary>
+/// <summary>One island on the midgame wizard's map.</summary>
+public sealed record MidgameIslandResponse(Guid Id, int Index, string Name, int Q, int R, bool Free, double FreeLandShare);
+
+/// <summary>The midgame wizard's data for a world: its islands and what the numbers suggest.</summary>
 public sealed record RuneSettingsSuggestionResponse(
     int FreeIslands,
     int ExpectedPlayers,
@@ -249,9 +253,9 @@ public sealed record RuneSettingsSuggestionResponse(
     int CopiesByPlayers,
     int RecommendedCopies,
     int MinCopies,
-    double DefaultBifrostStartAfterHours,
     double DefaultBifrostWakeIntervalHours,
-    double DefaultBifrostLeadTimeHours);
+    double DefaultBifrostLeadTimeHours,
+    IReadOnlyList<MidgameIslandResponse> Islands);
 
 /// <param name="Action">One of <c>pause</c>, <c>maintenance</c>, <c>lock</c>, <c>resume</c>.</param>
 /// <param name="GraceMinutes">

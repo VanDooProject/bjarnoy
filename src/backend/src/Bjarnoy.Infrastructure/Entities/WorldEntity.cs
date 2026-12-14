@@ -203,23 +203,33 @@ public class WorldEntity
     public DateTimeOffset? EndbossTriggeredGameAt { get; set; }
 
     /// <summary>
-    /// Copies of each of the 24 runes in this world (runes dev doc, per-world settings). Set by an admin when the
-    /// world is activated; null while not set. At least <see cref="Bjarnoy.Domain.Runes.RuneWorldSettings.MinCopies"/>.
+    /// Copies of each of the 24 runes in this world (runes dev doc, per-world settings). Set by an admin when the midgame
+    /// is started; null while not set. At least <see cref="Bjarnoy.Domain.Runes.RuneWorldSettings.MinCopies"/>.
     /// </summary>
     public int? RuneCopies { get; set; }
 
-    /// <summary>Bifröst pacing, as ticks like <see cref="ClockOffsetTicks"/>: time after the world start before the first circle wakes. Null while not set.</summary>
-    public long? BifrostStartAfterTicks { get; set; }
-
-    /// <summary>Bifröst pacing, as ticks: how often a circle wakes. Null while not set.</summary>
+    /// <summary>Bifröst pacing, as ticks like <see cref="ClockOffsetTicks"/>: how often a circle wakes. Null while not set.</summary>
     public long? BifrostWakeIntervalTicks { get; set; }
 
     /// <summary>Bifröst pacing, as ticks: how long the aurora shows on the map before its circle wakes. Null while not set.</summary>
     public long? BifrostLeadTimeTicks { get; set; }
 
-    /// <summary>All four rune settings are stored: what activating a world requires.</summary>
+    /// <summary>
+    /// When the midgame starts, set by an admin (may be now); null while no midgame is scheduled. The first aurora shows at
+    /// this instant, and with the lead time L the first circle wakes at <c>MidgameAt + L</c>. Like <see cref="EndbossAt"/>,
+    /// <c>WorldService.TriggerDueMidgamesAsync</c> fires it once its instant has come.
+    /// </summary>
+    public DateTimeOffset? MidgameAt { get; set; }
+
+    /// <summary>The wall-clock instant the midgame actually fired; null until it has. Once set, the midgame settings are fixed.</summary>
+    public DateTimeOffset? MidgameStartedAt { get; set; }
+
+    /// <summary>The game instant the midgame fired (<see cref="MidgameStartedAt"/> through the world's clock).</summary>
+    public DateTimeOffset? MidgameStartedGameAt { get; set; }
+
+    /// <summary>The settings a midgame needs are all stored: the copies, the wake interval and the lead time.</summary>
     public bool HasRuneSettings =>
-        RuneCopies is not null && BifrostStartAfterTicks is not null && BifrostWakeIntervalTicks is not null && BifrostLeadTimeTicks is not null;
+        RuneCopies is not null && BifrostWakeIntervalTicks is not null && BifrostLeadTimeTicks is not null;
 
     public List<IslandEntity> Islands { get; set; } = [];
 

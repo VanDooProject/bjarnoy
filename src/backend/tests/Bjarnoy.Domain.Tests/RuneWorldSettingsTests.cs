@@ -45,20 +45,16 @@ public class RuneWorldSettingsTests
     {
         var pacing = RuneWorldSettings.DefaultPacing;
 
-        Assert.Equal(TimeSpan.FromDays(14), pacing.StartAfter);
         Assert.Equal(TimeSpan.FromHours(12), pacing.WakeInterval);
         Assert.Equal(TimeSpan.FromHours(48), pacing.LeadTime);
         Assert.True(RuneWorldSettings.IsValidPacing(pacing));
     }
 
     [Theory]
-    [InlineData(0, 12, 48)]
-    [InlineData(14, 0, 48)]
-    [InlineData(14, 12, 0)]
-    [InlineData(-1, 12, 48)]
-    [InlineData(14, -12, 48)]
-    [InlineData(14, 12, -48)]
-    public void ZeroOrNegativePacingIsRefused(int startDays, int intervalHours, int leadHours) =>
-        Assert.False(RuneWorldSettings.IsValidPacing(
-            new BifrostPacing(TimeSpan.FromDays(startDays), TimeSpan.FromHours(intervalHours), TimeSpan.FromHours(leadHours))));
+    [InlineData(0, 48)]
+    [InlineData(12, 0)]
+    [InlineData(-12, 48)]
+    [InlineData(12, -48)]
+    public void ZeroOrNegativePacingIsRefused(int intervalHours, int leadHours) =>
+        Assert.False(RuneWorldSettings.IsValidPacing(new BifrostPacing(TimeSpan.FromHours(intervalHours), TimeSpan.FromHours(leadHours))));
 }

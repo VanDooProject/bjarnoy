@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Bjarnoy.Migrations.PostgreSql.Migrations
 {
     [DbContext(typeof(GameDbContext))]
-    [Migration("20261214103720_AddWorldRuneSettings")]
-    partial class AddWorldRuneSettings
+    [Migration("20261214105523_AddWorldRuneAndMidgameSettings")]
+    partial class AddWorldRuneAndMidgameSettings
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2641,9 +2641,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<long?>("BifrostLeadTimeTicks")
                         .HasColumnType("bigint");
 
-                    b.Property<long?>("BifrostStartAfterTicks")
-                        .HasColumnType("bigint");
-
                     b.Property<long?>("BifrostWakeIntervalTicks")
                         .HasColumnType("bigint");
 
@@ -2737,6 +2734,15 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<int>("MaxPlayers")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("MidgameAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MidgameStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MidgameStartedGameAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("integer");

@@ -189,16 +189,21 @@ creating.
 - The queue is in memory. A restart loses it: on startup every world still `creating` is marked `failed`
   ("interrupted by a restart") and has to be created again. This assumes one API instance generates at a time.
 
-### Activating a world needs the rune settings
+### The midgame is started per world by an admin
 
-A world carries four per-world rune settings: `RuneCopies` (at least 2) and the Bifröst pacing `BifrostStartAfterTicks`,
-`BifrostWakeIntervalTicks`, `BifrostLeadTimeTicks` (ticks like `ClockOffsetTicks`, all greater than 0; the API speaks hours).
-Null means not set. The rules and the suggestion math live in `Bjarnoy.Domain.Runes.RuneWorldSettings`.
-`PATCH /api/v1/admin/worlds/{id}/settings` takes a `status` of `active` or `inactive`; changing an `inactive` world to `active`
-is refused with a validation problem naming each missing value unless the four settings are sent in the same request or are
-already stored. The same PATCH changes them later. `GET /api/v1/admin/worlds/{id}/rune-settings/suggestion?expectedPlayers=N`
-feeds the admin wizard: the free islands (islands that are not wasted), the copies by islands (`floor(free / 48)`), by players
-(`round(N / 200)`), the recommendation (`max(2, min(both))`) and the default pacing (14 days, 12 h, 48 h).
+Like the endboss, the midgame is an instant on the world: `MidgameAt` (set by an admin, may be now) fires once, and
+`MidgameStartedAt` / `MidgameStartedGameAt` record when. `EndbossTriggerHostedService` scans for both in the same loop
+(`WorldService.TriggerDueEndbossesAsync` and `TriggerDueMidgamesAsync`). Firing only records the start for now.
+
+A world carries three per-world rune settings: `RuneCopies` (at least 2) and the Bifröst pacing `BifrostWakeIntervalTicks`,
+`BifrostLeadTimeTicks` (ticks like `ClockOffsetTicks`, greater than 0; the API speaks hours). Null means not set. The first
+aurora shows at `MidgameAt`; the first circle wakes one lead time later. The rules and the suggestion math live in
+`Bjarnoy.Domain.Runes.RuneWorldSettings`. `PATCH /api/v1/admin/worlds/{id}/settings` takes `midgameAt` and the three settings:
+scheduling a midgame is refused with a validation problem naming each missing value unless the copies, the wake interval and
+the lead time are sent in the same request or already stored, and once the midgame has started the instant and the settings
+are refused. `GET /api/v1/admin/worlds/{id}/rune-settings/suggestion?expectedPlayers=N` feeds the admin wizard: the world's
+islands (not wasted; free = no settlement, with the share of land without buildings), the copies by free islands
+(`floor(free / 48)`), by players (`round(N / 200)`), the recommendation (`max(2, min(both))`) and the default pacing (12 h, 48 h).
 
 ## Everything is lazy
 
