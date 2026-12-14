@@ -70,9 +70,10 @@ public static class WorldClaimsStore
     }
 
     /// <summary>
-    /// Gives the worlds' claim state a fresh version without touching the rows, for a change to settlements that no claims write
-    /// accompanies (settlements reassigned to another account): readers that hold the world's resolved claims
-    /// (<see cref="ResolvedClaimsCache"/>) resolve again. A world with no state row has nothing cached.
+    /// Gives every island of the worlds a fresh claim state version without touching the rows, for a change to settlements that no
+    /// claims write accompanies (settlements reassigned to another account): readers that hold an island's resolved claims
+    /// (<see cref="ResolvedClaimsCache"/>) resolve it again. An island with no state row is cached under <see cref="Guid.Empty"/>
+    /// and gets its row with its first write.
     /// </summary>
     public static Task<int> InvalidateAsync(WorldDbContext dbContext, IReadOnlyCollection<Guid> worldIds, CancellationToken cancellationToken) =>
         dbContext.WorldClaimStates
@@ -105,7 +106,7 @@ public static class WorldClaimsStore
 /// One island's claims state for one request (<c>docs/tech/realm-claims.md</c>, "Per request"): the stored coverage rows (tracked),
 /// the coverage the request has settled to so far, and the realms settled so far. Every group the request settles starts from it
 /// and hands its result back (<see cref="Settled"/>); <see cref="Write"/> then makes the tracked rows equal to the latest coverage,
-/// as one diff against what is stored, and gives the world one fresh <see cref="WorldClaimStateEntity.Version"/>.
+/// as one diff against what is stored, and gives the island one fresh <see cref="WorldClaimStateEntity.Version"/>.
 /// </summary>
 public sealed class WorldClaimsState
 {
@@ -326,7 +327,7 @@ public sealed class WorldClaimsState
     }
 
     /// <summary>
-    /// Makes the tracked rows equal to <see cref="Coverage"/> (rows removed, rows added, unchanged ones kept), gives the world a
+    /// Makes the tracked rows equal to <see cref="Coverage"/> (rows removed, rows added, unchanged ones kept), gives the island a
     /// fresh <see cref="WorldClaimStateEntity.Version"/> once when the coverage or what it holds changed, and queues the push
     /// events of a changed holder. Does not save: a concurrent write of the same world from the same stored state then fails on save
     /// with a <see cref="DbUpdateConcurrencyException"/> (or the insert of the same new row) and <see cref="ConcurrentWriteExecutor"/>
@@ -401,11 +402,10 @@ public sealed class WorldClaimsState
             return false;
         }
 
-        // The version is the world's: a state another island of this request already created (not saved yet) is the one to bump.
-        _state ??= _dbContext.WorldClaimStates.Local.FirstOrDefault(s => s.WorldId == WorldId);
+        // The version is the island's: a missing row (cached under Guid.Empty) is created with a fresh version.
         if (_state is null)
         {
-            _state = new WorldClaimStateEntity { WorldId = WorldId, Version = Guid.NewGuid() };
+            _state = new WorldClaimStateEntity { WorldId = WorldId, IslandId = IslandId, Version = Guid.NewGuid() };
             _dbContext.WorldClaimStates.Add(_state);
             changed = true;
         }
@@ -505,7 +505,7 @@ public sealed class WorldClaims
         dbContext.TrackingCleared += _states.Clear;
     }
 
-    /// <summary>The island's state for this request: loaded once (its rows and the world's version tracked), then shared.</summary>
+    /// <summary>The island's state for this request: loaded once (its rows and its version tracked), then shared.</summary>
     public async Task<WorldClaimsState> StateAsync(Guid worldId, Guid islandId, CancellationToken cancellationToken = default)
     {
         if (_states.TryGetValue((worldId, islandId), out var existing))
@@ -516,7 +516,7 @@ public sealed class WorldClaims
         // The version first, then the rows it vouches for: a write in between makes the state look older than its rows, so a save
         // from it conflicts instead of overwriting the newer write (the order PlayerRealms.ResolveWorldAsync reads in).
         var version = await _dbContext.WorldClaimStates
-            .FirstOrDefaultAsync(s => s.WorldId == worldId, cancellationToken).ConfigureAwait(false);
+            .FirstOrDefaultAsync(s => s.WorldId == worldId && s.IslandId == islandId, cancellationToken).ConfigureAwait(false);
         var rows = await _dbContext.RealmClaimCoverage
             .Where(r => r.WorldId == worldId && r.IslandId == islandId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
