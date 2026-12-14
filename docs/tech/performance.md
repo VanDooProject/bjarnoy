@@ -182,13 +182,29 @@ texture or a shader uniform. Its motion steps at capped rates, each a `MotionClo
 
 | Motion | Steps per second |
 | --- | ---: |
-| Slow motion: sea, river flow, the world map's wave squiggles, lake gusts, fog drift (`SLOW_MOTION_STEP_MS`) | 10 |
-| Building clips, the fog's reveal cross-fade (`MOTION_STEP_MS`) | 30 |
+| Shared step: building clips, sea, river flow, the world map's wave squiggles, lake gusts, fog drift, while a building clip plays (`CLIP_MOTION_STEP_MS`) | 12 |
+| The same step while no building clip plays: animations off, the world map, no animated building in view (`SLOW_MOTION_STEP_MS`) | 10 |
+| The fog's reveal cross-fade (`MOTION_STEP_MS`) | 30 |
 
 Every step that changes something on screen redraws the whole map, so the rate of the motion that is always on decides how often
-an untouched map redraws. All of the slow motion moves slowly (the river's ripples at 0.4 periods per second, the lake gust once
-every 2.7 s, the forest it follows steps at 6 fps), so 10 steps a second read as smooth. A frame drawn for another reason (a pan,
-a hover) still draws it as of its last step.
+an untouched map redraws. One step for all of it means a redraw carries every kind of motion at once instead of the clips and the
+water each forcing their own. 12 fps is a multiple of the clips' common 6, 4 and 12 fps, and while clips play they advance by whole
+steps (`wholeSteps`), so a 6 fps clip changes frame on exactly every second step. Without clips the step drops to 10 fps: all of
+the slow motion moves slowly (the river's ripples at 0.4 periods per second, the lake gust once every 2.7 s, the forest it follows
+steps at 6 fps), so 10 steps a second read as smooth. A frame drawn for another reason (a pan, a hover) still draws it as of its
+last step.
+
+Measured 2026-12-12 (same machine and method as "Rendering baseline" below, settlement at zoom 0.38, idle, 20 s windows), clips at
+30 fps and water at 10 against the shared step:
+
+| View | Redraws/s before → after | GPU busy ms/s before → after |
+| --- | ---: | ---: |
+| Settlement, animations on | 17.7 → 11.5 | 526 → 357 |
+| Settlement, animations off | 9.8 → 9.8 | 311 → 301 |
+| World map | 14.1 → 13.9 | 290 → 289 |
+
+A drawn frame costs the same (about 31 ms GPU on that machine); the saving is entirely fewer frames. With the clips on the 30 fps
+grid, about 1 clip frame in 10 came early (133 ms instead of 167); on the shared step 6 fps clips hold for 167 ms.
 
 ## Water texture cache
 
