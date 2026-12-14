@@ -153,7 +153,7 @@ public static class WorldPalisades
 
         // Only a gate cares who the friends are, so a world without one skips the guild queries.
         var areFriends = standing.Any(w => w.IsGate)
-            ? await FriendsAsync(db, worldId, cancellationToken).ConfigureAwait(false)
+            ? await FriendsAsync(db, worldId, standing.Where(w => w.IsGate).Select(w => w.OwnerKey), cancellationToken).ConfigureAwait(false)
             : null;
 
         var rivers = await WorldRivers.IndexAsync(db, worldId, cancellationToken).ConfigureAwait(false);
@@ -164,9 +164,11 @@ public static class WorldPalisades
     /// Who a gate (or a guarded bridge) also opens for besides its owner: two accounts are friends when they are in the same guild or in guilds with an active
     /// peace treaty. An anonymous settlement's key (the settlement itself) is in no guild and so nobody's friend.
     /// </summary>
-    internal static async Task<Func<Guid, Guid, bool>> FriendsAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
+    /// <param name="gateOwners">The owner keys of the gates (or guarded bridges) asked about: every pair a wall rule asks has one of them, so only their guilds are read.</param>
+    internal static async Task<Func<Guid, Guid, bool>> FriendsAsync(
+        WorldDbContext db, Guid worldId, IEnumerable<Guid> gateOwners, CancellationToken cancellationToken)
     {
-        var relationOf = await GuildRelations.LoadAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        var relationOf = await GuildRelations.LoadForAsync(db, worldId, gateOwners, cancellationToken).ConfigureAwait(false);
         return (a, b) => relationOf(a, b) != GuildRelation.None;
     }
 

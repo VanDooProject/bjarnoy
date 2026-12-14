@@ -103,7 +103,7 @@ public static class WorldBridges
 
         // Only a guarded bridge cares who the friends are, so a world without one skips the guild queries.
         var areFriends = standing.Any(b => b.Level >= BridgeIndex.GuardedLevel)
-            ? await WorldPalisades.FriendsAsync(db, worldId, cancellationToken).ConfigureAwait(false)
+            ? await WorldPalisades.FriendsAsync(db, worldId, standing.Where(b => b.Level >= BridgeIndex.GuardedLevel).Select(b => b.OwnerKey), cancellationToken).ConfigureAwait(false)
             : null;
 
         // The bear rapids fords come with the (cached) river index; a standing bridge on a ford hex wins in BridgeIndex.CrossingCost.

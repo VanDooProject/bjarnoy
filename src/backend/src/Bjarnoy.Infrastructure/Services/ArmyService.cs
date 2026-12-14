@@ -587,7 +587,7 @@ public sealed class ArmyService(
 
         if (mission is ArmyMission.Attack or ArmyMission.Raid)
         {
-            var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+            var relationOf = await GuildRelations.LoadForAsync(_dbContext, worldId, [attackerUserId, target.UserId], cancellationToken).ConfigureAwait(false);
             if (!GuildRelations.AreHostile(relationOf, attackerUserId, target.UserId))
             {
                 return (DispatchRejection.CannotAttackFriendlySettlement, default, null, []);
@@ -2040,7 +2040,7 @@ public sealed class ArmyService(
 
             // Only a gate cares who the friends are, so a world without one skips the guild queries.
             var areFriends = view.Timeline.Walls.Any(w => w.Wall.IsGate)
-                ? await WorldPalisades.FriendsAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false)
+                ? await WorldPalisades.FriendsAsync(_dbContext, world.Id, view.Timeline.Walls.Where(w => w.Wall.IsGate).Select(w => w.Wall.OwnerKey), cancellationToken).ConfigureAwait(false)
                 : null;
             blocking = new WallBlocking(view.Timeline, sampler.TerrainAt, rivers.IsWide, areFriends, rivers.IsRiver);
             view.Blocking = blocking;
@@ -2463,7 +2463,7 @@ public sealed class ArmyService(
         Func<Guid, Guid, GuildRelation>? relationOf = null;
         if (targetOwner is not null)
         {
-            relationOf = await GuildRelations.LoadAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false);
+            relationOf = await GuildRelations.LoadForAsync(_dbContext, armyEntity.WorldId, [armyEntity.UserId, targetOwner.UserId], cancellationToken).ConfigureAwait(false);
             if (!GuildRelations.AreHostile(relationOf, armyEntity.UserId, targetOwner.UserId))
             {
                 _logger.LogInformation(
@@ -3215,7 +3215,7 @@ public sealed class ArmyService(
             return (FleetDockOutcome.None, null, false);
         }
 
-        var relationOf = await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
+        var relationOf = await GuildRelations.LoadForAsync(_dbContext, army.WorldId, [army.UserId], cancellationToken).ConfigureAwait(false);
         var sites = candidates.Select(c => c.ToDockSite()).ToList();
         var (outcome, site, byCentre) = FleetDocking.Resolve(
             sites, army.SettlementId, hex, army.OwnerId, s => GuildRelations.AreHostile(relationOf, army.UserId, s.UserId));

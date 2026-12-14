@@ -127,7 +127,7 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
                 continue;
             }
 
-            relationOf ??= await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+            relationOf ??= await GuildRelations.LoadForAsync(_dbContext, worldId, candidates.Select(c => c.UserId).Append(army.UserId), cancellationToken).ConfigureAwait(false);
             if (!GuildRelations.AreHostile(relationOf, army.UserId, other.UserId))
             {
                 continue;

@@ -133,7 +133,7 @@ public sealed class ArmyDueSource(
         var byId = entities.ToDictionary(a => a.Id);
         var routes = entities.ToDictionary(a => a.Id, a => RouteBox.Of(domains[a.Id]));
 
-        var relationOf = await GuildRelations.LoadAsync(dbContext, world.Id, cancellationToken).ConfigureAwait(false);
+        var relationOf = await GuildRelations.LoadForAsync(dbContext, world.Id, entities.Select(a => a.UserId), cancellationToken).ConfigureAwait(false);
         // An owner scan asks only about its own armies, so only the camps near their routes and the settlements at their
         // destinations are read; the whole-world scan (no owner) reads them all.
         var activeCamps = await LoadAmbushingCampsAsync(
