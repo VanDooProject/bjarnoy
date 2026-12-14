@@ -119,6 +119,8 @@ let islandViewTimer: ReturnType<typeof setTimeout> | undefined;
 let islandViewSeen = false;
 // The stream a grown island set replaced, still open until the new one delivers its first event (`startEventStream`).
 let retiringStream: EventStream | null = null;
+/** Counts `startHudSync`/`stopHudSync` calls: a stream waiting to open belongs to the sync that is still the latest. */
+let hudSyncGeneration = 0;
 /** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
 const renownProjection = createRenownProjection();
 
@@ -2795,22 +2797,30 @@ export const useWorldStore = defineStore('world', {
       pushDispatcher = null;
       useConnectionStatusStore().clear('stream');
     },
-    startHudSync() {
+    /**
+     * `streamAfter`: the push stream opens once it settles instead of at once. The map page passes its first framed view, so the
+     * stream's first `resync` already covers the islands on screen rather than a second stream reopening for them right after.
+     */
+    startHudSync(streamAfter?: Promise<void>) {
       this.stopHudSync();
       this.syncHud();
       this.syncHandle = setInterval(() => this.syncHud(), 1000);
+      const generation = ++hudSyncGeneration;
       if (!DEMO_MODE) {
         // Live mode polls nothing: the stream starts with a `resync` that refetches everything shown, and from then on the army
         // scheduler, the commands and the sight index publish what changes (`startEventStream`). What the player's own walking armies
         // explore is the one thing without an event per step: `armFogTrailTimer` refetches the fog window when the next hex is crossed.
         fogTrailActive = true;
-        this.startEventStream();
+        if (!streamAfter) this.startEventStream();
+        // A sync stopped or restarted in the meantime owns the stream now.
+        else void streamAfter.then(() => generation === hudSyncGeneration && this.startEventStream());
       } else {
         void this.refreshDemoFogMask();
         this.demoFogPollHandle = setInterval(() => void this.refreshDemoFogMask(), DEMO_FOG_POLL_MS);
       }
     },
     stopHudSync() {
+      hudSyncGeneration++;
       this.stopEventStream();
       if (this.syncHandle) clearInterval(this.syncHandle);
       this.syncHandle = null;

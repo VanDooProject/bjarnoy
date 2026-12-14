@@ -5082,6 +5082,29 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
+  it('startHudSync with a view to wait for opens the stream once it settles, and not at all after a stop', async () => {
+    const { store, warn } = await started();
+    store.stopEventStream();
+    openEventStream.mockClear();
+    let framed!: () => void;
+    store.startHudSync(new Promise<void>((resolve) => (framed = resolve)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openEventStream).not.toHaveBeenCalled();
+    framed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openEventStream).toHaveBeenCalledTimes(1);
+
+    store.stopHudSync();
+    openEventStream.mockClear();
+    let late!: () => void;
+    store.startHudSync(new Promise<void>((resolve) => (late = resolve)));
+    store.stopHudSync();
+    late();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openEventStream).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('a fog event refetches the fog window and the fog overview, nothing else', async () => {
     const { store, options, refreshes, reportsRefresh, warn } = await started();
     options.onEvent('fog');
