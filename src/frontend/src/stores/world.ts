@@ -2,6 +2,8 @@ import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { openEventStream, type EventStream } from '../api/eventStream';
 import { createRenownProjection } from '../lib/economy/renown';
+import type { Camera } from '../lib/map/camera';
+import { IslandSet, ISLAND_VIEW_DEBOUNCE_MS, islandsInView } from '../lib/map/islandSubscription';
 import { RerunGate } from '../lib/rerunGate';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
 import { serverNow } from '../lib/time/serverClock';
@@ -109,6 +111,10 @@ const pollsStale = new Set<string>();
 // The open push stream and the dispatcher that coalesces its events; both null while the HUD sync is stopped.
 let eventStream: EventStream | null = null;
 let pushDispatcher: PushDispatcher | null = null;
+// The islands this page session has shown (and the player's own): what the push stream and the world reads subscribe to.
+// Plain module state like the stream itself; `islandViewTimer` debounces `noteCameraView`.
+const islandSet = new IslandSet();
+let islandViewTimer: ReturnType<typeof setTimeout> | undefined;
 /** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
 const renownProjection = createRenownProjection();
 
@@ -1607,6 +1613,8 @@ export const useWorldStore = defineStore('world', {
      * catalogue data.
      */
     resetPerWorldCaches() {
+      clearTimeout(islandViewTimer);
+      islandSet.reset();
       this.liveReady = false;
       this.selectedSettlementId = null;
       this.linkedMemberIds = [];
@@ -1750,6 +1758,38 @@ export const useWorldStore = defineStore('world', {
         });
       }
     },
+    /**
+     * The islands the push stream and the settlement/rival-building reads subscribe to (lib/map/islandSubscription.ts): the
+     * player's own islands, the one open or being previewed, and every island shown on the map so far in this page session.
+     */
+    subscribedIslands(): string[] {
+      const own = this.myRealms.map((s) => s.islandId);
+      const open = this.model.getSettlement(this.selectedSettlementId ?? '')?.islandId;
+      if (open) own.push(open);
+      islandSet.noteOwn(own);
+      if (this.plotSuggestion?.islandId) islandSet.noteShown([this.plotSuggestion.islandId]);
+      return islandSet.ids();
+    },
+    /**
+     * The map's camera moved: after it rests for a second, notes the islands in view. A set that grew reopens the push stream
+     * (its islands are fixed at open; the new stream starts with `resync`, which refetches everything shown, so nothing in
+     * between is missed). `frame` is `HexMapRenderer.cameraFrame`.
+     */
+    noteCameraView(frame: { camera: Camera; viewport: { width: number; height: number } }) {
+      if (DEMO_MODE) return;
+      clearTimeout(islandViewTimer);
+      islandViewTimer = setTimeout(() => {
+        if (!this.worldId) return;
+        const visible = islandsInView(
+          this.model.listIslands(),
+          frame.camera,
+          frame.viewport,
+          this.model.generation.islandMaxReach,
+        );
+        this.subscribedIslands();
+        if (islandSet.noteShown(visible) && eventStream) this.startEventStream();
+      }, ISLAND_VIEW_DEBOUNCE_MS);
+    },
     async refreshWorldSettlements() {
       if (DEMO_MODE || !this.worldId) return;
       // Rival buildings ride the same cadence: the settlement list is data-only, so this is the only way the client learns which
@@ -1757,9 +1797,10 @@ export const useWorldStore = defineStore('world', {
       // A failed read keeps the last set.
       // The player's own settlements other than the open one come from the same cadence: only the open one's buildings are loaded
       // with its snapshot, so without this the others stay empty until the player switches to them.
+      const islands = this.subscribedIslands();
       const [summaries, rivalBuildings, ownBuildings, ownOrders, claimHolders] = await Promise.all([
-        api.listSettlements(this.worldId, this.ownerId ?? undefined),
-        api.listRivalBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
+        api.listSettlements(this.worldId, this.ownerId ?? undefined, islands),
+        api.listRivalBuildings(this.worldId, this.ownerId ?? undefined, islands).catch(() => null),
         api.listOwnBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildOrders(this.worldId, this.ownerId ?? undefined).catch(() => null),
         // Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself.
@@ -2700,6 +2741,7 @@ export const useWorldStore = defineStore('world', {
       eventStream = openEventStream({
         worldId: this.worldId,
         ownerId: this.ownerId,
+        islands: this.subscribedIslands(),
         onEvent: (kind) => dispatcher.push(kind),
         onConnected: () => connection.clear('stream'),
         onConnectFailed: (err) => {

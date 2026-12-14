@@ -404,3 +404,17 @@ describe('openStream', () => {
     expect(authHooks.onAccountLocked).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('island-narrowed world reads', () => {
+  it.each([
+    ['listSettlements', 'settlements'],
+    ['listRivalBuildings', 'rival-buildings'],
+  ] as const)('%s carries the islands query, and none when not narrowed', async (method, segment) => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
+    await api[method]('w1', 'o1', ['a', 'b']);
+    await api[method]('w1', 'o1');
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toMatch(new RegExp(`/worlds/w1/${segment}\\?islands=a,b$`));
+    expect(urls[1]).toMatch(new RegExp(`/worlds/w1/${segment}$`));
+  });
+});
