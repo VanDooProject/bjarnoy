@@ -15,6 +15,7 @@ import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { useWorldStore } from '../../stores/world';
 import GarrisonList from './GarrisonList.vue';
+import ReservedFooter from './ReservedFooter.vue';
 import { hudRailHeightPx } from '../../composables/hudBarHeight';
 import {
   formatCountdownShort,
@@ -131,11 +132,6 @@ const handleRows = computed<HandleRow[]>(() =>
 // only their presence matters, for hasAnything.
 const hasGarrison = computed(() => world.hud.garrison.some((g) => g.count > 0));
 const guestCount = computed(() => world.guestArmies.length);
-
-const reservedTotal = computed(() => {
-  const r = world.hud.reserved;
-  return r.wood + r.stone + r.food + r.iron;
-});
 
 // Issue: mobile army dispatch — armies dispatched from this settlement,
 // listed between Training and Garrison (see the drawer template below).
@@ -441,14 +437,7 @@ function onDrawerLeave(el: Element, done: () => void) {
                 {{ t('hud.buildQueue.cancel') }}
               </button>
             </div>
-            <div v-if="reservedTotal > 0" class="status-subtext reserved-footer">
-              {{ t('hud.buildQueue.reservedFooter', {
-                wood: Math.round(world.hud.reserved.wood),
-                stone: Math.round(world.hud.reserved.stone),
-                food: Math.round(world.hud.reserved.food),
-                iron: Math.round(world.hud.reserved.iron),
-              }) }}
-            </div>
+            <ReservedFooter />
           </template>
           <div v-if="error" class="status-subtext error">{{ error }}</div>
 
@@ -606,11 +595,6 @@ function onDrawerLeave(el: Element, done: () => void) {
 }
 .status-row.is-waiting .status-row-time {
   color: var(--muted);
-}
-.reserved-footer {
-  padding-top: 8px;
-  margin-top: 4px;
-  border-top: 1px solid var(--panel-border);
 }
 .cancel-button {
   flex: none;
