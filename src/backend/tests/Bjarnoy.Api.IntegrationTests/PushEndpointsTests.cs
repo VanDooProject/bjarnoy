@@ -210,11 +210,70 @@ public sealed class PushEndpointsTests : IAsyncLifetime
         bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
         bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
 
-        // The unseen island's event never arrives: the two before the trade marker are the own and the seen island's.
-        Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the own island's event"));
-        Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the seen island's event"));
-        Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the world broadcast"));
+        // The unseen island's event never arrives: the own and the seen island's do (the seen one may be held until the check is
+        // done, so the trade marker can come before it), and nothing else.
+        var received = new List<string?>();
+        for (var i = 0; i < 3; i++)
+        {
+            received.Add(await WithinAsync(events.NextAsync(cts.Token), "an event"));
+        }
+
+        Assert.Equal(["trade", "worldSettlements", "worldSettlements"], received.Order(StringComparer.Ordinal));
+        bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+        Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the next world broadcast"));
         await cts.CancelAsync();
+    }
+
+    [Fact]
+    public async Task The_first_resync_does_not_wait_for_the_seen_islands_check_and_island_events_are_held_until_it_is_done()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        var ownerId = Unique("owner");
+        client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
+        var islands = (await client.GetFullIslandsAsync(worldId, Ct))!.Where(i => i.StartPositions.Count > 0).Take(3).ToList();
+        var (own, seen, unseen) = (islands[0], islands[1], islands[2]);
+        var plot = own.StartPositions[0];
+        (await client.PostJsonAsync(
+            $"/api/v1/worlds/{worldId}/settlements",
+            new FoundSettlementRequest(own.Id, plot.Q, plot.R, "Bjornstad", "Ulf", ownerId), Ct)).EnsureSuccessStatusCode();
+        var seenPlot = seen.StartPositions[0];
+        await _factory.SeedExploredHexesAsync(worldId, ownerId, [new Bjarnoy.Domain.World.HexCoord(seenPlot.Q, seenPlot.R)], Ct);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _factory.Time.Advance(InProcessEventBus.WorldSettlementsWindow + TimeSpan.FromSeconds(1));
+
+        _factory.SeenIslandsReads.Arm();
+        try
+        {
+            using var response = await client.GetAsync(
+                $"/api/v1/worlds/{worldId}/events?islands={seen.Id},{unseen.Id}", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var events = await EventReader.OpenAsync(response, cts.Token);
+
+            // The check is held, yet the stream is open and has said resync.
+            await _factory.SeenIslandsReads.Reached.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the resync"));
+
+            // While it runs: the own island's event and a world broadcast are delivered, the requested islands' are held.
+            var bus = _factory.Services.GetRequiredService<IEventBus>();
+            bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
+            bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: unseen.Id));
+            bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: own.Id));
+            bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+            Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the own island's event"));
+            Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the world broadcast"));
+
+            // Once it is done, the seen island's held event arrives and the unseen island's is dropped.
+            _factory.SeenIslandsReads.Release();
+            Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the seen island's held event"));
+            bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+            Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the marker after the unseen island's event"));
+            await cts.CancelAsync();
+        }
+        finally
+        {
+            _factory.SeenIslandsReads.Release();
+        }
     }
 
     [Theory]

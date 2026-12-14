@@ -173,12 +173,12 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         }
     }
 
-    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands)
+    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands, IReadOnlySet<Guid>? pendingIslands = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(ownerId);
         ArgumentNullException.ThrowIfNull(islands);
 
-        var subscription = new Subscription(this, worldId, ownerId, islands);
+        var subscription = new Subscription(this, worldId, ownerId, islands, pendingIslands);
         lock (_gate)
         {
             if (!_byWorld.TryGetValue(worldId, out var list))
@@ -234,23 +234,45 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         private int _overflowed;
         private int _disposed;
 
+        // Guards _islands, _pending and _held: Receives runs on publisher threads, ResolvePending on the stream's.
+        private readonly Lock _state = new();
         private readonly HashSet<Guid> _islands;
+        private HashSet<Guid>? _pending;
+        private readonly List<PushEvent> _held = [];
 
-        public Subscription(InProcessEventBus bus, Guid worldId, string ownerId, IReadOnlySet<Guid> islands)
+        public Subscription(InProcessEventBus bus, Guid worldId, string ownerId, IReadOnlySet<Guid> islands, IReadOnlySet<Guid>? pendingIslands)
         {
             _bus = bus;
             WorldId = worldId;
             OwnerId = ownerId;
             _islands = [.. islands];
+            if (pendingIslands is { Count: > 0 })
+            {
+                _pending = [.. pendingIslands.Where(island => !_islands.Contains(island))];
+            }
         }
 
         /// <summary>
         /// An owner event reaches its owner; a world broadcast everyone; an island broadcast (no owner, an island) only those
         /// holding the island.
         /// </summary>
-        public bool Receives(PushEvent pushEvent) => pushEvent.OwnerId is { } owner
-            ? string.Equals(OwnerId, owner, StringComparison.Ordinal)
-            : pushEvent.IslandId is not { } island || _islands.Contains(island);
+        public bool Receives(PushEvent pushEvent)
+        {
+            if (pushEvent.OwnerId is { } owner)
+            {
+                return string.Equals(OwnerId, owner, StringComparison.Ordinal);
+            }
+
+            if (pushEvent.IslandId is not { } island)
+            {
+                return true;
+            }
+
+            lock (_state)
+            {
+                return _islands.Contains(island) || (_pending?.Contains(island) ?? false);
+            }
+        }
 
         public Guid WorldId { get; }
 
@@ -259,7 +281,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         public void Offer(PushEvent pushEvent)
         {
             // Reserve a place first, atomically: two publishers cannot both take the last one. The channel has one slot
-            // more than the capacity, so the overflow marker always finds room.
+            // more than the capacity, so the overflow marker always finds room. A held event keeps its place too.
             if (Interlocked.Increment(ref _queued) > SubscriberCapacity)
             {
                 Interlocked.Decrement(ref _queued);
@@ -273,9 +295,47 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
                 return;
             }
 
-            if (!_channel.Writer.TryWrite(pushEvent))
+            lock (_state)
             {
-                Interlocked.Decrement(ref _queued);
+                if (pushEvent.OwnerId is null && pushEvent.IslandId is { } island && _pending?.Contains(island) == true)
+                {
+                    _held.Add(pushEvent);
+                    return;
+                }
+
+                // Inside the lock so that a resolve cannot release held events after a newer one.
+                if (!_channel.Writer.TryWrite(pushEvent))
+                {
+                    Interlocked.Decrement(ref _queued);
+                }
+            }
+        }
+
+        public void ResolvePending(IReadOnlySet<Guid> validated)
+        {
+            ArgumentNullException.ThrowIfNull(validated);
+
+            lock (_state)
+            {
+                if (_pending is null)
+                {
+                    return;
+                }
+
+                _pending = null;
+                _islands.UnionWith(validated);
+                var held = _held.ToArray();
+                _held.Clear();
+                foreach (var pushEvent in held)
+                {
+                    if (pushEvent.IslandId is { } island && validated.Contains(island) && _channel.Writer.TryWrite(pushEvent))
+                    {
+                        continue;
+                    }
+
+                    // Dropped (an island the subscriber may not have, or a closed channel): give its place back.
+                    Interlocked.Decrement(ref _queued);
+                }
             }
         }
 
@@ -307,6 +367,12 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
             if (Interlocked.Exchange(ref _disposed, 1) == 1)
             {
                 return;
+            }
+
+            lock (_state)
+            {
+                _pending = null;
+                _held.Clear();
             }
 
             _channel.Writer.TryComplete();

@@ -188,4 +188,87 @@ public sealed class InProcessEventBusTests
         Assert.Equal(InProcessEventBus.SubscriberCapacity, received.Count(e => e.Kind == PushKind.Settlement));
         Assert.Equal(PushKind.Resync, Assert.Single(received, e => e.Kind == PushKind.Resync).Kind);
     }
+
+    private static readonly Guid IslandA = Guid.CreateVersion7();
+    private static readonly Guid IslandB = Guid.CreateVersion7();
+    private static readonly Guid IslandOwn = Guid.CreateVersion7();
+
+    /// <summary>An unthrottled kind, so every event published is a separate one.</summary>
+    private static PushEvent OnIsland(Guid island) => new(World, null, PushKind.Reports, IslandId: island);
+
+    [Fact]
+    public async Task Island_events_of_pending_islands_are_held_until_resolved_then_delivered_in_order_for_validated_ones_only()
+    {
+        var bus = new InProcessEventBus();
+        using var subscription = bus.Subscribe(World, "ulf", new HashSet<Guid> { IslandOwn }, new HashSet<Guid> { IslandA, IslandB });
+
+        bus.Publish(OnIsland(IslandA));
+        bus.Publish(OnIsland(IslandB));
+        bus.Publish(new PushEvent(World, null, PushKind.Camps));
+        bus.Publish(OnIsland(IslandOwn));
+        bus.Publish(new PushEvent(World, "ulf", PushKind.Settlement));
+
+        // Own island, world broadcast and owner events are not held.
+        var before = await TakeAsync(subscription, 3);
+        Assert.Equal([PushKind.Camps, PushKind.Reports, PushKind.Settlement], before.Select(e => e.Kind));
+        Assert.Equal(IslandOwn, before[1].IslandId);
+
+        bus.Publish(OnIsland(IslandA));
+        subscription.ResolvePending(new HashSet<Guid> { IslandA });
+        bus.Publish(OnIsland(IslandB));
+        bus.Publish(OnIsland(IslandA));
+        bus.Publish(new PushEvent(World, null, PushKind.Trade));
+
+        // A's two held events first, then the one published after the resolve and the marker; B's held event was dropped
+        // and B's later one is not subscribed.
+        var after = await TakeAsync(subscription, 4);
+        Assert.Equal([PushKind.Reports, PushKind.Reports, PushKind.Reports, PushKind.Trade], after.Select(e => e.Kind));
+        Assert.All(after.Take(3), e => Assert.Equal(IslandA, e.IslandId));
+    }
+
+    [Fact]
+    public async Task Resolving_with_nothing_drops_the_held_events_and_leaves_only_the_own_islands()
+    {
+        var bus = new InProcessEventBus();
+        using var subscription = bus.Subscribe(World, "ulf", new HashSet<Guid> { IslandOwn }, new HashSet<Guid> { IslandA });
+
+        bus.Publish(OnIsland(IslandA));
+        subscription.ResolvePending(new HashSet<Guid>());
+        bus.Publish(OnIsland(IslandA));
+        bus.Publish(OnIsland(IslandOwn));
+
+        var received = await TakeAsync(subscription, 1);
+        Assert.Equal(IslandOwn, received[0].IslandId);
+    }
+
+    [Fact]
+    public async Task Held_events_count_toward_the_capacity_and_overflow_becomes_a_resync()
+    {
+        var bus = new InProcessEventBus();
+        using var subscription = bus.Subscribe(World, "ulf", new HashSet<Guid>(), new HashSet<Guid> { IslandA });
+
+        for (var i = 0; i < InProcessEventBus.SubscriberCapacity + 5; i++)
+        {
+            bus.Publish(OnIsland(IslandA));
+        }
+
+        subscription.ResolvePending(new HashSet<Guid> { IslandA });
+
+        var received = await TakeAsync(subscription, InProcessEventBus.SubscriberCapacity + 1);
+        Assert.Single(received, e => e.Kind == PushKind.Resync);
+        Assert.Equal(InProcessEventBus.SubscriberCapacity, received.Count(e => e.Kind == PushKind.Reports));
+    }
+
+    [Fact]
+    public async Task Closing_before_the_resolve_drops_the_held_events()
+    {
+        var bus = new InProcessEventBus();
+        using var subscription = bus.Subscribe(World, "ulf", new HashSet<Guid>(), new HashSet<Guid> { IslandA });
+
+        bus.Publish(OnIsland(IslandA));
+        subscription.Close();
+        subscription.ResolvePending(new HashSet<Guid> { IslandA });
+
+        Assert.Empty(await subscription.ReadAllAsync(Ct).ToListAsync(Ct));
+    }
 }

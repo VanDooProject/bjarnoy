@@ -34,7 +34,8 @@ public sealed class RecordingEventBus : IEventBus
         _inner.Publish(pushEvent);
     }
 
-    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands) => _inner.Subscribe(worldId, ownerId, islands);
+    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands, IReadOnlySet<Guid>? pendingIslands = null) =>
+        _inner.Subscribe(worldId, ownerId, islands, pendingIslands);
 
     /// <summary>The kinds published to <paramref name="ownerId"/> (directly, not as a broadcast) in <paramref name="worldId"/>.</summary>
     public IReadOnlyList<PushKind> KindsFor(Guid worldId, string ownerId) =>
