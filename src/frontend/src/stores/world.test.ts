@@ -1239,7 +1239,7 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBe('palisade');
     expect(store.model.rivalBuildingOwner(4, 1)).toBe('user-rival');
-    expect(listRivalBuildings).toHaveBeenCalledWith('world-1', undefined);
+    expect(listRivalBuildings).toHaveBeenCalledWith('world-1', undefined, []);
 
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBeUndefined();
@@ -1258,7 +1258,7 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
     store.ownerId = 'me';
 
     await store.refreshWorldSettlements();
-    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'me');
+    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'me', store.subscribedIslands());
     expect(store.model.holderOf(3, 1)).toBe('rival-near');
     expect(store.model.holderOf(4, 1)).toBe('rival-near');
     expect(store.model.holderOf(5, 1)).toBeUndefined();
@@ -1474,6 +1474,8 @@ describe('useWorldStore refreshPlotSuggestion (camps)', () => {
 
     await store.refreshPlotSuggestion('player-1');
     expect(getWorldCamps).toHaveBeenCalledTimes(1);
+    // The read is scoped to the subscribed islands, which include the pinned suggestion's island.
+    expect(getWorldCamps.mock.calls[0]![3]).toContain('island-a');
 
     await store.refreshPlotSuggestion('player-1');
     expect(getWorldCamps).toHaveBeenCalledTimes(1);
@@ -3454,7 +3456,7 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1', expect.any(String));
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', expect.any(String), undefined, expect.any(Array));
     expect(store.model.campAt({ q: 2, r: 1 })?.empty).toBe(true);
     expect(store.campStatesVersion).toBe(1);
 
@@ -3472,7 +3474,7 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1', 'player-1');
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', 'player-1', undefined, expect.any(Array));
   });
 
   // The landing page bootstraps the world before it knows any settlement, so `ownerId` is still null: the browser's own
@@ -3486,7 +3488,7 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1', usePlayerStore().id);
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', usePlayerStore().id, undefined, expect.any(Array));
   });
 
   it('adds a camp it first learns about from the poll (a newly seen island) with its state', async () => {
@@ -4914,7 +4916,9 @@ describe('useWorldStore push stream', () => {
       armies: vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined),
       settlement: vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined),
       otherRealms: vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined),
-      worldSettlements: vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined),
+      rivalSettlements: vi.spyOn(store, 'refreshRivalSettlements').mockResolvedValue(undefined),
+      ownBuildings: vi.spyOn(store, 'refreshOwnBuildings').mockResolvedValue(undefined),
+      claimHolders: vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined),
       trade: vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined),
       camps: vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined),
       renown: vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined),
@@ -4952,7 +4956,8 @@ describe('useWorldStore push stream', () => {
     ['foreignArmies', 'armies'],
     ['renown', 'renown'],
     ['trade', 'trade'],
-    ['worldSettlements', 'worldSettlements'],
+    ['worldSettlements', 'rivalSettlements'],
+    ['claims', 'claimHolders'],
     ['camps', 'camps'],
   ] as const)('a %s event refreshes only %s', async (kind, target) => {
     const { options, refreshes, reportsRefresh, warn } = await started();
@@ -4965,20 +4970,44 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('a worldSettlements event refetches the claim holders', async () => {
-    const { store, options, refreshes, warn } = await started();
-    refreshes.worldSettlements.mockRestore();
-    listSettlements.mockReset().mockResolvedValue([]);
-    listRivalBuildings.mockReset().mockResolvedValue([]);
-    getClaimHolders.mockReset().mockResolvedValue({ holders: [] });
-    expect(getClaimHolders).not.toHaveBeenCalled();
+  // The push storm at scale: every island event used to make each client read five endpoints, now each kind reads only its own.
+  describe('reads per event', () => {
+    async function readsAfter(kind: string) {
+      const { options, refreshes, warn } = await started();
+      for (const spy of Object.values(refreshes)) if ('mockRestore' in spy) spy.mockRestore();
+      listSettlements.mockReset().mockResolvedValue([]);
+      listRivalBuildings.mockReset().mockResolvedValue([]);
+      listOwnBuildings.mockReset().mockResolvedValue([]);
+      listOwnBuildOrders.mockReset().mockResolvedValue([]);
+      getClaimHolders.mockReset().mockResolvedValue({ holders: [] });
+      options.onEvent(kind);
+      await vi.advanceTimersByTimeAsync(500);
+      warn.mockRestore();
+      return {
+        settlements: listSettlements.mock.calls.length,
+        rival: listRivalBuildings.mock.calls.length,
+        ownBuildings: listOwnBuildings.mock.calls.length,
+        ownOrders: listOwnBuildOrders.mock.calls.length,
+        claimHolders: getClaimHolders.mock.calls.length,
+      };
+    }
 
-    options.onEvent('worldSettlements');
-    await vi.advanceTimersByTimeAsync(500);
+    it('a worldSettlements event reads the settlements and the rival buildings only', async () => {
+      expect(await readsAfter('worldSettlements')).toEqual({ settlements: 1, rival: 1, ownBuildings: 0, ownOrders: 0, claimHolders: 0 });
+    });
 
-    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'player-1');
-    expect(store.worldId).toBe('world-1');
-    warn.mockRestore();
+    it('a settlement event also reads the own buildings and build orders, not the rivals or claim holders', async () => {
+      const reads = await readsAfter('settlement');
+      expect(reads).toMatchObject({ settlements: 0, rival: 0, ownBuildings: 1, ownOrders: 1, claimHolders: 0 });
+    });
+
+    it('a claims event reads the claim holders only', async () => {
+      expect(await readsAfter('claims')).toEqual({ settlements: 0, rival: 0, ownBuildings: 0, ownOrders: 0, claimHolders: 1 });
+    });
+
+    it('resync reads all of them', async () => {
+      expect(await readsAfter('resync')).toEqual({ settlements: 1, rival: 1, ownBuildings: 1, ownOrders: 1, claimHolders: 1 });
+    });
   });
 
   it('a settlement event refreshes the own realm and the other realms, nothing else', async () => {
@@ -4986,7 +5015,7 @@ describe('useWorldStore push stream', () => {
     options.onEvent('settlement');
     await vi.advanceTimersByTimeAsync(500);
     for (const [name, spy] of Object.entries(refreshes)) {
-      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' ? 1 : 0);
+      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' || name === 'ownBuildings' ? 1 : 0);
     }
     expect(reportsRefresh).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -5083,13 +5112,39 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('a fog event refetches the fog window and the fog overview, nothing else', async () => {
+  it('startHudSync with a view to wait for opens the stream once it settles, and not at all after a stop', async () => {
+    const { store, warn } = await started();
+    store.stopEventStream();
+    openEventStream.mockClear();
+    let framed!: () => void;
+    store.startHudSync(new Promise<void>((resolve) => (framed = resolve)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openEventStream).not.toHaveBeenCalled();
+    framed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openEventStream).toHaveBeenCalledTimes(1);
+
+    store.stopHudSync();
+    openEventStream.mockClear();
+    let late!: () => void;
+    store.startHudSync(new Promise<void>((resolve) => (late = resolve)));
+    store.stopHudSync();
+    late();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openEventStream).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a fog event refetches the fog window, the fog overview, the rival settlements and the claim holders, nothing else', async () => {
     const { store, options, refreshes, reportsRefresh, warn } = await started();
     options.onEvent('fog');
     await vi.advanceTimersByTimeAsync(500);
     expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
     expect(store.fetchFogOverview).toHaveBeenCalledTimes(1);
-    for (const [name, spy] of Object.entries(refreshes)) expect(spy, name).not.toHaveBeenCalled();
+    // Rival buildings and claim holders are filtered to explored ground, which the fog event says has changed.
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === 'rivalSettlements' || name === 'claimHolders' ? 1 : 0);
+    }
     expect(reportsRefresh).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -5238,5 +5293,152 @@ describe('useWorldStore push stream', () => {
     store.ownerId = 'player-1';
     store.startEventStream();
     expect(openEventStream).not.toHaveBeenCalled();
+  });
+});
+
+describe('useWorldStore island subscription', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function liveStore() {
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    store.resetPerWorldCaches();
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    // Two islands far apart; the camera frames one at a time.
+    store.model.setIslands([
+      { id: 'near', name: 'Near', q: 0, r: 0 },
+      { id: 'far', name: 'Far', q: 100000, r: 0 },
+    ]);
+    store.myRealms = [{ islandId: 'own-island' } as never];
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    return store;
+  }
+
+  const frameOn = (x: number, y: number) => ({ camera: { x, y, zoom: 1 }, viewport: { width: 800, height: 600 } });
+
+  type StreamOptions = { islands: string[]; onEvent: (kind: string) => void };
+  const lastOptions = () => openEventStream.mock.calls.at(-1)![0] as StreamOptions;
+
+  it('opens the stream and reads with the own islands, then opens a new stream when a new island comes into view', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    store.startEventStream();
+    expect(lastOptions().islands).toEqual(['own-island']);
+
+    await store.refreshWorldSettlements();
+    expect(listSettlements).toHaveBeenLastCalledWith('world-1', 'player-1', ['own-island']);
+    expect(listRivalBuildings).toHaveBeenLastCalledWith('world-1', 'player-1', ['own-island']);
+
+    // The first frame of the world is noted at once (the stream is replaced without waiting for the debounce).
+    store.noteCameraView(frameOn(84, 22));
+    expect(openEventStream).toHaveBeenCalledTimes(2);
+    expect(lastOptions().islands).toEqual(['near', 'own-island']);
+
+    // The same island again changes nothing.
+    store.noteCameraView(frameOn(84, 22));
+    vi.advanceTimersByTime(1000);
+    expect(openEventStream).toHaveBeenCalledTimes(2);
+
+    await store.refreshWorldSettlements();
+    expect(listSettlements).toHaveBeenLastCalledWith('world-1', 'player-1', ['near', 'own-island']);
+    store.stopEventStream();
+  });
+
+  it('takes the first camera frame at once and debounces the later ones', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    store.noteCameraView(frameOn(84, 22));
+    expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
+
+    store.noteCameraView(frameOn(100000 * 64, 22));
+    store.noteCameraView(frameOn(84, 22));
+    store.noteCameraView(frameOn(84, 22));
+    vi.advanceTimersByTime(999);
+    expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
+  });
+
+  it('opens the stream for a grown island set before closing the old one and answers its resync with the world settlements, camps and claim holders only', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    const full = vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogMask').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
+    const { useReportsStore } = await import('./reports');
+    vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshOwnBuildings').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined);
+    const settlements = vi.spyOn(store, 'refreshRivalSettlements').mockResolvedValue(undefined);
+    const claimHolders = vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined);
+    const closes: string[] = [];
+    openEventStream.mockImplementation((o: StreamOptions) => ({ close: () => closes.push(o.islands.join(',')) }));
+    store.startEventStream();
+    const first = lastOptions();
+    first.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    settlements.mockClear();
+    claimHolders.mockClear();
+    full.mockClear();
+
+    store.noteCameraView(frameOn(84, 22));
+    const second = lastOptions();
+    expect(second.islands).toEqual(['near', 'own-island']);
+    // The old stream stays open until the new one has delivered its first event.
+    expect(closes).toEqual([]);
+    second.onEvent('resync');
+    expect(closes).toEqual(['own-island']);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(settlements).toHaveBeenCalledTimes(1);
+    expect(claimHolders).toHaveBeenCalledTimes(1);
+    expect(full).not.toHaveBeenCalled();
+
+    // A later resync of that stream (after a drop and reconnect) refetches everything.
+    second.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(full).toHaveBeenCalled();
+    store.stopEventStream();
+  });
+
+  it('keeps the full refresh for the first stream of a page and for a reconnect', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    const full = vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogMask').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
+    const { useReportsStore } = await import('./reports');
+    vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined);
+    store.startEventStream();
+    lastOptions().onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(full).toHaveBeenCalledTimes(1);
+    lastOptions().onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(full).toHaveBeenCalledTimes(2);
+    store.stopEventStream();
+  });
+
+  it('forgets the shown islands when the world changes', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    store.noteCameraView(frameOn(84, 22));
+    expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
+    store.resetPerWorldCaches();
+    store.myRealms = [];
+    expect(store.subscribedIslands()).toEqual([]);
   });
 });

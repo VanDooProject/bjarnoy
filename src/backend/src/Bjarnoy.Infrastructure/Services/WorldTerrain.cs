@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
@@ -31,7 +32,21 @@ public static class WorldTerrain
     private sealed record BogData(
         IReadOnlyDictionary<HexCoord, Terrain> Overlay,
         Lazy<IReadOnlyDictionary<HexCoord, Terrain>> RevealedOverlay,
-        IReadOnlyDictionary<HexCoord, BogTileKind> Kinds);
+        IReadOnlyDictionary<HexCoord, BogTileKind> Kinds)
+    {
+        /// <summary>
+        /// The world's samplers, kept with the overlay so their per-island caches (island shapes, peak plans) survive the request:
+        /// a fresh sampler rebuilt the peak plan of an island on every request that read its terrain, which was most of the cost
+        /// of a settlement read or build order. Keyed by the generation options too, so a world whose options differ from the
+        /// cached ones (a reseed, which also drops this cache) never gets a sampler built for other options.
+        /// </summary>
+        public ConcurrentDictionary<(WorldGenerationOptions Options, bool Revealed), TerrainSampler> Samplers { get; } = new();
+
+        public TerrainSampler SamplerFor(WorldGenerationOptions options, bool revealed) =>
+            Samplers.GetOrAdd((options, revealed), key => new TerrainSampler(key.Options)
+                .WithBogOverlay(key.Revealed ? RevealedOverlay.Value : Overlay)
+                .WithWastedRevealed(key.Revealed));
+    }
 
     private static readonly PerWorldCache<BogData> Cache = WorldIslandCaches.Register(new PerWorldCache<BogData>(MaxCachedWorlds));
 
@@ -42,8 +57,18 @@ public static class WorldTerrain
         var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
         // Decided per call from the world entity, so the cache needs no invalidation when the endboss fires.
         var revealed = world.EndbossTriggeredAt is not null;
-        var overlay = revealed ? data.RevealedOverlay.Value : data.Overlay;
-        return new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(overlay).WithWastedRevealed(revealed);
+        return data.SamplerFor(world.ToGenerationOptions(), revealed);
+    }
+
+    /// <summary>
+    /// The sampler of the seed's terrain with the green islands' bog laid over it and the wasted layer never revealed: what the
+    /// tile chunks (<c>GET /worlds/{id}/tiles</c>) are drawn from. Cached like <see cref="SamplerAsync"/>.
+    /// </summary>
+    public static async Task<TerrainSampler> UnrevealedSamplerAsync(WorldDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
+        return data.SamplerFor(world.ToGenerationOptions(), revealed: false);
     }
 
     /// <summary>
@@ -93,8 +118,8 @@ public static class WorldTerrain
 
         var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
         var options = world.ToGenerationOptions();
-        var hidden = new TerrainSampler(options).WithBogOverlay(data.Overlay);
-        var revealed = new TerrainSampler(options).WithBogOverlay(data.RevealedOverlay.Value).WithWastedRevealed(true);
+        var hidden = data.SamplerFor(options, revealed: false);
+        var revealed = data.SamplerFor(options, revealed: true);
         return hex => revealed.TerrainAt(hex) != Terrain.Sea && hidden.TerrainAt(hex) == Terrain.Sea;
     }
 

@@ -27,6 +27,7 @@ internal sealed class GarrisonRelocation(WorldDbContext dbContext)
     /// <summary>One garrison spot of one of the owner's settlements.</summary>
     internal sealed record Candidate(Guid SettlementId, GarrisonSpot Spot);
 
+    // Whole world on purpose: a landing march or a re-homing may walk to any garrison spot of the owner, in any of its settlements.
     public async Task<Routing> LoadRoutingAsync(
         Guid worldId, double speedFactor, Func<HexCoord, Terrain> terrainAt, Guid userId, Guid settlementId, DateTimeOffset now,
         CancellationToken cancellationToken)

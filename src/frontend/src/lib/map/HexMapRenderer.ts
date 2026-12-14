@@ -99,7 +99,6 @@ import { bogCreekPathFor, riverPathFor, type RiverDrawing } from './riverPath';
 import {
   TILE_ART_NATIVE_H,
   TILE_ART_NATIVE_W,
-  TILE_ART_TOPFACE_H_FRAC,
   TILE_ART_TOPFACE_Y_FRAC,
   baseTextureFor,
   campArtFor,
@@ -132,6 +131,7 @@ import {
   type TileAnimClip,
   type TileTextures,
 } from './textures';
+import { TILE_H, TILE_W } from './tileSize';
 import { isWallBuilding } from './ringCatalogue';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
@@ -1110,8 +1110,7 @@ export function fadeAlphaAt(elapsedMs: number, delayMs: number, durationMs: numb
 }
 
 // One tile-art size for both views — see the module comment above.
-export const TILE_W = 168;
-export const TILE_H = TILE_W * TILE_ART_TOPFACE_H_FRAC;
+export { TILE_W, TILE_H };
 
 /**
  * Tolerance for "on the edge" when drawing an army route: the line may run along the edge of (or touch a vertex of) a hex
@@ -7247,6 +7246,11 @@ export class HexMapRenderer {
   /** Current camera zoom — for the zoom-transition debug panel's live readout and e2e assertions on camera continuity. `camera` itself stays private. */
   get cameraZoom(): number {
     return this.camera.zoom;
+  }
+
+  /** The camera and the viewport size in pixels: what `islandsInView` (lib/map/islandSubscription.ts) measures the visible islands from. */
+  get cameraFrame(): { camera: Camera; viewport: { width: number; height: number } } {
+    return { camera: { ...this.camera }, viewport: { width: this.viewport.width, height: this.viewport.height } };
   }
 
   /** The hex under the camera centre and the zoom — what the URL hash keeps (lib/mapCameraHash.ts). `camera` itself stays private. */

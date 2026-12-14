@@ -197,6 +197,8 @@ let cameraHashTimer: ReturnType<typeof setTimeout> | undefined;
 // then would be a newer navigation and cancel it. Cleared once any navigation settles, so an aborted leave writes again.
 let leaving = false;
 function onCameraChange() {
+  const renderer = canvasRef.value?.renderer;
+  if (renderer) world.noteCameraView(renderer.cameraFrame);
   clearTimeout(cameraHashTimer);
   if (leaving) return;
   cameraHashTimer = setTimeout(writeCameraHash, CAMERA_HASH_DEBOUNCE_MS);
@@ -234,6 +236,18 @@ if (initialCameraView) {
     },
   );
 }
+// The renderer frames the settlement while it mounts, before `canvasRef.renderer` is set, so `onCameraChange` misses that
+// frame: note the view as soon as the renderer is there. The push stream waits for it (`startHudSync`), so its first resync
+// already reads the islands on screen; a map that failed to mount opens it with the player's own islands.
+const mapFramed = new Promise<void>((resolve) => {
+  watch(
+    [() => canvasRef.value?.renderer, () => canvasRef.value?.mountError],
+    ([renderer, mountError]) => {
+      if (renderer) world.noteCameraView(renderer.cameraFrame);
+      if (renderer || mountError) resolve();
+    },
+  );
+});
 function onFogDebugChange() {
   canvasRef.value?.renderer?.forceRebuild();
 }
@@ -359,7 +373,7 @@ function retryLoad() {
     void loadSettlement().then(() => {
       // The poll timers were started before this succeeded — restart them so
       // everything a failed first pass could not have pulled gets fetched.
-      if (!loadError.value) world.startHudSync();
+      if (!loadError.value) world.startHudSync(mapFramed);
     });
   } else {
     void world.fetchFogMask();
@@ -373,7 +387,7 @@ onMounted(async () => {
   // old per-view bootstrap without needing two copies of it.
   world.setWorldMapActive(mode.value === 'world');
   await loadSettlement();
-  world.startHudSync();
+  world.startHudSync(mapFramed);
   void unitCatalogue.load();
   buildingCatalogue.load();
   void world.refreshWorldSettlements();

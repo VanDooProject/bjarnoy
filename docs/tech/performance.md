@@ -367,6 +367,48 @@ These parts only change when a world is reseeded, so they are served from memory
   all river tiles for every order. The cache also keeps which river hexes lie on wasted islands, so a bridge placement
   does not read any island row either.
 
+## API under load (measured 2026-12-13)
+
+Measured with the load benchmark (`scripts/load-bench`, branch `perf/load-benchmark`, `--no-browser`): 20 simulated players
+polling the live read set every 4 s, then one burst of 60 `POST /settlements/{id}/builds` per settlement within 3 s. Release
+API and a fresh `postgres:18-alpine` per run, in a 4-core Linux cloud sandbox. Absolute numbers are not comparable with the
+desktop runs; compare the rows with each other. The idle phase after a fresh start varies a lot between runs (cold per-world
+caches), so a single run's `players` row is a rough figure.
+
+| Build | `players` p50 / p95 | `players` 5xx | API CPU (`players`) | Burst: accepted / 409 / 5xx / timed out | Burst done in |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `main` (`5f9c770`) | 536 ms / 15.4 s | 7 | 76 % | 0 / 0 / 245 / 955 of 1,200 | 32 s (client timeout) |
+| + fog encode, camp, giant and endgame-site fixes (#1018) | 106 ms / 1.3 s | 0 | 73 % | 10 / 1 / 597 / 592 of 1,200 | 32 s (client timeout) |
+| + terrain sampler cache and per-settlement write gate (#1019) | 37 ms / 127 ms | 0 | 19 % | 345 / 912 / 3 / 0 of 1,260 | 12.7 s |
+
+The 409s in the last row are the game's own answers (876 `AlreadyQueuedOnHex`: the bench fires all 60 builds at the same
+few hexes; 30 `TerrainNotAllowed`; 6 `NotEnoughResources`), not lost write races.
+
+### What was hot, and why
+
+CPU-profiled with `dotnet-trace` (sampled, 60 s across the `players` phase and the burst) plus `pg_stat_statements` and the
+Npgsql/ASP.NET counters (`dotnet-counters`):
+
+- **Terrain sampler per request** (37 % of API CPU on `main`, 57 % once the fog encode was gone): every settlement load built a
+  fresh `TerrainSampler`, so every island's mountain peak plan was computed again on every request
+  (`SettlementEntity.ToDomain` → `TerrainSampler.MountainAt` → `PeakRule`). Fixed in #1019: the samplers are kept per world
+  next to the bog overlay (`WorldTerrain`), cleared on reseed.
+- **Fog PNG encode** (about 19 %): `SKBitmap.SetPixel` creates and disposes an `SKCanvas` per pixel, and each canvas takes
+  SkiaSharp's process-wide handle-dictionary write lock, so concurrent fog-overview and fog-chunk encodes queued on that lock.
+  `FogMaskPngEncoder` now fills one byte buffer and encodes it once: same PNG bytes, a 1024 × 1024 encode 1.5 s → 0.5 s
+  alone and 9.4 s → 0.6 s wall with four in parallel.
+- **Whole-world reads on every build**: a build order read and parsed every island's river tiles (#1019 uses the cached river
+  index), every island's camp list, every camp state and the whole world's realm (all settlements with their buildings) to
+  check one hex for a guarded camp, every island's giants and every wasted island's Utgard walls and Jötun towers. The last
+  two were the two most expensive statements during a burst. The camp layout (`WorldCamps`), giants (`WorldGiants`) and
+  endgame sites (`WorldEndgameSites`) are now cached per world like the rivers, and the camp state and realm are only read
+  when a camp stands on the build hex.
+- **Connection pool under a burst**: with 1,200 build requests in flight every one of them waits for the 100-connection
+  Npgsql pool once per query, so all of them reach the 15 s pool timeout or the client's 30 s timeout instead of most
+  finishing. That stays the case as long as each build holds a connection for long reads; with the reads above gone and
+  #1019's per-settlement write gate, the burst finishes in 12.7 s with 3 errors. On `main` the pool (100) plus the push
+  listener and sender also exceed Postgres's default `max_connections` (100), which shows as `53300: sorry, too many clients`.
+
 ## Rendering baseline (measured 2026-11-26)
 
 One machine, four framings, one set of numbers to compare later changes
@@ -664,6 +706,117 @@ checked and rejected:
 So the filter stays. Its look was tuned in the same change instead (greying ramp 1.5, darken 0.50; `map-fog-v2.md`), which
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
+
+## Load baseline: backend, database and frames under many players (measured 2026-12-13)
+
+`scripts/load-bench` (see its README) runs the Release API against a fresh Postgres 18 with the built frontend in `wwwroot`,
+like `deploy/Dockerfile`. It sets up N simulated players (premium, +20 queue slots, founded, 1e6 of each resource) and runs
+these phases: polling only, then two **build bursts** (every settlement fires 60 `POST /settlements/{id}/builds` within 3 s),
+then recovery. One real browser (Edge, headed, real GPU) sits on a settlement and records frame times. Simulated players act
+like today's client:
+
+- They hold the push stream (`GET /worlds/{id}/events`) and refetch what `startEventStream()` refetches per event.
+- They poll what the browser still polls.
+- Each player has 6 sockets (a browser's per-host limit) and its own client address.
+
+### Setup
+
+- **Machine:** the same desktop as the rendering baseline above: Windows 11, Intel N100 (4 logical cores), 16 GB, UHD
+  Graphics (ANGLE D3D11), Node 22.
+- **Database:** Postgres 18.3 from the EnterpriseDB Windows binaries on the same machine (`stack.ps1 -PgBin`; Docker
+  Desktop had no WSL). `max_connections` 100, `pg_stat_statements` preloaded.
+- **Host is not idle.** The desktop sits at **63–68 % CPU before the benchmark starts** (Reolink, Steam, Firefox). Bursts
+  take it to 92–100 %. So every number here is relative: past 10 players the host, not the API or Postgres, is the limit.
+  The report's "Machine CPU" column is there to show this.
+- **World:** the default world (Kettil Sea, 1,317 islands), fresh for each sweep. The 10/50/100 player runs follow one
+  another on the same database.
+- **Art:** vendored at its pin `3176303`.
+
+### Before and after
+
+"main" is `5f9c770e`, which already has the push channel (#972, #973). "Fixed" is main plus PR 1018 (fog PNG encode, camp
+check on the build hex, giants and endgame sites cached) plus PR 1019 (terrain samplers and river index cached, one order
+at a time per settlement). "Answered" means the generator got a response within its 30 s timeout. A 409 such as
+`AlreadyQueuedOnHex` counts as an answer: the generator's targets overlap on purpose.
+
+| Players | | Builds answered | Builds accepted (202) | Burst first→last response | API CPU in bursts (cores, mean / max) | Machine CPU in bursts |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | main | 33 / 1,320 (2.5 %) | 33 | 16–30 s | 1.8 / 2.6 | 97–99 % |
+| 10 | fixed | **1,080 / 1,080 (100 %)** | 296 | 9–11 s | 0.4 / 1.1 | 82–85 % |
+| 50 | main | 0 / 6,000 | 0 | all time out | 1.4 / 2.7 | 92–93 % |
+| 50 | fixed | 2,811 / 5,880 (48 %) | 1,607 | 30–34 s | 0.5 / 1.2 | 91–97 % |
+| 100 | main | 2 / 11,400 | 0 | all time out | 1.6 / 2.6 | 91–99 % |
+| 100 | fixed | 4,360 / 11,760 (37 %) | 3,210 | 33–34 s | 0.6 / 1.2 | 90–93 % |
+
+The API uses a quarter to a third of the CPU it used before. With main, 10 players' bursts already saturated it,
+and its requests ran out the clock before any of them answered.
+
+Reads while players only poll and listen (`GET /settlements/{id}` p50 / p95, ms):
+
+| Players | main | fixed |
+| ---: | ---: | ---: |
+| 10 | 140 / 167 | 122 / 148 |
+| 50 | 603 / 716 | 717 / 829 |
+| 100 | 1,366 / 2,151 | 1,161 / 1,299 |
+
+Without bursts the load is light (push instead of polling), so these reads are mostly the busy host's scheduling. On an
+idle host one read is 18 ms after the fixes, down from 200–640 ms (below).
+
+**Frames.** The browser player held 60 fps in every phase of every run (median 17.0 ms, p95 ≤ 17.8 ms). During bursts the
+p99 rose to at most 34 ms with a few long tasks, and recovery was back at p99 17.6 ms. The load is a backend matter; the map
+itself keeps up.
+
+**Before the push channel.** The same scenario on the polling client (`afaad917`, every player polling 18 URLs every 4 s) gave
+these settlement read p50s: 0.6 s at 10 players, 12 s at 50, 25 s at 100. Its bursts were 0–5 % answered. The terrain
+sampler fix alone took the 50 player read to 2 s.
+
+### What the profile showed, and what was fixed
+
+The data came from `dotnet-trace` (`dotnet-sampled-thread-time`) of the API under load, `pg_stat_statements` over a whole
+sweep, and `dotnet-counters`.
+
+- **Peak plans rebuilt per request (PR 1019).** Every request built a new `TerrainSampler`, so each settlement read and
+  build order re-ran the mountain peak plan of the islands it touched. That was 64 % of API CPU. Samplers are now kept per
+  world, which took one build from 770 ms to 65 ms and one settlement read from 200–640 ms to 18 ms (idle host).
+- **Every island's rivers per build order.** Before PR 1019, each build order read every island's `RiverTiles`: 56.8 % of
+  all Postgres time on main, 1.4 s mean, up to 6 s. The fix reads the cached river index instead. The camp check had the
+  same shape (10.3 %, 0.3 s mean) and is fixed by PR 1018.
+- **Plot suggestion read every island (fix on `claude/project-thread-0kw8zh`).** `GET /worlds/{id}/plot-suggestion` loaded
+  and tracked every green island with every column. With the two above gone, it was **94.8 % of all Postgres time**: 2.2 s
+  mean, 4.7 s max. Every visitor on the landing page and every founding pays this. It now reads id, centre and foundable
+  start positions once per world.
+- **Fog overview PNG (PR 1018).** `SKBitmap.SetPixel` per texel took 1.25 s for a player's 502 × 1002 overview. Writing the
+  pixel buffer directly takes 26 ms and gives byte-identical output.
+- **Write races in bursts (PR 1019).** 60 orders on one settlement within 3 s raced on its version. 44 of 60 lost three times
+  and got 409 "modified concurrently" after triple the work. `SettlementWriteGate` now queues orders (not reads) per
+  settlement in each instance. The version check still covers other instances.
+
+### Still open
+
+- **Connection pool against `max_connections`.** Npgsql's default pool is 100, the same as Postgres's
+  `max_connections`. Under the bursts the pool filled every slot, and the extra connections (push listener, `psql`) were
+  refused with `53300 too many clients`. Those refusals were the only 5xx in the runs. The deployed connection string
+  (`deploy/docker-compose.yaml`) sets no `Maximum Pool Size`. A smaller pool was also a little faster here, with no 5xx:
+  50 players, the fixes, build latency p50 in the first burst:
+
+  | Maximum Pool Size | Build p50 | Postgres connections (max) |
+  | ---: | ---: | ---: |
+  | 100 (default) | 12.6 s | 95 |
+  | 30 | 9.6 s | 33 |
+  | 12 | 8.8 s | 15 |
+
+  Too small fails the other way: with 12 and the old polling client, requests waited out the pool's 15 s timeout. Something
+  like 30–40 per app instance, kept well under `max_connections` across all instances, is the likely fit.
+- **Trade broadcast fan-out.** A longhouse that appears or changes level broadcasts `trade` to the whole world, unthrottled
+  (unlike `worldSettlements`, 5 s, and `camps`, 30 s). Each player then refetches three trade reads. With 100 players,
+  admin queue completions produced 19,012 `trade` events, about 190 per player, and 18,000 refetches in one run. Real play
+  completes longhouses less often, but the cost grows with players × longhouses.
+- **A busy host.** The numbers here are relative. A clean server (or this desktop with the other programs closed) would move
+  the 50 and 100 player rows a long way.
+
+Raw `summary.md` / `results.json` of every run are in `C:\Users\user\bjarnoy-bench\results\` on the desktop (`base-*` is the
+polling client, `main-*` and `fixed-*` the table above, `pool-*` the pool sizes). Re-run with
+`powershell -File scripts\load-bench\stack.ps1 -PgBin …` and `node scripts/load-bench/run.mjs --users N --bursts 2 --channel msedge`.
 
 ## Intro smoke (measured 2026-12-12)
 

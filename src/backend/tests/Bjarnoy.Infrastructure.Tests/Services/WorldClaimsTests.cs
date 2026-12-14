@@ -901,6 +901,101 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task Resolving_one_island_returns_that_islands_claims_of_the_world_resolve_and_leaves_the_other_islands_unresolved()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+
+        await using var db = NewContext();
+        var world = await PlayerRealms.ResolveWorldAsync(db, worldId, T0, cache: new ResolvedClaimsCache(), cancellationToken: Ct);
+        var cache = new ResolvedClaimsCache();
+        var one = await PlayerRealms.ResolveIslandsAsync(db, worldId, [island1], T0, cache: cache, cancellationToken: Ct);
+
+        Assert.Equal(1, cache.IslandResolves);
+        Assert.False(cache.TryGetIsland(worldId, island2, await IslandVersionAsync(worldId, island2), out _));
+        var onIsland = world.Realms.Keys.Where(id => one.Realms.ContainsKey(id)).ToList();
+        Assert.NotEmpty(onIsland);
+        Assert.Equal(onIsland.Order(), one.Realms.Keys.Order());
+        Assert.True(one.Realms.Count < world.Realms.Count);
+        var oneHolders = one.Holders.Holders().ToList();
+        Assert.NotEmpty(oneHolders);
+        foreach (var (hex, realm, settlementId) in oneHolders)
+        {
+            Assert.True(world.Holders.TryGetHolder(hex, out var holder, out var holderSettlement));
+            Assert.Equal((realm, settlementId), (holder, holderSettlement));
+        }
+
+        // Asking for both islands is the world resolve, and the island already held is not resolved again.
+        var both = await PlayerRealms.ResolveIslandsAsync(db, worldId, [island2, island1], T0, cache: cache, cancellationToken: Ct);
+        Assert.Equal(2, cache.IslandResolves);
+        Assert.Equal(world.Realms.Keys.Order(), both.Realms.Keys.Order());
+        Assert.Equal(world.Holders.Holders().Count(), both.Holders.Holders().Count());
+    }
+
+    [Fact]
+    public async Task The_camp_realm_of_some_islands_holds_only_their_ground_and_leaves_the_other_islands_unresolved()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+        var version2 = await IslandVersionAsync(worldId, island2);
+
+        await using var db = NewContext();
+        var narrow = await new CampService(db).LoadRealmAsync(worldId, T0, Ct, [island1]);
+
+        Assert.True(narrow.InsideRealm(new HexCoord(5, 0)));
+        Assert.False(narrow.InsideRealm(new HexCoord(35, 0)));
+        Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, island2, version2, out _));
+
+        var whole = await new CampService(db).LoadRealmAsync(worldId, T0, Ct);
+        Assert.True(whole.InsideRealm(new HexCoord(35, 0)));
+    }
+
+    [Fact]
+    public async Task The_ownerless_sweep_resolves_only_the_islands_its_buildings_stand_on()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+        var version2 = await IslandVersionAsync(worldId, island2);
+        await using (var seed = NewContext())
+        {
+            seed.PlacedBuildings.Add(new PlacedBuildingEntity
+            {
+                SettlementId = null, IslandId = island1, Q = 6, R = 0, Type = BuildingType.Lumberjack, Level = 1, OutsideRealmSince = T0,
+            });
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        await using var db = NewContext();
+        var takers = await OwnerlessBuildingSweep.RunAsync(db, worldId, GiantIndex.Empty, T0, 1.0, decay: false, Ct);
+
+        Assert.NotEmpty(takers);
+        Assert.All(takers, id => Assert.Contains(id, new[] { IdA, IdB }));
+        Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, island2, version2, out _));
+    }
+
+    [Fact]
+    public async Task The_realm_of_a_stored_settlement_is_its_islands_cached_resolve_and_leaves_the_other_islands_unresolved()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+        var version2 = await IslandVersionAsync(worldId, island2);
+
+        await using var db = NewContext();
+        var realm = await PlayerRealms.ForStoredSettlementAsync(db, IdB, T0, Ct);
+        var world = await PlayerRealms.ResolveWorldAsync(db, worldId, T0, cache: new ResolvedClaimsCache(), cancellationToken: Ct);
+
+        Assert.NotNull(realm);
+        Assert.Equal(world.Realms[IdB].AllDiscs, realm.AllDiscs);
+        Assert.Equal(world.Realms[IdB].HeldHexesOf(IdB).ToHashSet(), realm.HeldHexesOf(IdB).ToHashSet());
+                Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, island2, version2, out _));
+        Assert.Null(await PlayerRealms.ForStoredSettlementAsync(db, Guid.NewGuid(), T0, Ct));
+    }
+
+    [Fact]
     public async Task The_merged_world_claims_equal_the_claims_resolved_island_by_island_from_the_stored_rows()
     {
         var (worldId, island1, island2) = await SeedTwoIslandsAsync();

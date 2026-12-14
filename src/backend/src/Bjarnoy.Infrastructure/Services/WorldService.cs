@@ -1149,6 +1149,18 @@ public sealed class WorldService(
             sampler = sampler.WithBogOverlay(bog);
         }
 
+        return GetTiles(sampler, qMin, qMax, rMin, rMax);
+    }
+
+    /// <summary>
+    /// <see cref="GetTiles(WorldEntity, int, int, int, int, IReadOnlyDictionary{HexCoord, Terrain}?)"/> from a sampler the caller
+    /// already holds — the request path passes <see cref="WorldTerrain.UnrevealedSamplerAsync"/>'s cached one, whose island and
+    /// peak-plan caches are already warm.
+    /// </summary>
+    public static IEnumerable<GeneratedTile> GetTiles(TerrainSampler sampler, int qMin, int qMax, int rMin, int rMax)
+    {
+        ArgumentNullException.ThrowIfNull(sampler);
+
         for (var q = qMin; q <= qMax; q++)
         {
             for (var r = rMin; r <= rMax; r++)
@@ -1163,13 +1175,6 @@ public sealed class WorldService(
             }
         }
     }
-
-    /// <summary>
-    /// The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/>. The game rules ask
-    /// <see cref="WorldTerrain.SamplerAsync"/>, which also lays the wasted islands over the terrain once the endboss has triggered.
-    /// </summary>
-    public Task<IReadOnlyDictionary<HexCoord, Terrain>> GetBogOverlayAsync(Guid worldId, CancellationToken cancellationToken = default) =>
-        WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
     /// Most tiles one request may ask for. Roughly a 90x90 window, comfortably

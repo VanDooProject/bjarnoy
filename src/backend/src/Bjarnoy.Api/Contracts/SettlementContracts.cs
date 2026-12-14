@@ -628,7 +628,7 @@ public static class SettlementRelations
         WorldDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
     {
         var guildRelation = callerUserId is not null
-            ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)
+            ? await GuildRelations.LoadForAsync(db, worldId, [callerUserId.Value], cancellationToken)
             : null;
 
         return userId =>

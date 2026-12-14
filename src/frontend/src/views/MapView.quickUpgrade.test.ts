@@ -44,6 +44,7 @@ const stubRenderer = new Proxy(
     get: (_t, key) => {
       if (key === 'flashBlockedMarker') return flashBlockedMarker;
       if (key === 'hexCenterScreen') return () => ({ x: 0, y: 0 });
+      if (key === 'cameraFrame') return { camera: { x: 0, y: 0, zoom: 1 }, viewport: { width: 0, height: 0 } };
       return () => undefined;
     },
   },

@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Combat;
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
@@ -55,16 +56,29 @@ public sealed class CampAmbushService(
         var world = armyEntity.World!;
         var worldId = armyEntity.WorldId;
 
-        var camps = await _campService.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken, trackStates: true).ConfigureAwait(false);
         // Land armies are only met by land camps, fleets only by water camps (the whale road): a fleet is
-        // attacked when its route enters the camp's own hex (guard range 0).
+        // attacked when its route enters the camp's own hex (guard range 0). The cached layout says which camps can be
+        // near the route; only their islands' states and buildings are read, none at all when no camp is near.
+        var layout = await WorldCamps.AllAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var islandIds = layout
+            .Where(c => c.Camp.Strong && c.Camp.IsWater == domain.IsFleet && IsNearRoute(c.Camp, movement))
+            .Select(c => c.IslandId)
+            .Distinct()
+            .ToList();
+        if (islandIds.Count == 0)
+        {
+            return CampAmbushOutcome.None;
+        }
+
+        var camps = await _campService.LoadCampsAsync(
+            worldId, now, cancellationToken: cancellationToken, trackStates: true, islandIds: islandIds).ConfigureAwait(false);
         var near = camps.Where(c => c.Camp.Strong && c.Camp.IsWater == domain.IsFleet && IsNearRoute(c.Camp, movement)).ToList();
         if (near.Count == 0)
         {
             return CampAmbushOutcome.None;
         }
 
-        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
+        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken, islandIds).ConfigureAwait(false);
 
         // A camp a building stands on is off the map and attacks nobody.
         var candidates = near.Where(c => !realm.HasBuilding(c.Camp.Coord)).Select(c => (c.Camp, c.State)).ToList();
@@ -124,7 +138,8 @@ public sealed class CampAmbushService(
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var home = survivors.Home;
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, ambush.At, cancellationToken).ConfigureAwait(false))
+        var routeArea = HexArea.ForRoutesAmong(survivors.RoutePoints().Append(ambush.Hex));
+        var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, ambush.At, cancellationToken, routeArea).ConfigureAwait(false))
             .ForOwner(armyEntity.WallOwnerKey);
         armyEntity.ApplyDomain(survivors.ForceFieldRetreat(
             ambush.At, ambush.Hex, home, sampler.TerrainAt, world.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls,

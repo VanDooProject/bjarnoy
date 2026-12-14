@@ -54,6 +54,7 @@ describe('SseParser', () => {
 describe('isPushKind', () => {
   it('knows the wire names and rejects others, ping included', () => {
     expect(isPushKind('worldSettlements')).toBe(true);
+    expect(isPushKind('claims')).toBe(true);
     expect(isPushKind('resync')).toBe(true);
     expect(isPushKind('ping')).toBe(false);
   });
@@ -97,6 +98,19 @@ describe('openEventStream', () => {
     });
     return { stream, events, onConnected, onConnectFailed };
   }
+
+  it('subscribes to the islands it is given through the islands query', async () => {
+    openStream.mockResolvedValueOnce(fakeBody().response);
+    openEventStream({
+      worldId: 'w1',
+      islands: ['a', 'b'],
+      onEvent: () => {},
+      onConnected: () => {},
+      onConnectFailed: () => {},
+    }).close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openStream.mock.calls[0][0]).toBe('/worlds/w1/events?islands=a,b');
+  });
 
   it('connects to the world path with the owner and delivers events, ignoring pings', async () => {
     const body = fakeBody();
