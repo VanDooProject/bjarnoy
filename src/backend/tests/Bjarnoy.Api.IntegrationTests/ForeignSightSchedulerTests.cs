@@ -393,6 +393,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var island = new HexCoord(70, 0);
         var islandChunk = FogChunkLayout.ChunkOf(island);
         await SaveAsync(db => db.Islands.Single(i => i.Id == plant.IslandId).FogChunks = [islandChunk]);
+        WorldIslandCaches.Invalidate(plant.WorldId);
         var home = NewSettlement(plant, Marcher, new HexCoord(30, 6));
         var path = Line(31, 100);
         var army = NewArmy(home, path, [(UnitType.Axeman, 15)]);
@@ -444,6 +445,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var island = new HexCoord(70, 0);
         var islandChunk = FogChunkLayout.ChunkOf(island);
         await SaveAsync(db => db.Islands.Single(i => i.Id == plant.IslandId).FogChunks = [islandChunk]);
+        WorldIslandCaches.Invalidate(plant.WorldId);
         var home = NewSettlement(plant, Marcher, new HexCoord(30, 6));
         var rival = NewSettlement(plant, Defender, new HexCoord(110, 3));
         var path = Line(31, 140);

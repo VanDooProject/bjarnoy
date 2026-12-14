@@ -1828,9 +1828,8 @@ public sealed class SettlementService(
 
     /// <summary>
     /// Every giant across every island of <paramref name="worldId"/> (the
-    /// territory rule), built into one lookup — mirrors
-    /// <see cref="RiverSiteAsync"/>'s own whole-world scan, and
-    /// <c>ArmyService.LoadGiantIndexAsync</c> for the same reason.
+    /// territory rule), built into one lookup (<see cref="WorldGiants"/>, which
+    /// the army and field-battle services read too).
     /// </summary>
     public Task<IGiantIndex> LoadGiantIndexAsync(Guid worldId, CancellationToken cancellationToken = default) =>
         WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken);

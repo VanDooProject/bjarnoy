@@ -79,7 +79,10 @@ public static class PlayerRealms
                 s.IslandId,
                 s.CentreQ,
                 s.CentreR,
-                Buildings = s.Buildings.Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
+                // Only what the claims read: the realms resolved here keep no other building.
+                Buildings = s.Buildings
+                    .Where(b => RealmClaims.ClaimingTypes.Contains(b.Type))
+                    .Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 

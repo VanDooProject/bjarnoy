@@ -567,6 +567,51 @@ public sealed class LinkedStoreTests
         Assert.All(again.Coverage, c => Assert.Equal(T0.AddMinutes(5), c.Since));
     }
 
+    [Fact]
+    public void A_settle_step_that_changes_no_claiming_building_keeps_the_claims_and_one_that_does_resolves_again()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var member = Member(
+            CentreA, ResourceAmounts.Uniform(1000), extra: [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)],
+            queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 10), Order(BuildingType.Tower, new HexCoord(2, 0), level: 1, minutes: 20)]);
+        var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], []));
+
+        // The first step writes the rows (nothing was stored), so it resolves.
+        store.SettleTo(T0.AddMinutes(5));
+        var written = store.Claims;
+
+        // The farm completes: no disc changed, the claims are the same object and the rows stay as they are.
+        store.SettleTo(T0.AddMinutes(15));
+        Assert.Single(store.Outcome(member.Id).Completed);
+        Assert.Same(written, store.Claims);
+
+        // The tower completes: its disc is new, so the step resolves and the tower's rows carry its completion instant.
+        store.SettleTo(T0.AddMinutes(25));
+        Assert.NotSame(written, store.Claims);
+        Assert.True(store.Realm.IsTowerConnected(member.Id, new HexCoord(2, 0)));
+        Assert.Contains(store.Coverage, c => c.Hex == new HexCoord(3, 0) && c.Since == T0.AddMinutes(20));
+    }
+
+    [Fact]
+    public void A_store_created_from_rows_that_already_are_its_claims_does_not_resolve_again_on_a_step_without_a_disc_change()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var member = Member(CentreA, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 10)]);
+        var first = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], []));
+        first.SettleTo(T0.AddMinutes(1));
+
+        var store = LinkedStore.Create(
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [.. first.Coverage]));
+        var created = store.Claims;
+        store.SettleTo(T0.AddMinutes(30));
+
+        Assert.Single(store.Outcome(member.Id).Completed);
+        Assert.Same(created, store.Claims);
+        Assert.Equal(first.Coverage.ToHashSet(), store.Coverage.ToHashSet());
+    }
+
     // ------------------------------------------------------------------ next event
 
     [Fact]

@@ -1183,7 +1183,6 @@ export interface AdminUserResponse {
   createdAt: string;
   lastLoginAt: string | null;
   isPremium: boolean;
-  renown: number;
   twoFactorEnabled: boolean;
   /** Admin-granted places in the waiting build queue of every settlement the account owns (with or without premium). */
   extraQueueSlots: number;
@@ -1233,6 +1232,13 @@ export interface SetUserPremiumRequest {
 }
 
 export interface SetUserRenownRequest {
+  worldId: string;
+  renown: number;
+}
+
+/** One player's stored renown total in a world; players without a row have 0. */
+export interface AdminWorldRenownEntry {
+  userId: string;
   renown: number;
 }
 

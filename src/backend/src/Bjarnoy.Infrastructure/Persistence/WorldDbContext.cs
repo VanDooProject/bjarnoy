@@ -99,6 +99,8 @@ public class WorldDbContext(DbContextOptions<WorldDbContext> options) : BjarnoyD
 
     public DbSet<WorldClaimStateEntity> WorldClaimStates => Set<WorldClaimStateEntity>();
 
+    public DbSet<PlayerRenownEntity> PlayerRenown => Set<PlayerRenownEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

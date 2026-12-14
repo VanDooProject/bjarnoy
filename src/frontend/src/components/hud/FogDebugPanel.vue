@@ -54,6 +54,7 @@ const LABELS: Record<keyof FogDebugFlags, string> = {
   terrainCull: 'Terrain: cull past fog cutoff',
   waveCull: 'Waves: cull past fog cutoff',
   armyVisionReveal: 'Army vision reveal (client-side correction)',
+  skipOutOfView: 'Skip fog when none is in view',
 };
 
 watch(

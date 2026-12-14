@@ -545,11 +545,7 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
     {
         ArgumentNullException.ThrowIfNull(area);
 
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == area.WorldId)
-            .Select(i => new { i.Id, i.FogChunks })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var islands = await WorldIslandChunks.AllAsync(_dbContext, area.WorldId, cancellationToken).ConfigureAwait(false);
 
         var seen = new HashSet<Guid>();
         if (alsoSeenIslandId is { } pinned)
@@ -558,21 +554,21 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
         }
 
         var discChunks = FogChunkLayout.ChunksOf(area.Discs.SelectMany(d => d.Centre.WithinRadius(d.Radius))).ToHashSet();
-        var remaining = new List<(Guid Id, List<FogChunkCoord> Chunks)>();
+        var remaining = new List<(Guid Id, IReadOnlyList<FogChunkCoord> Chunks)>();
         foreach (var island in islands)
         {
-            if (seen.Contains(island.Id))
+            if (seen.Contains(island.IslandId))
             {
                 continue;
             }
 
-            if (island.FogChunks.Any(discChunks.Contains))
+            if (island.Chunks.Any(discChunks.Contains))
             {
-                seen.Add(island.Id);
+                seen.Add(island.IslandId);
             }
-            else if (island.FogChunks.Count > 0)
+            else if (island.Chunks.Count > 0)
             {
-                remaining.Add((island.Id, island.FogChunks));
+                remaining.Add((island.IslandId, island.Chunks));
             }
         }
 

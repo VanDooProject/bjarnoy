@@ -1,7 +1,8 @@
 import { Container, Graphics, Sprite, Texture, TextureSource, UniformGroup } from 'pixi.js';
 import type { RenderGroup } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { MOTION_STEP_MS, MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, CLIP_STEP_NOMINAL_MS, MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage, wholeSteps } from './renderOnChange';
+import { advanceClipFrame } from './clipPlayback';
 
 /**
  * Clears the bookkeeping the way Pixi's RenderGroupSystem does at the end of a render (updateRenderGroupTransforms, the renderable
@@ -207,8 +208,8 @@ describe('ShaderStateWatch', () => {
 });
 
 describe('MotionClock', () => {
-  const stepsOver = (deltaMs: number, ticks: number) => {
-    const clock = new MotionClock();
+  const stepsOver = (deltaMs: number, ticks: number, stepMs = MOTION_STEP_MS) => {
+    const clock = new MotionClock(stepMs);
     const stepped: number[] = [];
     for (let i = 0; i < ticks; i++) if (clock.step(deltaMs) !== null) stepped.push(i);
     return stepped;
@@ -226,11 +227,52 @@ describe('MotionClock', () => {
     expect(stepsOver(1000 / 144, 11)).toEqual([0, 5, 10]);
   });
 
+  it('steps the shared motion every fifth tick at 60 Hz and every twelfth at 144 Hz while clips play (12 fps)', () => {
+    expect(stepsOver(1000 / 60, 11, CLIP_MOTION_STEP_MS)).toEqual([0, 5, 10]);
+    expect(stepsOver(1000 / 144, 25, CLIP_MOTION_STEP_MS)).toEqual([0, 12, 24]);
+  });
+
+  it('steps the shared motion every sixth tick at 60 Hz and every fourteenth at 144 Hz without clips (10 fps)', () => {
+    expect(stepsOver(1000 / 60, 13, SLOW_MOTION_STEP_MS)).toEqual([0, 6, 12]);
+    expect(stepsOver(1000 / 144, 29, SLOW_MOTION_STEP_MS)).toEqual([0, 14, 28]);
+  });
+
+  it('switches its step length from the next tick on', () => {
+    const clock = new MotionClock(SLOW_MOTION_STEP_MS);
+    const steps: number[] = [];
+    for (let tick = 0; tick < 12; tick++) {
+      if (tick === 1) clock.setStepMs(CLIP_MOTION_STEP_MS);
+      if (clock.step(1000 / 60) !== null) steps.push(tick);
+    }
+    expect(steps).toEqual([0, 5, 10]);
+  });
+
   it('returns the accumulated delta', () => {
     const clock = new MotionClock();
     clock.step(16);
     expect(clock.step(16)).toBeNull();
     expect(clock.step(17)).toBe(33);
     expect(MOTION_STEP_MS).toBeLessThan(1000 / 30);
+  });
+});
+
+describe('wholeSteps', () => {
+  it('rounds a measured step to whole 12 fps steps, at least one', () => {
+    expect(wholeSteps(83.4)).toBe(CLIP_STEP_NOMINAL_MS);
+    expect(wholeSteps(100)).toBe(CLIP_STEP_NOMINAL_MS);
+    expect(wholeSteps(170)).toBe(2 * CLIP_STEP_NOMINAL_MS);
+    expect(wholeSteps(10)).toBe(CLIP_STEP_NOMINAL_MS);
+  });
+
+  it('makes a 6 fps clip change frame on every second step however the measured steps jitter', () => {
+    const clip = { frameCount: 16, fps: 6, playback: 'loop' as const, pause: 0 };
+    // Start right on a frame boundary, the worst case for float error.
+    const state = { playedMs: 5 * (1000 / 6), frame: 5 };
+    const measured = [83.3, 100, 83.3, 83.4, 100, 83.2, 83.3, 100, 100, 83.3, 83.3, 83.3];
+    const changedAt: number[] = [];
+    measured.forEach((ms, step) => {
+      if (advanceClipFrame(clip, state, wholeSteps(ms)) !== undefined) changedAt.push(step);
+    });
+    expect(changedAt).toEqual([1, 3, 5, 7, 9, 11]);
   });
 });

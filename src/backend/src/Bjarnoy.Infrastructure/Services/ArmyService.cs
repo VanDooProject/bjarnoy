@@ -8,6 +8,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
@@ -119,7 +120,7 @@ public sealed class ArmyService(
     TimeProvider timeProvider,
     SettlementService settlementService,
     RenownService renownService,
-    AuthService authService,
+    IPlayerDirectory players,
     FieldBattleService fieldBattleService,
     CampService campService,
     CampAmbushService campAmbushService,
@@ -141,7 +142,7 @@ public sealed class ArmyService(
     private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements =
         dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
-    private readonly AuthService _authService = authService;
+    private readonly IPlayerDirectory _players = players;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
     private readonly CampService _campService = campService;
     private readonly CampAmbushService _campAmbushService = campAmbushService;
@@ -337,7 +338,7 @@ public sealed class ArmyService(
         var rivers = await WorldRivers.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
         var walls = (await WorldBridges.RouteIndexAsync(_dbContext, settlement.WorldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken).ConfigureAwait(false))
             .ForOwner(WorldPalisades.OwnerKeyOf(settlement.UserId, settlement.Id));
-        var dispatchGiantIndex = await LoadGiantIndexAsync(settlement.WorldId, cancellationToken).ConfigureAwait(false);
+        var dispatchGiantIndex = await WorldGiants.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
         var armyId = Guid.CreateVersion7();
 
         // Hunt-specific: the destination names the camp's hex. With no camp there the dispatch is refused by
@@ -503,8 +504,8 @@ public sealed class ArmyService(
             .GetSettlementCountAsync(settlement.UserId, settlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
         // Accrue first, against this world's own game time, rather than
-        // trusting whatever RenownTotal happens to already be sitting in
-        // the row — same "settle before deciding" discipline
+        // trusting whatever total happens to already be sitting in
+        // the player's renown row — same "settle before deciding" discipline
         // QueueBuildAsync/TrainUnitsAsync apply to a settlement's own
         // resource pool before every decision.
         var renownTotal = await _renownService
@@ -1043,7 +1044,7 @@ public sealed class ArmyService(
         Func<HexCoord, bool>? isHexFoundable = null;
         if (army.Settlement is { } foundingHome)
         {
-            var giants = await LoadGiantIndexAsync(army.WorldId, cancellationToken).ConfigureAwait(false);
+            var giants = await WorldGiants.IndexAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
             isHexFoundable = (await ResolveFoundingRulesAsync(foundingHome, newTarget, now, giants, cancellationToken).ConfigureAwait(false)).IsHexFoundable;
         }
 
@@ -1069,12 +1070,12 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// Whether the caller has a premium account, live via <see cref="AuthService.GetIsPremiumAsync"/> like
-    /// <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>; an anonymous caller is never premium.
+    /// Whether the caller has a premium account, read live from the account (once per request, see <see cref="IPlayerDirectory"/>)
+    /// like <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>; an anonymous caller is never premium.
     /// </summary>
     private async Task<bool> IsPremiumAsync(Guid? callerUserId, CancellationToken cancellationToken) =>
         callerUserId is { } userId
-        && await _authService.GetIsPremiumAsync(userId, cancellationToken).ConfigureAwait(false) == true;
+        && (await _players.FindAsync(userId, cancellationToken).ConfigureAwait(false))?.IsPremiumAt(_timeProvider.GetUtcNow()) == true;
 
     /// <summary>
     /// Whether the player never explored a hex, for the waypoints (and a plain Move's destination) a route names that are off-terrain for
@@ -1129,7 +1130,7 @@ public sealed class ArmyService(
     /// </param>
     /// <param name="callerUserId">
     /// The authenticated caller's id, if any — resolved to a live premium
-    /// flag via <see cref="AuthService.GetIsPremiumAsync"/>, same as
+    /// flag via <see cref="IsPremiumAsync"/>, same as
     /// <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>. An anonymous
     /// caller (<see langword="null"/>) is never premium — ordinary game
     /// actions (a free "move on" with no waypoints) still work for them, only
@@ -1192,7 +1193,7 @@ public sealed class ArmyService(
         var walls = (await WorldBridges.RouteIndexAsync(_dbContext, worldId, sampler.TerrainAt, rivers.IsWide, now, cancellationToken).ConfigureAwait(false))
             .ForOwner(army.WallOwnerKey);
         var home = domain.Home;
-        var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
 
         HexCoord effectiveDestination;
         Func<HexCoord, bool>? targetHolds = null;
@@ -2410,7 +2411,7 @@ public sealed class ArmyService(
 
         // Who holds the fight hex (the territory rule shared with field battles) decides which stat each side fights with.
         var territory = await WorldTerritory.LoadAsync(
-            _dbContext, armyEntity.WorldId, await LoadGiantIndexAsync(armyEntity.WorldId, cancellationToken).ConfigureAwait(false), now, cancellationToken)
+            _dbContext, armyEntity.WorldId, await WorldGiants.IndexAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false), now, cancellationToken)
             .ConfigureAwait(false);
         var defenderEntity = session.EntityOf(targetId);
 
@@ -2854,7 +2855,7 @@ public sealed class ArmyService(
             .GetForeignClaimDiscsAsync(originSettlement.WorldId, originSettlement.UserId, originSettlement.OwnerId, cancellationToken)
             .ConfigureAwait(false);
         var targetOccupied = await IsHexOccupiedAsync(originSettlement.WorldId, targetHex, now, cancellationToken).ConfigureAwait(false);
-        var arrivalGiants = await LoadGiantIndexAsync(originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
+        var arrivalGiants = await WorldGiants.IndexAsync(_dbContext, originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
         var arrivalRivers = await WorldRivers.IndexAsync(_dbContext, originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
         var arrivalSampler = await WorldTerrain.SamplerAsync(_dbContext, originSettlement.World!, cancellationToken).ConfigureAwait(false);
         var targetStillFoundable =
@@ -2912,7 +2913,7 @@ public sealed class ArmyService(
         var site = ((ArmyLocation.InTransit)domain.Location).Movement.Path[^1];
 
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
-        var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
+        var giants = await WorldGiants.IndexAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false);
         var isOccupied = await CampSiteLookupAsync(world.Id, site, now, cancellationToken).ConfigureAwait(false);
         var campRivers = await WorldRivers.IndexAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false);
         var siteStillFree = BeachCamp.CheckSite(site, sampler.TerrainAt, giants, isOccupied, campRivers.IsRiver) == DispatchRejection.None;
@@ -3176,27 +3177,6 @@ public sealed class ArmyService(
             .Include(s => s.Runes)
             .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken);
-
-    /// <summary>
-    /// Every giant across every island of <paramref name="worldId"/>
-    /// (the territory rule), built into one lookup — mirrors
-    /// <see cref="WorldRivers.IndexAsync"/> for the same reason.
-    /// </summary>
-    private async Task<IGiantIndex> LoadGiantIndexAsync(Guid worldId, CancellationToken cancellationToken)
-    {
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId)
-            .Select(i => i.Giants)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var giants = islands
-            .SelectMany(g => g)
-            .Select(g => new Giant(new HexCoord(g.Q, g.R), g.Family, (TileOrientation)g.Orientation))
-            .ToList();
-
-        return new GiantIndex(giants);
-    }
 
     private Task<ArmyEntity?> LoadArmyAsync(Guid armyId, CancellationToken cancellationToken) =>
         ArmiesForSettle().FirstOrDefaultAsync(a => a.Id == armyId, cancellationToken);

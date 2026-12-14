@@ -150,7 +150,7 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
             return FieldBattleOutcome.None;
         }
 
-        var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, now, cancellationToken).ConfigureAwait(false);
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
@@ -160,23 +160,6 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
         var destroyed = Resolve(
             army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, territory, sampler, rivers, walls);
         return destroyed ? FieldBattleOutcome.ArmyDestroyed : FieldBattleOutcome.Fought;
-    }
-
-    /// <summary>Every giant across every island of <paramref name="worldId"/> — see <c>ArmyService.LoadGiantIndexAsync</c>.</summary>
-    private async Task<IGiantIndex> LoadGiantIndexAsync(Guid worldId, CancellationToken cancellationToken)
-    {
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId)
-            .Select(i => i.Giants)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var giants = islands
-            .SelectMany(g => g)
-            .Select(g => new Giant(new HexCoord(g.Q, g.R), g.Family, (TileOrientation)g.Orientation))
-            .ToList();
-
-        return new GiantIndex(giants);
     }
 
     /// <summary>
