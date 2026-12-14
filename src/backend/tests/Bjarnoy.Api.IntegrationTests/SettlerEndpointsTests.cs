@@ -436,6 +436,33 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Renown_is_kept_per_world_and_reading_it_creates_only_that_worlds_row()
+    {
+        using var client = Client();
+        var (worldId, _, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        var otherWorld = await _factory.CreateWorldAsync(Unique("w"), 22, 60, cancellationToken: Ct);
+
+        await GrantRenownAsync(worldId, player.User.Id, 1234);
+        Assert.Null(await RenownRows.FindAsync(_factory.Services, otherWorld.Id, player.User.Id, Ct));
+
+        var here = await client.GetFromJsonAsync<RenownResponse>(
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
+        var there = await client.GetFromJsonAsync<RenownResponse>(
+            $"/api/v1/worlds/{otherWorld.Id}/renown", ApiFixture.StrictJson, Ct);
+
+        Assert.True(here!.Total >= 1234);
+        Assert.Equal(0, there!.Total);
+
+        // The first read in the other world created its own row; the first world's total stays put.
+        var thereRow = await RenownRows.FindAsync(_factory.Services, otherWorld.Id, player.User.Id, Ct);
+        Assert.NotNull(thereRow);
+        Assert.Equal(0, thereRow.Total);
+        var hereRow = await RenownRows.FindAsync(_factory.Services, worldId, player.User.Id, Ct);
+        Assert.True(hereRow!.Total >= 1234);
+    }
+
+    [Fact]
     public async Task Renown_accrues_over_time_from_building_levels_but_buildings_alone_do_not_reach_the_second_settlement_soon()
     {
         using var client = Client();
@@ -531,14 +558,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.NotNull(auth);
     }
 
-    private async Task GrantRenownAsync(Guid userId, double total)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var user = await db.Users.SingleAsync(u => u.Id == userId, Ct);
-        user.RenownTotal = total;
-        await db.SaveChangesAsync(Ct);
-    }
+    private Task GrantRenownAsync(Guid worldId, Guid userId, double total) =>
+        RenownRows.SetAsync(_factory.Services, worldId, userId, total, _factory.Time.GetUtcNow(), Ct);
 
     /// <summary>Places a level-3 Town Square (an admin bypass of its prerequisites) and returns to the player's token.</summary>
     private async Task PlaceTownSquareAsync(HttpClient client, Guid settlementId, string adminToken, string playerToken)
@@ -682,7 +703,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         // Clear the renown threshold for a 2nd settlement (feasts and buildings
         // are covered on their own above; 80 000 renown is weeks of play).
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         _factory.Time.Advance(TimeSpan.FromHours(100));
         var afterRenownWait = await RefreshAsync(client, afterTraining.RefreshToken);
         await client.GetFromJsonAsync<RenownResponse>($"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
@@ -739,7 +760,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         var tokens = await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         _factory.Time.Advance(TimeSpan.FromHours(100));
         await RefreshAsync(client, tokens.RefreshToken);
         await client.GetFromJsonAsync<RenownResponse>($"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
@@ -766,7 +787,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         var forest = await FindOverlandFoundingTargetAsync(client, worldId, settlement, "forest");
 
         var dispatch = await client.PostJsonAsync(
@@ -786,7 +807,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, island) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         var afterTraining = await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         _factory.Time.Advance(TimeSpan.FromHours(100));
         var tokens = await RefreshAsync(client, afterTraining.RefreshToken);
         var target = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
@@ -917,7 +938,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         var spot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
         var centre = new HexCoord(spot.Q, spot.R);
 
@@ -976,7 +997,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         var (_, inside, justOutside) = await AddForeignRealmNearAsync(client, worldId, settlement);
 
         var refused = await DispatchFoundingAsync(client, settlement, inside);
@@ -994,7 +1015,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         var spot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
         var centre = new HexCoord(spot.Q, spot.R);
         var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
@@ -1021,7 +1042,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         var home = new HexCoord(settlement.Q, settlement.R);
         var occupied = await OccupiedHexesAsync(worldId);
         var ownClaim = (await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand"))
@@ -1045,7 +1066,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         var afterTraining = await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         _factory.Time.Advance(TimeSpan.FromHours(100));
         var tokens = await RefreshAsync(client, afterTraining.RefreshToken);
         var target = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
@@ -1348,7 +1369,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         if (enoughRenown)
         {
-            await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+            await GrantRenownAsync(worldId, player.User.Id, RenownThresholds.RequiredFor(2));
         }
 
         var neighbour = await FindGrassNeighbourAsync(client, worldId, settlement);

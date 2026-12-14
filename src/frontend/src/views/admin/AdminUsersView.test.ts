@@ -5,13 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminUsersView from './AdminUsersView.vue';
 import { ApiError } from '../../api/client';
 import type { AdminUserResponse } from '../../api/types';
+import { useAdminWorldStore } from '../../stores/adminWorld';
 import { useAuthStore } from '../../stores/auth';
 import { createTestI18n } from '../../test/i18n';
 import adminUsers from '../../i18n/locales/en/adminUsers.json';
 
 const global = { plugins: [createTestI18n({ adminUsers })] };
 
-const { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor } = vi.hoisted(() => ({
+const { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor } = vi.hoisted(() => ({
+  adminListWorldRenown: vi.fn(),
   adminListUsers: vi.fn(),
   adminUpdateUser: vi.fn(),
   adminSetUserStatus: vi.fn(),
@@ -25,7 +27,7 @@ vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor },
+    api: { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor },
   };
 });
 
@@ -42,7 +44,6 @@ function user(overrides: Partial<AdminUserResponse> = {}): AdminUserResponse {
     createdAt: '2026-01-01T00:00:00Z',
     lastLoginAt: null,
     isPremium: false,
-    renown: 0,
     twoFactorEnabled: false,
     extraQueueSlots: 0,
     ...overrides,
@@ -50,8 +51,11 @@ function user(overrides: Partial<AdminUserResponse> = {}): AdminUserResponse {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   setActivePinia(createPinia());
   vi.clearAllMocks();
+  useAdminWorldStore().selectWorld('world-1');
+  adminListWorldRenown.mockResolvedValue([]);
   window.confirm = vi.fn(() => true);
   window.prompt = vi.fn(() => '');
 });
@@ -129,26 +133,81 @@ describe('AdminUsersView guards', () => {
 });
 
 describe('AdminUsersView renown', () => {
-  it('sets the typed renown and shows the value the server returns', async () => {
+  it("shows the selected world's renown and sends the world id when saving", async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player', renown: 12.7 })],
+      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
     });
-    adminSetUserRenown.mockResolvedValue(user({ id: 'player-1', userName: 'someone', role: 'player', renown: 80000 }));
+    adminListWorldRenown.mockResolvedValue([{ userId: 'player-1', renown: 12.7 }]);
+    adminSetUserRenown.mockResolvedValue(user({ id: 'player-1', userName: 'someone', role: 'player' }));
 
     const wrapper = mount(AdminUsersView, { global });
     await flushPromises();
 
+    expect(adminListWorldRenown).toHaveBeenCalledWith('world-1');
     const input = wrapper.find('input.renown-input');
     expect((input.element as HTMLInputElement).value).toBe('12');
     await input.setValue('80000');
     await wrapper.find('button.renown-set').trigger('click');
     await flushPromises();
 
-    expect(adminSetUserRenown).toHaveBeenCalledWith('player-1', { renown: 80000 });
+    expect(adminSetUserRenown).toHaveBeenCalledWith('player-1', { worldId: 'world-1', renown: 80000 });
     expect((wrapper.find('input.renown-input').element as HTMLInputElement).value).toBe('80000');
+  });
+
+  it('shows 0 for a player without a renown row in the world', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    expect((wrapper.find('input.renown-input').element as HTMLInputElement).value).toBe('0');
+  });
+
+  it('reloads the renown and drops typed drafts when the world changes', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+    adminListWorldRenown.mockImplementation(async (worldId: string) => [
+      { userId: 'player-1', renown: worldId === 'world-1' ? 10 : 500 },
+    ]);
+
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+    await wrapper.find('input.renown-input').setValue('999');
+
+    useAdminWorldStore().selectWorld('world-2');
+    await flushPromises();
+
+    expect(adminListWorldRenown).toHaveBeenLastCalledWith('world-2');
+    expect((wrapper.find('input.renown-input').element as HTMLInputElement).value).toBe('500');
+  });
+
+  it('hides the renown column and action while no world is selected', async () => {
+    useAdminWorldStore().selectWorld(null);
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    expect(adminListWorldRenown).not.toHaveBeenCalled();
+    expect(wrapper.find('input.renown-input').exists()).toBe(false);
+    expect(wrapper.find('button.renown-set').exists()).toBe(false);
   });
 
   it('does not call the API for a negative renown and shows a row error', async () => {

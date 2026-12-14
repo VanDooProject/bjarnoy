@@ -132,6 +132,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
     public DbSet<WorldClaimStateEntity> WorldClaimStates => Set<WorldClaimStateEntity>();
 
+    public DbSet<PlayerRenownEntity> PlayerRenown => Set<PlayerRenownEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

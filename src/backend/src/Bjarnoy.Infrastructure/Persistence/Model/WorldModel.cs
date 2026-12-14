@@ -865,5 +865,18 @@ internal static class WorldModel
                 .HasForeignKey(s => s.WorldId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<PlayerRenownEntity>(renown =>
+        {
+            renown.ToTable("player_renown");
+            renown.HasKey(r => new { r.WorldId, r.UserId });
+            renown.Property(r => r.Version).IsConcurrencyToken();
+
+            // The foreign key to users is mapped in AccountLinks.
+            renown.HasOne(r => r.World)
+                .WithMany()
+                .HasForeignKey(r => r.WorldId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

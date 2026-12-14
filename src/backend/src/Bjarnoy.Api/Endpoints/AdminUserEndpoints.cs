@@ -61,7 +61,7 @@ public static class AdminUserEndpoints
 
         users.MapPost("/{userId:guid}/renown", SetRenown)
             .WithName("AdminSetUserRenown")
-            .WithSummary("Sets a user's renown total (the account-level figure that gates founding more settlements).");
+            .WithSummary("Sets a user's renown total in one world (the per-world figure that gates founding more settlements).");
 
         users.MapPost("/{userId:guid}/extra-queue-slots", SetExtraQueueSlots)
             .WithName("AdminSetUserExtraQueueSlots")
@@ -251,7 +251,7 @@ public static class AdminUserEndpoints
             });
         }
 
-        var (outcome, user) = await userService.SetRenownAsync(userId, request.Renown, cancellationToken);
+        var (outcome, user) = await userService.SetRenownAsync(userId, request.WorldId, request.Renown, cancellationToken);
 
         if (outcome == UserEditOutcome.NotFound)
         {

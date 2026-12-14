@@ -319,28 +319,57 @@ public sealed class UserService(GameDbContext dbContext, WorldDbContext worldDb,
     }
 
     /// <summary>
-    /// Sets the account's renown total (admin correction / testing). Only
-    /// <see cref="UserEntity.RenownTotal"/> changes: <c>RenownSettledAt</c> is
-    /// left alone, so the building accrual not yet settled since the last read
-    /// still lands on top of the value set here, exactly as it would have on the
-    /// old one.
+    /// Sets a player's renown total in one world (admin correction / testing), creating the world's row when the player has none
+    /// yet (settled as of now in the world's game time). Only <see cref="PlayerRenownEntity.Total"/> changes on an existing row:
+    /// <see cref="PlayerRenownEntity.SettledAt"/> is left alone, so the building accrual not yet settled since the last read
+    /// still lands on top of the value set here, exactly as it would have on the old one.
     /// </summary>
     public async Task<(UserEditOutcome Outcome, UserEntity? User)> SetRenownAsync(
-        Guid id, double renown, CancellationToken cancellationToken = default)
+        Guid id, Guid worldId, double renown, CancellationToken cancellationToken = default)
     {
         var user = await _dbContext.Users
             .FirstOrDefaultAsync(u => u.Id == id && !u.IsSystem, cancellationToken)
             .ConfigureAwait(false);
-
-        if (user is null)
+        var world = await _dbContext.Worlds.AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken)
+            .ConfigureAwait(false);
+        if (user is null || world is null)
         {
             return (UserEditOutcome.NotFound, null);
         }
 
-        user.RenownTotal = renown;
+        var row = await _dbContext.PlayerRenown
+            .FirstOrDefaultAsync(r => r.WorldId == worldId && r.UserId == id, cancellationToken)
+            .ConfigureAwait(false);
+        if (row is null)
+        {
+            _dbContext.PlayerRenown.Add(new PlayerRenownEntity { WorldId = worldId, UserId = id, Total = renown, SettledAt = world.ToClock().ToGameTime(_timeProvider.GetUtcNow()) });
+        }
+        else
+        {
+            row.Total = renown;
+        }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return (UserEditOutcome.Success, user);
+    }
+
+    /// <summary>The stored renown totals of every player with a renown row in <paramref name="worldId"/> (no accrual); <c>null</c> when the world does not exist.</summary>
+    public async Task<IReadOnlyList<(Guid UserId, double Renown)>?> GetWorldRenownAsync(
+        Guid worldId, CancellationToken cancellationToken = default)
+    {
+        if (!await _dbContext.Worlds.AnyAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var rows = await _dbContext.PlayerRenown.AsNoTracking()
+            .Where(r => r.WorldId == worldId)
+            .OrderBy(r => r.UserId)
+            .Select(r => new { r.UserId, r.Total })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows.Select(r => (r.UserId, r.Total)).ToList();
     }
 
     /// <summary>Sets the account's extra waiting-queue slots (admin-granted paid add-on, see <see cref="UserEntity.ExtraQueueSlots"/>).</summary>

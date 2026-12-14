@@ -45,7 +45,6 @@ public sealed class UserPlayerDirectoryTests : IDisposable
             DisplayName = displayName,
             PasswordHash = string.Empty,
             CreatedAt = DateTimeOffset.UnixEpoch,
-            RenownSettledAt = DateTimeOffset.UnixEpoch,
             IsPremium = premium,
             PremiumUntil = premiumUntil,
             Status = status,
