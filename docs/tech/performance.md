@@ -631,6 +631,41 @@ So the filter stays. Its look was tuned in the same change instead (greying ramp
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
 
+## Intro smoke (measured 2026-12-12)
+
+The landing intro's smoke columns were a flat colour masked by the rising fog texture, masked again by the swaying
+puffs. Both masks have moving content, so Chrome re-rasters both mask regions on the CPU every frame. They are now
+drawn into one small canvas per layer (`src/frontend/src/intro/smokeCanvas.ts`, `IntroSmoke.vue`): puffs as alpha,
+the texture kept where they are (`source-in`), then tinted (`source-atop`); half the screen resolution, at most
+0.5 canvas px per scene unit (the texture's own), at most 30 redraws a second. The picture is the same (screenshots
+at a fixed animation time differ only in the loading button).
+
+Headless Chromium (software raster), 5 s of tracing, summed thread time in ms:
+
+| Scene, window | Raster before | Raster after | Main frame before | Main frame after |
+|---|---|---|---|---|
+| Hall behind the landing page, 1440×900 @1 | 9322 | 31 | 727 | 1326 |
+| Hall behind the landing page, 412×915 @2.6 | 9422 | 19 | 964 | 1811 |
+| Sending beat, 1440×900 @1 | 2214 | 1036 | 618 | 1213 |
+| Sending beat, 412×915 @2.6 | 7065 | 2806 | 2310 | 3464 |
+
+The main-frame time that comes back is mostly `Commit` (the canvas bitmaps handed to the compositor), which software
+compositing pays in copies; on a GPU it is a texture handoff. The sending beat keeps its other masks (the horizon and
+shore fog bands), which is the raster left there.
+
+Run 7 (2026-12-13, Intel UHD, headed Edge, 1440 × 900, DPR 1, 5 s CDP traces, sums in ms):
+
+| Scene, build | fps | RasterTask | Commit | GPU process tasks | style, layout, paint, layerize | rAF scripts |
+|---|---|---|---|---|---|---|
+| landing page, main | 53.7 | 151.1 | 97.0 | 2888 | 953 | 702 |
+| landing page, canvas | 59.0 | 1.4 | 109.1 | 238 | 644 | 618 |
+| sending beat, main | 44.1 | 192.5 | 153.4 | 2850 | 1856 | 1308 |
+| sending beat, canvas | 48.6 | 196.7 | 176.6 | 2325 | 1879 | 1453 |
+
+With GPU raster the masks' cost shows up in the GPU process, which does a tenth of the work on the landing page with the canvas. The
+sending beat's raster is its other layers (thousands of small tasks), unchanged; its GPU process work drops 18%. The intro has no WebGL
+context, so the GPU timer query does not apply.
+
 ## Fog out of view
 
 The fog costs about 5 ms GPU per frame even when no hex in view has any fog. While the view provably has none, the renderer skips all three fog passes: the dark tier's full-screen desaturate filter on `underFogLayer`, the white mist mesh, and the fog field re-render for the drift (`fogField.update`). `fogField.tick` (CPU only) keeps running.
