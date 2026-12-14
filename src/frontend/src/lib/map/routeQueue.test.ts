@@ -44,7 +44,7 @@ describe('routeQueue', () => {
     expect(started).toHaveBeenCalledTimes(1);
   });
 
-  it('works through the queue first in, first out, and spreads a long search over several timer slices', async () => {
+  it('gives every search its first step before a started one goes on, then works through the long ones first in, first out', async () => {
     const order: string[] = [];
     const tagged = (name: string, slices: number): (() => RouteJob) =>
       function* () {
@@ -53,13 +53,33 @@ describe('routeQueue', () => {
         return RESULT;
       };
     routeOrQueue('first', tagged('first', 2));
-    routeOrQueue('second', tagged('second', 0));
+    routeOrQueue('second', tagged('second', 3));
+    routeOrQueue('short', tagged('short', 0));
     // The fake clock never advances inside a slice, so a slice only ends when the queue is empty: advance it per step instead.
     let now = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => (now += 5));
     await vi.runAllTimersAsync();
-    expect(order).toEqual(['first', 'second']);
+    expect(order).toEqual(['short', 'first', 'second']);
     expect(routeOrQueue('second', job(0, null))).toEqual(RESULT);
+  });
+
+  // The send picker asks for a fleet's way home only once its outbound leg is known. Queued behind the other fleets' long searches, that
+  // one-step search held back every row's travel time until the last search had ended.
+  it('answers a short search queued while long ones run before the long ones end', async () => {
+    const order: string[] = [];
+    const tagged = (name: string, slices: number, then?: () => void): (() => RouteJob) =>
+      function* () {
+        for (let i = 0; i < slices; i++) yield;
+        order.push(name);
+        then?.();
+        return RESULT;
+      };
+    routeOrQueue('out-0', tagged('out-0', 2, () => routeOrQueue('home', tagged('home', 0))));
+    for (let i = 1; i < 4; i++) routeOrQueue(`out-${i}`, tagged(`out-${i}`, 20));
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 5));
+    await vi.runAllTimersAsync();
+    expect(order).toEqual(['out-0', 'home', 'out-1', 'out-2', 'out-3']);
   });
 
   it('does not work the whole queue in one timer callback', async () => {
