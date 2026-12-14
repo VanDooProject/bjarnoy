@@ -98,6 +98,31 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
             ApiFixture.StrictJson, Ct);
 
     [Fact]
+    public async Task The_reads_resolve_the_claims_of_the_requested_islands_only()
+    {
+        var (worldId, own, _, client) = await SetUpAsync();
+        using var _ = client;
+        var rivalUser = await RegisterUserAsync();
+        var otherIsland = (await client.GetFullIslandsAsync(worldId, Ct))!.First(i => i.Id != own.IslandId && i.StartPositions.Count > 0);
+        var plot = otherIsland.StartPositions[0];
+        await PlantAsync(worldId, otherIsland.Id, rivalUser, plot.Q, plot.R);
+
+        await BuildingsAsync(client, worldId, own.IslandId);
+        await WallsAsync(client, worldId);
+
+        // The other island has no claim state row: a resolve of it would have been cached under the empty version.
+        Assert.True(Bjarnoy.Infrastructure.Services.ResolvedClaimsCache.Shared.TryGetIsland(worldId, own.IslandId, await VersionAsync(worldId, own.IslandId), out var cached));
+        Assert.False(Bjarnoy.Infrastructure.Services.ResolvedClaimsCache.Shared.TryGetIsland(worldId, otherIsland.Id, Guid.Empty, out var other));
+    }
+
+    private async Task<Guid> VersionAsync(Guid worldId, Guid islandId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        return await db.WorldClaimStates.Where(c => c.WorldId == worldId && c.IslandId == islandId).Select(c => c.Version).SingleAsync(Ct);
+    }
+
+    [Fact]
     public async Task Lists_only_the_visible_hexes_of_a_rival_and_its_longhouse_whose_claim_reaches_them_with_type_level_and_owner()
     {
         var (worldId, own, owner, client) = await SetUpAsync();

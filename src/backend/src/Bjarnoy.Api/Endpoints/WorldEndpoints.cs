@@ -551,8 +551,9 @@ public static class WorldEndpoints
         var sights = await RivalVisibility.ForAsync(
             exploredArea, area, await settlements.GetOnIslandsAsync(worldId, onIslands, cancellationToken),
             s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId), withLabels: false,
-            await PlayerRealms.ForWorldAsync(
-                db, worldId, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), cancellationToken),
+            (await PlayerRealms.ResolveIslandsAsync(
+                db, worldId, onIslands, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken),
+                cancellationToken: cancellationToken)).Realms,
             cancellationToken);
 
         IReadOnlyList<WallResponse> response =
@@ -612,8 +613,9 @@ public static class WorldEndpoints
         var sights = await RivalVisibility.ForAsync(
             exploredArea, area, await settlements.GetOnIslandsAsync(worldId, onIslands, cancellationToken),
             s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId), withLabels: false,
-            await PlayerRealms.ForWorldAsync(
-                db, worldId, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), cancellationToken),
+            (await PlayerRealms.ResolveIslandsAsync(
+                db, worldId, onIslands, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken),
+                cancellationToken: cancellationToken)).Realms,
             cancellationToken);
 
         IReadOnlyList<RivalBuildingResponse> response =

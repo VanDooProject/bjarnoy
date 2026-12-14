@@ -367,8 +367,10 @@ public static class SettlementEndpoints
         bool IsMine(SettlementEntity s) => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId);
 
         var giants = await WorldGiants.IndexAsync(db, worldId, cancellationToken);
-        var resolved = await PlayerRealms.ResolveWorldAsync(
-            db, worldId, await PlayerRealms.GameNowAsync(db, worldId, time.GetUtcNow(), cancellationToken), giants, cancellationToken: cancellationToken);
+        // The realms of the listed settlements only: those of the islands they stand on.
+        var resolved = await PlayerRealms.ResolveIslandsAsync(
+            db, worldId, [.. entities.Select(s => s.IslandId).Distinct()],
+            await PlayerRealms.GameNowAsync(db, worldId, time.GetUtcNow(), cancellationToken), giants, cancellationToken: cancellationToken);
         var sights = await RivalVisibility.ForAsync(exploredArea, area, entities, IsMine, withLabels: true, resolved.Realms, cancellationToken);
         var labelHexOf = sights.ToDictionary(sight => sight.Settlement.Id, sight => sight.LabelHex!.Value);
 
