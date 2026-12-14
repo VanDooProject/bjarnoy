@@ -120,6 +120,7 @@ public sealed class ArmyService(
     SettlementService settlementService,
     RenownService renownService,
     AuthService authService,
+    UserActivityQueryService userActivityQueryService,
     FieldBattleService fieldBattleService,
     CampService campService,
     CampAmbushService campAmbushService,
@@ -142,6 +143,7 @@ public sealed class ArmyService(
         dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
     private readonly AuthService _authService = authService;
+    private readonly UserActivityQueryService _userActivityQueryService = userActivityQueryService;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
     private readonly CampService _campService = campService;
     private readonly CampAmbushService _campAmbushService = campAmbushService;
@@ -587,6 +589,11 @@ public sealed class ArmyService(
             {
                 return (DispatchRejection.CannotAttackFriendlySettlement, default, null, []);
             }
+
+            if (await IsProtectedBySizeGapAsync(worldId, target, attackerUserId, cancellationToken).ConfigureAwait(false))
+            {
+                return (DispatchRejection.TargetProtectedBySizeGap, default, null, []);
+            }
         }
 
         var targetRealm = await PlayerRealms.ForStoredSettlementAsync(
@@ -597,6 +604,61 @@ public sealed class ArmyService(
             DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm is null ? null : hex => targetRealm.Holds(hex),
             target.ToDomain(terrainAt).GarrisonSpots);
     }
+
+    /// <summary>
+    /// Whether an Attack or Raid by <paramref name="attackerUserId"/> on <paramref name="target"/> is refused by the size gap
+    /// (<see cref="SizeGapProtection"/>, the one rule both a dispatch and a field order ask through
+    /// <see cref="ResolveTargetSettlementAsync"/>). Only a settlement of a player account is ever protected: the reserved system
+    /// accounts (<see cref="SystemUserIds.All"/>) are not. An owner with no activity row has never been active.
+    /// </summary>
+    private async Task<bool> IsProtectedBySizeGapAsync(
+        Guid worldId, SettlementEntity target, Guid attackerUserId, CancellationToken cancellationToken)
+    {
+        if (SystemUserIds.All.Contains(target.UserId))
+        {
+            return false;
+        }
+
+        var targetOwnerSettlementCount = await _dbContext.Settlements
+            .AsNoTracking()
+            .CountAsync(s => s.WorldId == worldId && s.UserId == target.UserId, cancellationToken).ConfigureAwait(false);
+        if (targetOwnerSettlementCount != 1)
+        {
+            return false;
+        }
+
+        var attackerSettlements = await _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => s.WorldId == worldId && s.UserId == attackerUserId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var attackerHighest = attackerSettlements.Select(LonghouseLevelOf).DefaultIfEmpty(0).Max();
+        var targetLevel = LonghouseLevelOf(target);
+        var wallNow = _timeProvider.GetUtcNow();
+
+        // Cheapest checks first: the rest only matter once the gap itself is too wide.
+        var gapTooWide = SizeGapProtection.IsProtected(1, attackerHighest, targetLevel, false, true);
+        if (!gapTooWide)
+        {
+            return false;
+        }
+
+        var attackerOwnerIds = attackerSettlements.Select(s => s.OwnerId).Distinct().ToList();
+        var gameNow = await PlayerRealms.GameNowAsync(_dbContext, worldId, wallNow, cancellationToken).ConfigureAwait(false);
+        var lastAttack = await _dbContext.BattleReports
+            .AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.AttackerSettlementId == target.Id && attackerOwnerIds.Contains(r.DefenderOwnerId))
+            .MaxAsync(r => (DateTimeOffset?)r.OccurredAt, cancellationToken).ConfigureAwait(false);
+        var revenge = lastAttack is { } at && gameNow - at <= SizeGapProtection.RevengeWindow;
+
+        var lastActive = await _userActivityQueryService.GetLastActiveAsync(target.UserId, cancellationToken).ConfigureAwait(false);
+        var active = lastActive is { } seen && wallNow - seen <= SizeGapProtection.InactivityLimit;
+
+        return SizeGapProtection.IsProtected(targetOwnerSettlementCount, attackerHighest, targetLevel, revenge, active);
+    }
+
+    private static int LonghouseLevelOf(SettlementEntity settlement) =>
+        settlement.Buildings.Where(b => b.Type == BuildingType.Longhouse).Select(b => b.Level).DefaultIfEmpty(0).Max();
 
     /// <summary>
     /// Looks up the wildlife camp a Hunt names by its hex, for a dispatch or a field order alike. With a camp there, returns the
@@ -1207,6 +1269,7 @@ public sealed class ArmyService(
                 {
                     DispatchRejection.TargetSettlementNotFound => FieldOrderRejection.TargetSettlementNotFound,
                     DispatchRejection.CannotAttackFriendlySettlement => FieldOrderRejection.CannotAttackFriendlySettlement,
+                    DispatchRejection.TargetProtectedBySizeGap => FieldOrderRejection.TargetProtectedBySizeGap,
                     _ => FieldOrderRejection.TargetSettlementRequired,
                 }).ConfigureAwait(false);
             }
