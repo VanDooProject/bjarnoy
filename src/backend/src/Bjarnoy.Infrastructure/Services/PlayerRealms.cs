@@ -78,6 +78,46 @@ public static class PlayerRealms
             return merged;
         }
 
+        var parts = await ResolveIslandPartsAsync(dbContext, worldId, versions, now, giants, ground, cache, cancellationToken).ConfigureAwait(false);
+
+        var result = Merge(parts);
+        cache.SetMerged(worldId, versions, result);
+        return result;
+    }
+
+    /// <summary>
+    /// <see cref="ResolveWorldAsync"/> for only <paramref name="islandIds"/>: the versions of just those islands are read, the stale ones
+    /// resolve through the same per-island cache entries, and the islands' results are merged (<see cref="Merge"/>). A reader that
+    /// needs one or a few islands never resolves (or even reads the claims of) the rest of the world.
+    /// </summary>
+    public static async Task<ResolvedClaims> ResolveIslandsAsync(
+        WorldDbContext dbContext, Guid worldId, IReadOnlyCollection<Guid> islandIds, DateTimeOffset now, IGiantIndex? giants = null,
+        CancellationToken cancellationToken = default, ResolvedClaimsCache? cache = null, IClaimGround? ground = null)
+    {
+        ArgumentNullException.ThrowIfNull(islandIds);
+        cache ??= ResolvedClaimsCache.Shared;
+        var wanted = islandIds.Distinct().Order().ToList();
+        if (wanted.Count == 0)
+        {
+            return new ResolvedClaims(new Dictionary<Guid, ConnectedRealm>(), ClaimHolders.Empty);
+        }
+
+        // Versions before the rows they vouch for (see ResolveWorldAsync).
+        var stored = await dbContext.WorldClaimStates
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId && wanted.Contains(s.IslandId))
+            .Select(s => new { s.IslandId, s.Version })
+            .ToDictionaryAsync(s => s.IslandId, s => s.Version, cancellationToken).ConfigureAwait(false);
+        var versions = wanted.Select(i => (Island: i, Version: stored.GetValueOrDefault(i))).ToList();
+        var parts = await ResolveIslandPartsAsync(dbContext, worldId, versions, now, giants, ground, cache, cancellationToken).ConfigureAwait(false);
+        return Merge(parts);
+    }
+
+    /// <summary>The one per-island loop: each island from the cache at its version, or resolved and cached.</summary>
+    private static async Task<List<ResolvedClaims>> ResolveIslandPartsAsync(
+        WorldDbContext dbContext, Guid worldId, IReadOnlyList<(Guid Island, Guid Version)> versions, DateTimeOffset now,
+        IGiantIndex? giants, IClaimGround? ground, ResolvedClaimsCache cache, CancellationToken cancellationToken)
+    {
         var parts = new List<ResolvedClaims>(versions.Count);
         foreach (var (islandId, version) in versions)
         {
@@ -95,9 +135,7 @@ public static class PlayerRealms
             parts.Add(resolved);
         }
 
-        var result = Merge(parts);
-        cache.SetMerged(worldId, versions, result);
-        return result;
+        return parts;
     }
 
     /// <summary>The results of several islands as one: the union of the realms and the merged holders (<see cref="ClaimHolders.Merge"/>).</summary>

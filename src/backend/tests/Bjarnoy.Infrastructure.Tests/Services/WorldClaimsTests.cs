@@ -901,6 +901,39 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task Resolving_one_island_returns_that_islands_claims_of_the_world_resolve_and_leaves_the_other_islands_unresolved()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+
+        await using var db = NewContext();
+        var world = await PlayerRealms.ResolveWorldAsync(db, worldId, T0, cache: new ResolvedClaimsCache(), cancellationToken: Ct);
+        var cache = new ResolvedClaimsCache();
+        var one = await PlayerRealms.ResolveIslandsAsync(db, worldId, [island1], T0, cache: cache, cancellationToken: Ct);
+
+        Assert.Equal(1, cache.IslandResolves);
+        Assert.False(cache.TryGetIsland(worldId, island2, await IslandVersionAsync(worldId, island2), out _));
+        var onIsland = world.Realms.Keys.Where(id => one.Realms.ContainsKey(id)).ToList();
+        Assert.NotEmpty(onIsland);
+        Assert.Equal(onIsland.Order(), one.Realms.Keys.Order());
+        Assert.True(one.Realms.Count < world.Realms.Count);
+        var oneHolders = one.Holders.Holders().ToList();
+        Assert.NotEmpty(oneHolders);
+        foreach (var (hex, realm, settlementId) in oneHolders)
+        {
+            Assert.True(world.Holders.TryGetHolder(hex, out var holder, out var holderSettlement));
+            Assert.Equal((realm, settlementId), (holder, holderSettlement));
+        }
+
+        // Asking for both islands is the world resolve, and the island already held is not resolved again.
+        var both = await PlayerRealms.ResolveIslandsAsync(db, worldId, [island2, island1], T0, cache: cache, cancellationToken: Ct);
+        Assert.Equal(2, cache.IslandResolves);
+        Assert.Equal(world.Realms.Keys.Order(), both.Realms.Keys.Order());
+        Assert.Equal(world.Holders.Holders().Count(), both.Holders.Holders().Count());
+    }
+
+    [Fact]
     public async Task The_merged_world_claims_equal_the_claims_resolved_island_by_island_from_the_stored_rows()
     {
         var (worldId, island1, island2) = await SeedTwoIslandsAsync();
