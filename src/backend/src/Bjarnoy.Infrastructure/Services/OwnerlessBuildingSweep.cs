@@ -18,16 +18,17 @@ public static class OwnerlessBuildingSweep
     /// A taken building keeps its outside-the-realm mark: the new owner's next realm step (<c>Settlement.ApplyRealmState</c>) clears it
     /// and re-rates the settlement, the one path every return to a realm goes through. Saves when anything changed.
     /// </summary>
+    /// <param name="islandId">Limits the sweep to the buildings on that island (a change on one island cannot reach another's); null sweeps the whole world.</param>
     /// <returns>The settlements that took a building over, so the caller can bring their realm state up to date.</returns>
     public static async Task<IReadOnlyList<Guid>> RunAsync(
         WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, bool decay,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? islandId = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(giants);
 
         var rows = await dbContext.PlacedBuildings
-            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId && (islandId == null || b.IslandId == islandId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (rows.Count == 0)
         {
@@ -79,6 +80,7 @@ public static class OwnerlessBuildingSweep
     }
 
     /// <summary>Whether <paramref name="worldId"/> has a building that belongs to no one: the cheap check in front of <see cref="RunAsync"/>.</summary>
-    public static Task<bool> AnyAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken) =>
-        dbContext.PlacedBuildings.AsNoTracking().AnyAsync(b => b.SettlementId == null && b.Island!.WorldId == worldId, cancellationToken);
+    public static Task<bool> AnyAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken, Guid? islandId = null) =>
+        dbContext.PlacedBuildings.AsNoTracking()
+            .AnyAsync(b => b.SettlementId == null && b.Island!.WorldId == worldId && (islandId == null || b.IslandId == islandId), cancellationToken);
 }

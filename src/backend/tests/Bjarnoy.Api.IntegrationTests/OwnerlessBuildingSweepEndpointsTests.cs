@@ -118,6 +118,38 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_realm_reconcile_takes_over_ownerless_buildings_of_its_own_island_only_the_sweep_takes_the_rest()
+    {
+        var scene = await PlantRealmsAsync();
+        Guid otherIslandId, otherSettlementId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = new IslandEntity { WorldId = scene.WorldId, Name = "Other", Index = 1, CentreQ = 200, CentreR = 200 }.WithLandAround(new HexCoord(200, 200), replace: true);
+            db.Islands.Add(island);
+            var realm = Realm(scene.WorldId, island.Id, "other-owner", new HexCoord(200, 200), _factory.Time.GetUtcNow() - TimeSpan.FromDays(2));
+            db.Settlements.Add(realm);
+            await db.SaveChangesAsync(Ct);
+            (otherIslandId, otherSettlementId) = (island.Id, realm.Id);
+        }
+
+        var here = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
+        var there = await PlantOwnerlessAsync(scene with { IslandId = otherIslandId }, new HexCoord(203, 200), BuildingType.Lumberjack, LumberjackLevel);
+
+        _factory.Time.Advance(Interval * 0.5);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SettlementService>().ReconcileRealmAsync(scene.OlderId, Ct);
+        }
+
+        Assert.Equal(scene.OlderId, (await StoredAsync(here))!.SettlementId);
+        Assert.Null((await StoredAsync(there))!.SettlementId);
+
+        await SweepAsync();
+        Assert.Equal(otherSettlementId, (await StoredAsync(there))!.SettlementId);
+    }
+
+    [Fact]
     public async Task A_building_inside_two_realms_claimed_at_once_goes_to_the_older_settlement_and_stops_decaying()
     {
         var scene = await PlantRealmsAsync();

@@ -1835,13 +1835,14 @@ public sealed class SettlementService(
     /// </summary>
     public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsOfWorldOfAsync(Guid settlementId, CancellationToken cancellationToken = default)
     {
-        var worldId = await _dbContext.Settlements
+        // Only the settlement's own island: a realm that changed reaches nothing on another island.
+        var where = await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.Id == settlementId)
-            .Select(s => (Guid?)s.WorldId)
+            .Select(s => new { s.WorldId, s.IslandId })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return worldId is { } id
-            ? await TakeOverOwnerlessBuildingsAsync(id, cancellationToken).ConfigureAwait(false)
+        return where is not null
+            ? await TakeOverOwnerlessBuildingsAsync(where.WorldId, cancellationToken, where.IslandId).ConfigureAwait(false)
             : [];
     }
 
@@ -1849,10 +1850,11 @@ public sealed class SettlementService(
     /// Hands the buildings of <paramref name="worldId"/> that belong to no one to the settlement whose realm reaches them
     /// (<see cref="OwnerlessBuildingSweep.RunAsync"/>, no decay) and brings those settlements' realm state up to date.
     /// </summary>
+    /// <param name="islandId">Limits it to the buildings on that island; null covers the whole world.</param>
     /// <returns>The settlements that took a building over.</returns>
-    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsAsync(Guid worldId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsAsync(Guid worldId, CancellationToken cancellationToken = default, Guid? islandId = null)
     {
-        if (!await OwnerlessBuildingSweep.AnyAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false))
+        if (!await OwnerlessBuildingSweep.AnyAsync(_dbContext, worldId, cancellationToken, islandId).ConfigureAwait(false))
         {
             return [];
         }
@@ -1865,7 +1867,7 @@ public sealed class SettlementService(
 
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
         var now = world.ToClock().ToGameTime(_timeProvider.GetUtcNow());
-        return await OwnerlessBuildingSweep.RunAsync(_dbContext, worldId, giants, now, world.SpeedFactor, decay: false, cancellationToken).ConfigureAwait(false);
+        return await OwnerlessBuildingSweep.RunAsync(_dbContext, worldId, giants, now, world.SpeedFactor, decay: false, cancellationToken, islandId).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -134,9 +134,14 @@ public sealed class ArmyDueSource(
         var routes = entities.ToDictionary(a => a.Id, a => RouteBox.Of(domains[a.Id]));
 
         var relationOf = await GuildRelations.LoadAsync(dbContext, world.Id, cancellationToken).ConfigureAwait(false);
-        var activeCamps = await LoadAmbushingCampsAsync(world.Id, now, cancellationToken).ConfigureAwait(false);
-        var docks = targets.Any(a => domains[a.Id] is { IsFleet: true, Mission: ArmyMission.Move })
-            ? await LoadDockSitesAsync(world.Id, cancellationToken).ConfigureAwait(false)
+        // An owner scan asks only about its own armies, so only the camps near their routes and the settlements at their
+        // destinations are read; the whole-world scan (no owner) reads them all.
+        var activeCamps = await LoadAmbushingCampsAsync(
+            world.Id, now, ownerId is null ? null : targets.Select(a => MovementOf(domains[a.Id])).ToList(), cancellationToken).ConfigureAwait(false);
+        var movingFleets = targets.Where(a => domains[a.Id] is { IsFleet: true, Mission: ArmyMission.Move }).ToList();
+        var docks = movingFleets.Count > 0
+            ? await LoadDockSitesAsync(
+                world.Id, ownerId is null ? null : movingFleets.Select(a => MovementOf(domains[a.Id]).Path[^1]).ToHashSet(), cancellationToken).ConfigureAwait(false)
             : null;
         var risen = await armies.RisenLandAsync(world, cancellationToken).ConfigureAwait(false);
 
@@ -201,32 +206,66 @@ public sealed class ArmyDueSource(
 
     private static Bjarnoy.Domain.Movement.Movement MovementOf(Army army) => ((ArmyLocation.InTransit)army.Location).Movement;
 
-    /// <summary>The strong camps that are not under a building (a camp a building stands on attacks nobody), with the realm they are tested against.</summary>
+    /// <summary>
+    /// The strong camps that are not under a building (a camp a building stands on attacks nobody), with the realm they are tested against.
+    /// <paramref name="routes"/> (an owner scan) limits them to the islands of the camps near one of those routes; null reads every island's.
+    /// </summary>
     private async Task<(IReadOnlyList<WorldCamp> Camps, Func<HexCoord, bool> InsideRealm)> LoadAmbushingCampsAsync(
-        Guid worldId, DateTimeOffset now, CancellationToken cancellationToken)
+        Guid worldId, DateTimeOffset now, IReadOnlyCollection<Bjarnoy.Domain.Movement.Movement>? routes, CancellationToken cancellationToken)
     {
-        var strong = (await camps.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false))
+        List<Guid>? islands = null;
+        if (routes is not null)
+        {
+            islands = (await WorldCamps.AllAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false))
+                .Where(c => c.Camp.Strong && routes.Any(m => CampAmbushService.IsNearRoute(c.Camp, m)))
+                .Select(c => c.IslandId).Distinct().ToList();
+            if (islands.Count == 0)
+            {
+                return ([], _ => false);
+            }
+        }
+
+        var strong = (await camps.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken, islandIds: islands).ConfigureAwait(false))
             .Where(c => c.Camp.Strong).ToList();
         if (strong.Count == 0)
         {
             return ([], _ => false);
         }
 
-        var realm = await camps.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
+        var realm = await camps.LoadRealmAsync(worldId, now, cancellationToken, islands).ConfigureAwait(false);
         return ([.. strong.Where(c => !realm.HasBuilding(c.Camp.Coord))], realm.InsideRealm);
     }
 
-    /// <summary>The settlements as a fleet that reaches one of their hexes sees them (<see cref="FleetDocking"/>).</summary>
-    private async Task<List<FleetDockSite>> LoadDockSitesAsync(Guid worldId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The settlements as a fleet that reaches one of their hexes sees them (<see cref="FleetDocking"/>). <paramref name="arrivals"/>
+    /// (an owner scan) names the hexes the fleets arrive at: only the settlements with their centre or a working dock there are read
+    /// (a settlement's <c>HasWorkingDock</c> still counts every dock it has); null reads every settlement.
+    /// </summary>
+    private async Task<List<FleetDockSite>> LoadDockSitesAsync(Guid worldId, IReadOnlySet<HexCoord>? arrivals, CancellationToken cancellationToken)
     {
-        var settlements = await dbContext.Settlements
+        var settlementQuery = dbContext.Settlements.AsNoTracking().Where(s => s.WorldId == worldId);
+        var dockQuery = dbContext.PlacedBuildings
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
+            .Where(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.OutsideRealmSince == null && b.Settlement!.WorldId == worldId);
+        if (arrivals is not null)
+        {
+            // Columns only (a superset of the exact hexes); the exact test is Find's own, on the loaded hexes.
+            var qs = arrivals.Select(h => h.Q).Distinct().ToList();
+            var rs = arrivals.Select(h => h.R).Distinct().ToList();
+            var dockSettlements = dbContext.PlacedBuildings
+                .AsNoTracking()
+                .Where(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.OutsideRealmSince == null && qs.Contains(b.Q) && rs.Contains(b.R)
+                    && b.Settlement!.WorldId == worldId)
+                .Select(b => b.SettlementId);
+            settlementQuery = settlementQuery.Where(s => (qs.Contains(s.CentreQ) && rs.Contains(s.CentreR)) || dockSettlements.Contains(s.Id));
+        }
+
+        var settlements = await settlementQuery
             .Select(s => new { s.Id, s.OwnerId, s.UserId, s.CentreQ, s.CentreR })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var docks = (await dbContext.PlacedBuildings
-            .AsNoTracking()
-            .Where(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.OutsideRealmSince == null && b.Settlement!.WorldId == worldId)
+        var ids = settlements.Select(s => s.Id).ToList();
+        var docks = (await dockQuery
+            .Where(b => arrivals == null || ids.Contains(b.SettlementId!.Value))
             .Select(b => new { b.SettlementId, b.Q, b.R })
             .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToLookup(d => d.SettlementId, d => new HexCoord(d.Q, d.R));
