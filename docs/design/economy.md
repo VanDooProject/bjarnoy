@@ -271,6 +271,7 @@ play.
   art keeps that ground round it, so each ground has its own version of the
   tower.
 - **The Druid Hut and the Shrine of Ullr stand in the forest** (not on grass); the other land shrines stand on grass.
+- **A claim stays on its island.** A longhouse or tower disc claims only the island's own land and the water hexes bordering it; the part of a disc that reaches past that, over open sea or onto another island, claims nothing.
 - **Towers have to be chained to a longhouse.** A tower claims its ground only
   while it is connected: a path of hexes your realm holds leads from one of
   your longhouses to the tower. A claim spreads only through such a path, from
