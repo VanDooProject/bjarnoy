@@ -27,6 +27,13 @@ public readonly record struct ClaimCoverage(RealmKey Realm, HexCoord Hex, DateTi
 /// </remarks>
 public sealed class RealmClaims
 {
+    /// <summary>
+    /// The only buildings a realm's claim reads: the centre building (<see cref="BuildingType.Longhouse"/> or
+    /// <see cref="BuildingType.BeachCamp"/>) and the towers. A caller that loads realms from storage loads just these; in an EF query
+    /// use it with <c>Contains</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<BuildingType> ClaimingTypes = [BuildingType.Longhouse, BuildingType.BeachCamp, BuildingType.Tower];
+
     private readonly Dictionary<HexCoord, (RealmKey Realm, Guid SettlementId)> _holders;
     private readonly Dictionary<Guid, List<(HexCoord Centre, int Radius)>> _discs;
     private readonly HashSet<(Guid SettlementId, HexCoord Tower)> _connectedTowers;
