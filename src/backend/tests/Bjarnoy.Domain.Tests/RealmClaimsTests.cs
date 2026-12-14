@@ -40,6 +40,25 @@ public class RealmClaimsTests
         Enumerable.Range(fromQ, toQ - fromQ + 1).Select(q => H(q, r));
 
     [Fact]
+    public void Resolving_again_later_with_no_disc_changed_gives_the_same_claims()
+    {
+        // The skip in LinkedStore.Relink rests on this: the stored rows of a resolve are its own fixpoint, whatever the instant.
+        var run = new Run();
+        ClaimRealm[] realms =
+        [
+            Realm(KeyA, IdA, H(-5, 0), 2, Tower(-2, 0, 1)),
+            Realm(KeyB, IdB, H(5, 0), 2, Tower(2, 0, 3)),
+            Realm(KeyC, IdC, H(0, 4), 1),
+        ];
+
+        var first = run.Step(0, realms);
+        var later = run.Step(600, realms);
+
+        Assert.Equal(first.Coverage.ToHashSet(), later.Coverage.ToHashSet());
+        Assert.Equal(first.Holders().ToHashSet(), later.Holders().ToHashSet());
+    }
+
+    [Fact]
     public void Screenshot_case_first_claim_keeps_hexes_through_tower_upgrades()
     {
         var run = new Run();

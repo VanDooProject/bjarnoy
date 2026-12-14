@@ -57,6 +57,12 @@ public sealed class LinkedStore
     private double _speedFactor;
     private bool _readOnlyRelink;
 
+    // What the latest resolve was computed from (the realm's claim input), and whether its coverage can be kept as it is: true after a
+    // resolve that wrote its coverage, or after the read-only first resolve when the stored rows already are its result. Then a relink
+    // with the same claim input gives the same claims, and Relink skips the resolve (docs/tech/realm-claims.md, "When it resolves").
+    private List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)>? _resolvedInput;
+    private bool _resolvedSettled;
+
     // Latest relink: the structural components (every member) and the mechanical groups (members already in force).
     private IReadOnlyList<IReadOnlyList<Guid>> _components = [];
     private List<List<Slot>> _groups = [];
@@ -359,6 +365,23 @@ public sealed class LinkedStore
         }
     }
 
+    /// <summary>What <see cref="RealmClaims.Resolve"/> reads of this realm: each member's centre and claiming buildings.</summary>
+    private static List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> ClaimInput(IReadOnlyList<RealmSettlement> settlements) =>
+        [.. settlements.Select(s => (
+            s.Id,
+            s.Centre,
+            s.Buildings.Where(b => RealmClaims.ClaimingTypes.Contains(b.Type))
+                .Select(b => (b.Coord, b.Type, b.Level))
+                .OrderBy(b => b.Coord.Q).ThenBy(b => b.Coord.R).ThenBy(b => b.Type).ToArray()))];
+
+    private static bool SameClaimInput(
+        List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> a, List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> b) =>
+        a.Count == b.Count
+        && a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.Centre == p.Second.Centre && p.First.Claiming.SequenceEqual(p.Second.Claiming));
+
+    private static bool SameCoverage(IReadOnlyCollection<ClaimCoverage> a, IReadOnlyCollection<ClaimCoverage> b) =>
+        a.Count == b.Count && a.ToHashSet().SetEquals(b);
+
     private void Relink(DateTimeOffset t)
     {
         foreach (var slot in _slots)
@@ -369,16 +392,26 @@ public sealed class LinkedStore
         var settlements = _slots.Select(s => s.Settlement.AsRealmSettlement()).ToList();
         if (_claimContext is { } context)
         {
-            // t is the completion instant of the event being stepped (or the cursor): a hex this realm starts to cover at t is
-            // covered since t, and the stored rows of the other realms keep theirs.
-            var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants);
-            Claims = claims;
-            if (!_readOnlyRelink)
+            var input = ClaimInput(settlements);
+            if (!(_resolvedSettled && _resolvedInput is { } last && SameClaimInput(last, input)))
             {
-                _coverage = claims.Coverage;
-            }
+                // t is the completion instant of the event being stepped (or the cursor): a hex this realm starts to cover at t is
+                // covered since t, and the stored rows of the other realms keep theirs.
+                var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants);
+                Claims = claims;
+                if (_readOnlyRelink)
+                {
+                    _resolvedSettled = SameCoverage(claims.Coverage, _coverage);
+                }
+                else
+                {
+                    _coverage = claims.Coverage;
+                    _resolvedSettled = true;
+                }
 
-            Realm = ConnectedRealm.FromClaims(claims, context.Key, settlements);
+                _resolvedInput = input;
+                Realm = ConnectedRealm.FromClaims(claims, context.Key, settlements);
+            }
         }
         else
         {
