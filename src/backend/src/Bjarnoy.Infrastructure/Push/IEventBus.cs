@@ -10,8 +10,11 @@ public interface IEventBus
     /// <summary>Hands the event to every matching subscription; never blocks and never throws for a slow subscriber.</summary>
     void Publish(PushEvent pushEvent);
 
-    /// <summary>Opens a subscription for one realm of one world; it also receives the world's broadcast events.</summary>
-    IEventSubscription Subscribe(Guid worldId, string ownerId);
+    /// <summary>
+    /// Opens a subscription for one realm of one world; it also receives the world's broadcast events and the island broadcasts
+    /// of <paramref name="islands"/>.
+    /// </summary>
+    IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands);
 }
 
 /// <summary>One open stream's view of the bus. Disposing it unsubscribes.</summary>

@@ -120,7 +120,7 @@ public sealed class PushPublishTests : IAsyncLifetime
     // ------------------------------------------------------------- settlement
 
     [Fact]
-    public async Task Founding_tells_the_founder_and_the_whole_world()
+    public async Task Founding_tells_the_founder_and_the_subscribers_of_its_island()
     {
         using var client = _factory.CreateClient();
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
@@ -137,7 +137,7 @@ public sealed class PushPublishTests : IAsyncLifetime
         var owner = _factory.Events.KindsFor(world.Id, OwnerId);
         Assert.Contains(PushKind.Settlement, owner);
         Assert.Contains(PushKind.Renown, owner);
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(world.Id));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(world.Id, island.Id));
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class PushPublishTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Renaming_tells_the_owner_and_the_world_which_lists_settlement_names()
+    public async Task Renaming_tells_the_owner_and_the_island_which_lists_settlement_names()
     {
         var scene = await SetUpAsync(generousStock: false);
         _factory.Events.Clear();
@@ -227,7 +227,7 @@ public sealed class PushPublishTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         AssertPublished(scene, PushKind.Settlement);
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
     }
 
     [Fact]
@@ -351,13 +351,13 @@ public sealed class PushPublishTests : IAsyncLifetime
         _factory.Events.Clear();
         await PlaceAsync(scene, hex, BuildingType.Farm, 1);
         AssertPublished(scene, PushKind.WorldSettlements);
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
         Assert.DoesNotContain(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
 
         _factory.Events.Clear();
         await ChangeBuildingAsync(scene, hex, b => b.Level = 2);
         AssertPublished(scene, PushKind.WorldSettlements);
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
 
         _factory.Events.Clear();
         await WithDbAsync(async db =>
@@ -368,7 +368,7 @@ public sealed class PushPublishTests : IAsyncLifetime
             return 0;
         });
         AssertPublished(scene, PushKind.WorldSettlements);
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
     }
 
     [Fact]

@@ -10,7 +10,7 @@ namespace Bjarnoy.Infrastructure.Push;
 /// </summary>
 /// <remarks>
 /// Two things happen here so that every publisher gets them: the due schedulers are nudged (<see cref="DueNudges"/>), and the
-/// world broadcasts that clients answer with a large refetch are throttled per (world, kind), and the <see cref="PushKind.ForeignArmies"/>
+/// world broadcasts that clients answer with a large refetch are throttled per (world, kind), an island broadcast per (world, island, kind), and the <see cref="PushKind.ForeignArmies"/>
 /// events per (world, owner): the first goes out at once, the ones that follow inside the window are folded into a single trailing
 /// one at its end (<see cref="ThrottleFor"/>, <see cref="OwnerThrottleFor"/>). Other events addressed to one owner are never throttled.
 /// Behind the pg_notify bus this is the receiving side: every node runs what it hears through its own copy, which is why the throttle
@@ -22,7 +22,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     /// <summary>Events a subscription queues before it falls back to a resync.</summary>
     public const int SubscriberCapacity = 64;
 
-    /// <summary>At most one <see cref="PushKind.WorldSettlements"/> broadcast per world in this window.</summary>
+    /// <summary>At most one <see cref="PushKind.WorldSettlements"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
     public static readonly TimeSpan WorldSettlementsWindow = TimeSpan.FromSeconds(5);
 
     /// <summary>At most one <see cref="PushKind.Camps"/> broadcast per world in this window.</summary>
@@ -32,7 +32,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     private readonly Dictionary<Guid, List<Subscription>> _byWorld = [];
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly DueNudges? _nudges = nudges;
-    private readonly Dictionary<(Guid World, string? Owner, PushKind Kind), Throttle> _throttles = [];
+    private readonly Dictionary<(Guid World, string? Owner, Guid? Island, PushKind Kind), Throttle> _throttles = [];
 
     /// <summary>The throttle window of a world broadcast of <paramref name="kind"/>, or null when it is not throttled.</summary>
     public static TimeSpan? ThrottleFor(PushKind kind) => kind switch
@@ -77,7 +77,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
 
     private void PublishThrottled(PushEvent pushEvent, TimeSpan window)
     {
-        var key = (pushEvent.WorldId, pushEvent.OwnerId, pushEvent.Kind);
+        var key = (pushEvent.WorldId, pushEvent.OwnerId, ThrottleIsland(pushEvent), pushEvent.Kind);
         lock (_gate)
         {
             var now = _time.GetUtcNow();
@@ -106,7 +106,10 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         Deliver(pushEvent);
     }
 
-    private void Trailing((Guid World, string? Owner, PushKind Kind) key)
+    /// <summary>The island that keys the throttle: an island broadcast folds per island, everything else per (world, owner).</summary>
+    private static Guid? ThrottleIsland(PushEvent pushEvent) => pushEvent.OwnerId is null ? pushEvent.IslandId : null;
+
+    private void Trailing((Guid World, string? Owner, Guid? Island, PushKind Kind) key)
     {
         PushEvent? toSend;
         lock (_gate)
@@ -154,7 +157,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
                 return;
             }
 
-            targets = [.. list.Where(s => pushEvent.OwnerId is null || string.Equals(s.OwnerId, pushEvent.OwnerId, StringComparison.Ordinal))];
+            targets = [.. list.Where(s => s.Receives(pushEvent))];
         }
 
         if (targets.Length == 0)
@@ -170,11 +173,12 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         }
     }
 
-    public IEventSubscription Subscribe(Guid worldId, string ownerId)
+    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands)
     {
         ArgumentException.ThrowIfNullOrEmpty(ownerId);
+        ArgumentNullException.ThrowIfNull(islands);
 
-        var subscription = new Subscription(this, worldId, ownerId);
+        var subscription = new Subscription(this, worldId, ownerId, islands);
         lock (_gate)
         {
             if (!_byWorld.TryGetValue(worldId, out var list))
@@ -230,12 +234,23 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         private int _overflowed;
         private int _disposed;
 
-        public Subscription(InProcessEventBus bus, Guid worldId, string ownerId)
+        private readonly HashSet<Guid> _islands;
+
+        public Subscription(InProcessEventBus bus, Guid worldId, string ownerId, IReadOnlySet<Guid> islands)
         {
             _bus = bus;
             WorldId = worldId;
             OwnerId = ownerId;
+            _islands = [.. islands];
         }
+
+        /// <summary>
+        /// An owner event reaches its owner; a world broadcast everyone; an island broadcast (no owner, an island) only those
+        /// holding the island.
+        /// </summary>
+        public bool Receives(PushEvent pushEvent) => pushEvent.OwnerId is { } owner
+            ? string.Equals(OwnerId, owner, StringComparison.Ordinal)
+            : pushEvent.IslandId is not { } island || _islands.Contains(island);
 
         public Guid WorldId { get; }
 

@@ -163,7 +163,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
             return 0;
         });
         AssertPublished(scene.WorldId, OwnerId, PushKind.Settlement, PushKind.Renown, PushKind.WorldSettlements);
-        Assert.Contains(PushKind.WorldSettlements, Factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, Factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
         await AssertSettledForGoodAsync(scene.WorldId);
     }
 
@@ -486,7 +486,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
 
         Assert.Equal(2, await StoredLevelAsync(scene, lumberjack));
         AssertPublished(scene.WorldId, OwnerId, PushKind.Settlement);
-        Assert.Contains(PushKind.WorldSettlements, Factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, Factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
         await AssertSettledForGoodAsync(scene.WorldId);
     }
 
@@ -693,7 +693,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
         });
         var seeded = await WithDbAsync(db => db.CampStates.AsNoTracking().SingleAsync(s => s.WorldId == world.Id, Ct));
         var bus = Factory.Services.GetRequiredService<IEventBus>();
-        using var watcher = bus.Subscribe(world.Id, "watcher");
+        using var watcher = bus.Subscribe(world.Id, "watcher", new HashSet<Guid>());
 
         // The scheduler indexes the camp (nothing is due yet) and sleeps until its next beast.
         var indexed = await Engine.IterateAsync(Ct);

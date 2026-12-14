@@ -9,6 +9,7 @@ using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Hosting;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.World;
 
 namespace Bjarnoy.Api.Endpoints;
 
@@ -41,7 +42,9 @@ public static class PushEndpoints
             .WithSummary(
                 "Server-sent events naming what changed for the caller's realm (settlement, armies, foreignArmies, reports, renown, " +
                 "trade, worldSettlements, camps, resync). The first event is always resync; ping events keep the connection alive. " +
-                "resync and ping carry the server's time (unix ms) as their data.")
+                "resync and ping carry the server's time (unix ms) as their data. Optional islands (comma-separated island ids, at most 256; more " +
+                "or a malformed id is a 400) subscribes the stream to the island-scoped worldSettlements events of those of them the caller has seen, " +
+                "and always of the islands of the caller's own settlements; the set is fixed when the stream opens, so a client reopens it when its set changes.")
             .RequireCallerRealm();
 
         return app;
@@ -49,14 +52,22 @@ public static class PushEndpoints
 
     private static async Task<IResult> OpenStream(
         Guid worldId,
+        string? islands,
         HttpContext httpContext,
         WorldService worlds,
+        SettlementService settlements,
+        ExploredAreaService exploredArea,
         RealmDirectory realms,
         IEventBus bus,
         PushStreamRegistry registry,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
+        if (IslandScope.TryParse(islands, out var requested) is { } invalid)
+        {
+            return invalid;
+        }
+
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
         if (realm.Outcome == CallerRealmOutcome.MissingHeader)
         {
@@ -81,6 +92,15 @@ public static class PushEndpoints
             return TypedResults.Unauthorized();
         }
 
+        // Requested islands the caller has seen, plus the islands of its own settlements (their changes are always its business).
+        var subscribed = new HashSet<Guid>(await settlements.GetOwnIslandIdsAsync(
+            worldId, realm.OwnerId, RivalVisibility.CallerUserId(httpContext.User), cancellationToken));
+        if (requested is { Count: > 0 }
+            && await exploredArea.GetAsync(worldId, realm.OwnerId!, persist: false, cancellationToken) is { } area)
+        {
+            subscribed.UnionWith(await IslandScope.VisibleAsync(requested, area, exploredArea, cancellationToken));
+        }
+
         var address = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var registration = registry.TryRegister(worldId, realm.OwnerId!, address);
         if (registration is null)
@@ -88,7 +108,7 @@ public static class PushEndpoints
             return TypedResults.Json(new AuthErrorResponse("too_many_streams"), statusCode: StatusCodes.Status429TooManyRequests);
         }
 
-        var stream = new PushStream(worldId, realm.OwnerId!, bus, time, endsAt);
+        var stream = new PushStream(worldId, realm.OwnerId!, subscribed, bus, time, endsAt);
         return new PushStreamResult(stream.RunAsync(cancellationToken), registration);
     }
 
@@ -114,7 +134,7 @@ public static class PushEndpoints
 
     /// <summary>The events one open stream sends.</summary>
     private sealed class PushStream(
-        Guid worldId, string ownerId, IEventBus bus, TimeProvider time, DateTimeOffset? endsAt)
+        Guid worldId, string ownerId, IReadOnlySet<Guid> islands, IEventBus bus, TimeProvider time, DateTimeOffset? endsAt)
     {
         public async IAsyncEnumerable<SseItem<string>> RunAsync([EnumeratorCancellation] CancellationToken requestAborted)
         {
@@ -128,7 +148,7 @@ public static class PushEndpoints
                 : new CancellationTokenSource();
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(closed.Token, expiry.Token);
 
-            using var subscription = bus.Subscribe(worldId, ownerId);
+            using var subscription = bus.Subscribe(worldId, ownerId, islands);
 
             // A stream is a fresh start: the client refetches everything it shows.
             yield return Event(PushKind.Resync);

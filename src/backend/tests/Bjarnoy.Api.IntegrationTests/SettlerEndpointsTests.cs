@@ -717,7 +717,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, afterRenownWait.RefreshToken);
         var armyAfter = await client.GetAsync($"/api/v1/armies/{army.Id}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, armyAfter.StatusCode); // consumed by founding
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(worldId));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(worldId, island.Id));
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
             $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);

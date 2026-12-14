@@ -34,7 +34,7 @@ public sealed class RecordingEventBus : IEventBus
         _inner.Publish(pushEvent);
     }
 
-    public IEventSubscription Subscribe(Guid worldId, string ownerId) => _inner.Subscribe(worldId, ownerId);
+    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands) => _inner.Subscribe(worldId, ownerId, islands);
 
     /// <summary>The kinds published to <paramref name="ownerId"/> (directly, not as a broadcast) in <paramref name="worldId"/>.</summary>
     public IReadOnlyList<PushKind> KindsFor(Guid worldId, string ownerId) =>
@@ -42,5 +42,9 @@ public sealed class RecordingEventBus : IEventBus
 
     /// <summary>The kinds broadcast to the whole of <paramref name="worldId"/>.</summary>
     public IReadOnlyList<PushKind> BroadcastsIn(Guid worldId) =>
-        [.. _published.Where(e => e.WorldId == worldId && e.OwnerId is null).Select(e => e.Kind).Distinct()];
+        [.. _published.Where(e => e.WorldId == worldId && e.OwnerId is null && e.IslandId is null).Select(e => e.Kind).Distinct()];
+
+    /// <summary>The kinds broadcast to the subscribers of <paramref name="islandId"/> (an island broadcast) in <paramref name="worldId"/>.</summary>
+    public IReadOnlyList<PushKind> IslandBroadcastsIn(Guid worldId, Guid islandId) =>
+        [.. _published.Where(e => e.WorldId == worldId && e.OwnerId is null && e.IslandId == islandId).Select(e => e.Kind).Distinct()];
 }

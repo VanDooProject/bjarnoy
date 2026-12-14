@@ -178,6 +178,75 @@ public sealed class PushEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_stream_holds_the_requested_islands_the_caller_has_seen_and_its_own_and_drops_unseen_ones()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        var ownerId = Unique("owner");
+        client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
+        var islands = (await client.GetFullIslandsAsync(worldId, Ct))!.Where(i => i.StartPositions.Count > 0).Take(3).ToList();
+        var (own, seen, unseen) = (islands[0], islands[1], islands[2]);
+        var plot = own.StartPositions[0];
+        (await client.PostJsonAsync(
+            $"/api/v1/worlds/{worldId}/settlements",
+            new FoundSettlementRequest(own.Id, plot.Q, plot.R, "Bjornstad", "Ulf", ownerId), Ct)).EnsureSuccessStatusCode();
+        var seenPlot = seen.StartPositions[0];
+        await _factory.SeedExploredHexesAsync(worldId, ownerId, [new Bjarnoy.Domain.World.HexCoord(seenPlot.Q, seenPlot.R)], Ct);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        // What founding announced is out of the throttle window by now, so the events below go out at once.
+        _factory.Time.Advance(InProcessEventBus.WorldSettlementsWindow + TimeSpan.FromSeconds(1));
+
+        // Own island not asked for; a seen island and an unseen one asked for.
+        using var response = await client.GetAsync(
+            $"/api/v1/worlds/{worldId}/events?islands={seen.Id},{unseen.Id}", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var events = await EventReader.OpenAsync(response, cts.Token);
+        Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the resync"));
+
+        var bus = _factory.Services.GetRequiredService<IEventBus>();
+        bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: unseen.Id));
+        bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: own.Id));
+        bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
+        bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+
+        // The unseen island's event never arrives: the two before the trade marker are the own and the seen island's.
+        Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the own island's event"));
+        Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the seen island's event"));
+        Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the world broadcast"));
+        await cts.CancelAsync();
+    }
+
+    [Theory]
+    [InlineData("not-a-guid")]
+    [InlineData("00000000-0000-0000-0000-000000000001,")]
+    public async Task A_malformed_islands_query_is_a_400(string islands)
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        client.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+
+        using var response = await client.GetAsync(
+            $"/api/v1/worlds/{worldId}/events?islands={islands}", HttpCompletionOption.ResponseHeadersRead, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task More_than_256_islands_in_the_query_is_a_400()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        client.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+        var many = string.Join(',', Enumerable.Range(0, IslandScope.MaxIslands + 1).Select(_ => Guid.CreateVersion7()));
+
+        using var response = await client.GetAsync(
+            $"/api/v1/worlds/{worldId}/events?islands={many}", HttpCompletionOption.ResponseHeadersRead, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_ping_follows_every_quiet_stretch_of_the_ping_interval()
     {
         using var client = Client();

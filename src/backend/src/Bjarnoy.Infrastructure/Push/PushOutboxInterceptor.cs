@@ -116,7 +116,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     outbox.Add(trade.WorldId, trade.AcceptorOwnerId, PushKind.Reports);
                     break;
                 case SettlementEntity settlement when SettlementChangesWorldView(entry):
-                    outbox.AddBroadcast(settlement.WorldId, PushKind.WorldSettlements);
+                    outbox.AddIslandBroadcast(settlement.WorldId, settlement.IslandId, PushKind.WorldSettlements);
                     outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Settlement);
                     outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Renown);
                     break;
@@ -147,7 +147,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
             return;
         }
 
-        outbox.AddBroadcast(world, PushKind.WorldSettlements);
+        outbox.AddIslandBroadcast(world, building.IslandId, PushKind.WorldSettlements);
         if (settlement is { } owner)
         {
             outbox.Add(world, owner.OwnerId, PushKind.WorldSettlements);

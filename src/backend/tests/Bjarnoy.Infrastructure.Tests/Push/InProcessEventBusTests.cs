@@ -54,7 +54,7 @@ public sealed class InProcessEventBusTests
     public void An_event_is_counted_as_delivered_only_when_a_local_subscription_receives_it()
     {
         var bus = new InProcessEventBus();
-        using var ulf = bus.Subscribe(World, "ulf");
+        using var ulf = bus.Subscribe(World, "ulf", new HashSet<Guid>());
 
         var nobodyInWorld = DeliveredOnThisThread(() => bus.Publish(new PushEvent(OtherWorld, null, PushKind.Camps)));
         var otherOwner = DeliveredOnThisThread(() => bus.Publish(new PushEvent(World, "sigrid", PushKind.Settlement)));
@@ -69,8 +69,8 @@ public sealed class InProcessEventBusTests
     public async Task Resync_all_reaches_every_subscription_of_every_world()
     {
         var bus = new InProcessEventBus();
-        using var one = bus.Subscribe(World, "a");
-        using var two = bus.Subscribe(OtherWorld, "b");
+        using var one = bus.Subscribe(World, "a", new HashSet<Guid>());
+        using var two = bus.Subscribe(OtherWorld, "b", new HashSet<Guid>());
 
         bus.ResyncAll();
 
@@ -82,9 +82,9 @@ public sealed class InProcessEventBusTests
     public async Task An_event_reaches_only_the_subscription_of_its_world_and_owner()
     {
         var bus = new InProcessEventBus();
-        using var mine = bus.Subscribe(World, "mine");
-        using var other = bus.Subscribe(World, "other");
-        using var elsewhere = bus.Subscribe(OtherWorld, "mine");
+        using var mine = bus.Subscribe(World, "mine", new HashSet<Guid>());
+        using var other = bus.Subscribe(World, "other", new HashSet<Guid>());
+        using var elsewhere = bus.Subscribe(OtherWorld, "mine", new HashSet<Guid>());
 
         bus.Publish(new PushEvent(World, "mine", PushKind.Settlement));
         bus.Publish(new PushEvent(World, "mine", PushKind.Armies));
@@ -102,9 +102,9 @@ public sealed class InProcessEventBusTests
     public async Task A_broadcast_reaches_every_subscription_of_the_world_and_no_other()
     {
         var bus = new InProcessEventBus();
-        using var first = bus.Subscribe(World, "first");
-        using var second = bus.Subscribe(World, "second");
-        using var elsewhere = bus.Subscribe(OtherWorld, "first");
+        using var first = bus.Subscribe(World, "first", new HashSet<Guid>());
+        using var second = bus.Subscribe(World, "second", new HashSet<Guid>());
+        using var elsewhere = bus.Subscribe(OtherWorld, "first", new HashSet<Guid>());
 
         bus.Publish(new PushEvent(World, null, PushKind.Camps));
         first.Close();
@@ -120,7 +120,7 @@ public sealed class InProcessEventBusTests
     public async Task Disposing_a_subscription_unsubscribes_it_and_ends_its_stream()
     {
         var bus = new InProcessEventBus();
-        var subscription = bus.Subscribe(World, "mine");
+        var subscription = bus.Subscribe(World, "mine", new HashSet<Guid>());
         var before = PushMetrics.OpenStreams;
 
         subscription.Dispose();
@@ -134,7 +134,7 @@ public sealed class InProcessEventBusTests
     public async Task A_subscriber_that_falls_behind_gets_one_resync_instead_of_the_dropped_events_and_publishing_never_blocks()
     {
         var bus = new InProcessEventBus();
-        using var slow = bus.Subscribe(World, "slow");
+        using var slow = bus.Subscribe(World, "slow", new HashSet<Guid>());
 
         for (var i = 0; i < InProcessEventBus.SubscriberCapacity + 50; i++)
         {
@@ -153,7 +153,7 @@ public sealed class InProcessEventBusTests
     public async Task After_the_resync_a_subscriber_receives_events_again()
     {
         var bus = new InProcessEventBus();
-        using var subscription = bus.Subscribe(World, "mine");
+        using var subscription = bus.Subscribe(World, "mine", new HashSet<Guid>());
         for (var i = 0; i < InProcessEventBus.SubscriberCapacity + 5; i++)
         {
             bus.Publish(new PushEvent(World, "mine", PushKind.Settlement));
@@ -170,7 +170,7 @@ public sealed class InProcessEventBusTests
     public async Task Concurrent_publishers_never_queue_more_than_the_capacity_and_leave_exactly_one_resync()
     {
         var bus = new InProcessEventBus();
-        using var slow = bus.Subscribe(World, "slow");
+        using var slow = bus.Subscribe(World, "slow", new HashSet<Guid>());
         const int publishers = 8;
         const int perPublisher = 200;
 

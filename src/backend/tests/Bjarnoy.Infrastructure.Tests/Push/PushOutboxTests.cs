@@ -324,7 +324,7 @@ public sealed class PushOutboxTests : IDisposable
     }
 
     [Fact]
-    public async Task A_new_settlement_is_announced_to_the_world_and_its_owner()
+    public async Task A_new_settlement_is_announced_to_its_island_and_its_owner()
     {
         _ = await SeedSettlementAsync();
         _db.Settlements.Add(new SettlementEntity
@@ -335,22 +335,53 @@ public sealed class PushOutboxTests : IDisposable
 
         await _db.SaveChangesAsync(Ct);
 
-        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, _db.Islands.Single().Id));
         Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "other"));
     }
 
     [Fact]
-    public async Task Renaming_or_handing_over_a_settlement_is_announced_to_the_world_but_a_stock_update_is_not()
+    public async Task Renaming_or_handing_over_a_settlement_is_announced_to_its_island_but_a_stock_update_is_not()
     {
         var settlement = await SeedSettlementAsync();
 
         settlement.StockWood += 50;
         await _db.SaveChangesAsync(Ct);
-        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, settlement.IslandId));
 
         settlement.Name = "Nyborg";
         await _db.SaveChangesAsync(Ct);
-        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, settlement.IslandId));
         Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "mine"));
+    }
+
+    [Fact]
+    public async Task A_new_building_is_announced_to_the_subscribers_of_its_island_and_to_its_owner()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        _db.PlacedBuildings.Add(new PlacedBuildingEntity
+        {
+            SettlementId = settlement.Id, IslandId = settlement.IslandId, Type = Bjarnoy.Domain.Buildings.BuildingType.Palisade, Level = 1, Q = 1, R = 1,
+        });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.WorldSettlements, _bus.KindsFor(World, "mine"));
+    }
+
+    [Fact]
+    public async Task An_island_broadcast_queued_twice_for_one_island_is_published_once_and_two_islands_stay_apart()
+    {
+        var one = Guid.CreateVersion7();
+        var two = Guid.CreateVersion7();
+        _db.Worlds.Add(NewWorld("a"));
+        _db.Outbox.AddIslandBroadcast(World, one, PushKind.WorldSettlements);
+        _db.Outbox.AddIslandBroadcast(World, one, PushKind.WorldSettlements);
+        _db.Outbox.AddIslandBroadcast(World, two, PushKind.WorldSettlements);
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(new[] { one, two }.Order(), _bus.Published.Select(e => e.IslandId!.Value).Order());
     }
 }

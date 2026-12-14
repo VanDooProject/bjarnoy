@@ -1138,6 +1138,34 @@ public sealed class SettlementService(
             .OrderBy(s => s.Id)
             .ToListAsync(cancellationToken);
 
+    /// <summary>The ids of the islands that hold a settlement <see cref="GetOwnForWorldAsync"/> would return (the same owner/user rule), without loading any buildings.</summary>
+    public async Task<HashSet<Guid>> GetOwnIslandIdsAsync(
+        Guid worldId, string? realmOwnerId, Guid? userId, CancellationToken cancellationToken = default) =>
+        [.. await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId
+                && ((realmOwnerId != null && s.OwnerId == realmOwnerId) || (userId != null && s.UserId == userId)))
+            .Select(s => s.IslandId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false)];
+
+    /// <summary>
+    /// The settlements standing on <paramref name="islandIds"/> with their buildings: what a client that shows those islands reads
+    /// of the rivals, instead of the whole world (<c>docs/tech/backend.md</c>, "Island subscriptions").
+    /// </summary>
+    public Task<List<SettlementEntity>> GetOnIslandsAsync(
+        Guid worldId, IReadOnlyCollection<Guid> islandIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(islandIds);
+        var ids = islandIds.ToArray();
+        return _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => s.WorldId == worldId && ids.Contains(s.IslandId))
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Every settlement of the world as plain rows, without buildings or any other navigation: for callers that only read its scalar
     /// fields (owner, user, id) to pick out some of them before loading the ones they need in full.

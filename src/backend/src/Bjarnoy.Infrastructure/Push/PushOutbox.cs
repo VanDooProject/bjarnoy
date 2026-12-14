@@ -36,21 +36,27 @@ public sealed class PushOutbox
     /// Whether the due schedulers hear of it. Only a due scheduler announcing its own result passes false: it already holds the
     /// items that follow.
     /// </param>
-    public void Add(Guid worldId, string? ownerId, PushKind kind, bool nudge = true)
+    public void Add(Guid worldId, string? ownerId, PushKind kind, bool nudge = true) => Add(new PushEvent(worldId, ownerId, kind, nudge));
+
+    private void Add(PushEvent pushEvent)
     {
-        if (ownerId is { Length: 0 })
+        if (pushEvent.OwnerId is { Length: 0 })
         {
             return;
         }
 
         lock (_gate)
         {
-            _pending.Add(new PushEvent(worldId, ownerId, kind, nudge));
+            _pending.Add(pushEvent);
         }
     }
 
     /// <summary>Queues an invalidation for the world's every subscriber.</summary>
     public void AddBroadcast(Guid worldId, PushKind kind, bool nudge = true) => Add(worldId, null, kind, nudge);
+
+    /// <summary>Queues an invalidation for the subscribers of the world that hold <paramref name="islandId"/>.</summary>
+    public void AddIslandBroadcast(Guid worldId, Guid islandId, PushKind kind, bool nudge = true) =>
+        Add(new PushEvent(worldId, null, kind, nudge, islandId));
 
     /// <summary>A save succeeded: what was added is now saved. Publishes it unless a commit is still to come.</summary>
     internal void OnSaved(bool commitPending)
