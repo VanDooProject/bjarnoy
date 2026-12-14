@@ -263,14 +263,31 @@ export interface SourceRect {
 }
 
 /**
+ * How far the atlas build (3D_assets `build_atlas.py`, `DEFAULT_EDGE_BLEED`) grows every base-layer cell past the tile's own
+ * pixels on each side, repeating the edge pixels so mipmaps don't pull in the transparent gutter. Not recorded in the manifest.
+ */
+export const ATLAS_BASE_EDGE_BLEED = 4;
+
+/**
+ * A base-layer frame's trim without the atlas edge bleed: the tile's own pixels. The masks are cut to this rect, so the river
+ * flow solves over the same cell with or without the bleed.
+ */
+export function unbledBaseTrim(trim: SourceRect): SourceRect {
+  const b = ATLAS_BASE_EDGE_BLEED;
+  return { x: trim.x + b, y: trim.y + b, w: trim.w - 2 * b, h: trim.h - 2 * b };
+}
+
+/**
  * The even-aligned source rect covering `trim`, so a half-resolution cell maps
- * onto it exactly (2 source px per texel).
+ * onto it exactly (2 source px per texel), clipped to the source canvas: a base
+ * cell's edge bleed (the atlas build grows base cells past the hex for mipmaps)
+ * can start left of or above the canvas, where there is no mask.
  */
 export function cellSourceRect(trim: SourceRect): { sx: number; sy: number; sw: number; sh: number } {
-  const sx = trim.x & ~1;
-  const sy = trim.y & ~1;
-  const ex = (trim.x + trim.w + 1) & ~1;
-  const ey = (trim.y + trim.h + 1) & ~1;
+  const sx = Math.max(0, trim.x) & ~1;
+  const sy = Math.max(0, trim.y) & ~1;
+  const ex = (Math.min(SOURCE_W, trim.x + trim.w) + 1) & ~1;
+  const ey = (Math.min(SOURCE_H, trim.y + trim.h) + 1) & ~1;
   return { sx, sy, sw: ex - sx, sh: ey - sy };
 }
 

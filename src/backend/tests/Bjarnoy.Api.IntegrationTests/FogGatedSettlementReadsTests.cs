@@ -235,7 +235,7 @@ public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         // Strict deserialisation into SettlementViewResponse fails outright
         // if the body carries any field beyond that record's own shape — in
-        // particular, stock/rates/queue/garrison/runes, which the old,
+        // particular, stock/rates/queue/garrison, which the old,
         // ungated Get used to leak to any caller.
         var body = await response.ReadStrictAsync<SettlementViewResponse>(Ct);
 

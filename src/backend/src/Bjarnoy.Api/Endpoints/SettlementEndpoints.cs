@@ -57,7 +57,7 @@ public static class SettlementEndpoints
         settlements.MapGet("/{settlementId:guid}", Get)
             .WithName("GetSettlement")
             .WithSummary("Fetches a settlement as of now, completing anything its queue owed.")
-            // Full read (stock/rates/queues/garrison/runes) — owner only. A
+            // Full read (stock/rates/queues/garrison) — owner only. A
             // rival is offered GetView below instead, fog-gated and without
             // any of that.
             .RequireSettlementOwner()
@@ -128,22 +128,6 @@ public static class SettlementEndpoints
         settlements.MapPost("/{settlementId:guid}/quests/{questId}/claim", ClaimQuest)
             .WithName("ClaimQuest")
             .WithSummary("Claims a completed onboarding quest's resource reward, once per settlement.")
-            .AddEndpointFilter<ActiveUserEndpointFilter>()
-            .RequireSettlementOwner()
-            .AddEndpointFilter<UserActivityEndpointFilter>()
-            .WithConcurrencyRetry();
-
-        settlements.MapPost("/{settlementId:guid}/runes/{runeId:guid}/slot", SlotRune)
-            .WithName("SlotRune")
-            .WithSummary("Slots an unslotted rune into the shrine standing on a hex.")
-            .AddEndpointFilter<ActiveUserEndpointFilter>()
-            .RequireSettlementOwner()
-            .AddEndpointFilter<UserActivityEndpointFilter>()
-            .WithConcurrencyRetry();
-
-        settlements.MapPost("/{settlementId:guid}/runes/{runeId:guid}/unslot", UnslotRune)
-            .WithName("UnslotRune")
-            .WithSummary("Returns a slotted rune to storage.")
             .AddEndpointFilter<ActiveUserEndpointFilter>()
             .RequireSettlementOwner()
             .AddEndpointFilter<UserActivityEndpointFilter>()
@@ -314,7 +298,7 @@ public static class SettlementEndpoints
         IReadOnlyList<PlacedBuildingResponse> buildings =
             [.. visibleBuildings.Select(b => PlacedBuildingResponse.From(b.ToPlacedBuilding()))];
 
-        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, time.GetUtcNow(), cancellationToken);
+        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, cancellationToken);
 
         return TypedResults.Ok(new SettlementViewResponse(
             entity.Id,
@@ -376,7 +360,7 @@ public static class SettlementEndpoints
         var labelHexOf = sights.ToDictionary(sight => sight.Settlement.Id, sight => sight.LabelHex!.Value);
 
         // Every visible longhouse stays (the map draws them), each under its linked realm's name.
-        var labels = LinkedRealmNames.For(entities, resolved, giants);
+        var labels = await LinkedRealmNames.ForAsync(db, entities, cancellationToken);
 
         var relationOf = await SettlementRelations.ForCallerAsync(db, worldId, callerUserId, IsMine, cancellationToken);
 
@@ -711,71 +695,6 @@ public static class SettlementEndpoints
         return TypedResults.Ok(
             await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
-
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> SlotRune(
-        Guid settlementId,
-        Guid runeId,
-        SlotRuneRequest request,
-        SettlementService settlements,
-        WorldDbContext db,
-        IPlayerDirectory players,
-        TimeProvider time,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var result = await settlements.SlotRuneAsync(
-            settlementId, runeId, new HexCoord(request.Q, request.R), cancellationToken);
-
-        return await RuneResultToResponse(result, db, players, time, cancellationToken);
-    }
-
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> UnslotRune(
-        Guid settlementId,
-        Guid runeId,
-        SettlementService settlements,
-        WorldDbContext db,
-        IPlayerDirectory players,
-        TimeProvider time,
-        CancellationToken cancellationToken)
-    {
-        var result = await settlements.UnslotRuneAsync(settlementId, runeId, cancellationToken);
-
-        return await RuneResultToResponse(result, db, players, time, cancellationToken);
-    }
-
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> RuneResultToResponse(
-        RuneResult result, WorldDbContext db, IPlayerDirectory players, TimeProvider time, CancellationToken cancellationToken)
-    {
-        if (result.Outcome == RuneOutcome.SettlementNotFound)
-        {
-            return TypedResults.NotFound();
-        }
-
-        if (!result.Accepted)
-        {
-            return TypedResults.Conflict(new ProblemDetails
-            {
-                Title = "The rune action was refused.",
-                Detail = DescribeRune(result.Outcome),
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-
-        var clock = result.Clock!.Value;
-        return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
-    }
-
-    private static string DescribeRune(RuneOutcome outcome) => outcome switch
-    {
-        RuneOutcome.RuneNotFound => "This settlement holds no such rune.",
-        RuneOutcome.RuneAlreadySlotted => "That rune is already slotted; unslot it first.",
-        RuneOutcome.RuneNotSlotted => "That rune is not slotted.",
-        RuneOutcome.NoShrineOnHex => "No shrine stands on that hex.",
-        RuneOutcome.ShrineSlotsFull => "That shrine has no free rune slots.",
-        _ => "The rune action was refused.",
-    };
 
     private static Ok<IReadOnlyList<BuildingDefinitionResponse>> Catalogue(int? level)
     {

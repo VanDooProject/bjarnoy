@@ -121,6 +121,7 @@ public sealed class ArmyService(
     SettlementService settlementService,
     RenownService renownService,
     IPlayerDirectory players,
+    UserActivityQueryService userActivityQueryService,
     FieldBattleService fieldBattleService,
     CampService campService,
     CampAmbushService campAmbushService,
@@ -143,6 +144,7 @@ public sealed class ArmyService(
         dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
     private readonly IPlayerDirectory _players = players;
+    private readonly UserActivityQueryService _userActivityQueryService = userActivityQueryService;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
     private readonly CampService _campService = campService;
     private readonly CampAmbushService _campAmbushService = campAmbushService;
@@ -588,6 +590,11 @@ public sealed class ArmyService(
             {
                 return (DispatchRejection.CannotAttackFriendlySettlement, default, null, []);
             }
+
+            if (await IsProtectedBySizeGapAsync(worldId, target, attackerUserId, cancellationToken).ConfigureAwait(false))
+            {
+                return (DispatchRejection.TargetProtectedBySizeGap, default, null, []);
+            }
         }
 
         var targetRealm = await PlayerRealms.ForStoredSettlementAsync(
@@ -598,6 +605,62 @@ public sealed class ArmyService(
             DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm is null ? null : hex => targetRealm.Holds(hex),
             target.ToDomain(terrainAt).GarrisonSpots);
     }
+
+    /// <summary>
+    /// Whether an Attack or Raid by <paramref name="attackerUserId"/> on <paramref name="target"/> is refused by the size gap
+    /// (<see cref="SizeGapProtection"/>, the one rule both a dispatch and a field order ask through
+    /// <see cref="ResolveTargetSettlementAsync"/>). Only a settlement of a player account is ever protected: the reserved system
+    /// accounts (<see cref="SystemUserIds.All"/>) are not. An owner with no activity row has never been active.
+    /// </summary>
+    private async Task<bool> IsProtectedBySizeGapAsync(
+        Guid worldId, SettlementEntity target, Guid attackerUserId, CancellationToken cancellationToken)
+    {
+        if (SystemUserIds.All.Contains(target.UserId))
+        {
+            return false;
+        }
+
+        // Every settlement row counts, a beach camp too: an account with a camp has more than its first settlement.
+        var targetOwnerSettlementCount = await _dbContext.Settlements
+            .AsNoTracking()
+            .CountAsync(s => s.WorldId == worldId && s.UserId == target.UserId, cancellationToken).ConfigureAwait(false);
+        if (targetOwnerSettlementCount != 1)
+        {
+            return false;
+        }
+
+        var attackerSettlements = await _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => s.WorldId == worldId && s.UserId == attackerUserId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var attackerHighest = attackerSettlements.Select(LonghouseLevelOf).DefaultIfEmpty(0).Max();
+        var targetLevel = LonghouseLevelOf(target);
+        var wallNow = _timeProvider.GetUtcNow();
+
+        // Cheapest checks first: the rest only matter once the gap itself is too wide.
+        var gapTooWide = SizeGapProtection.IsProtected(1, attackerHighest, targetLevel, false, true);
+        if (!gapTooWide)
+        {
+            return false;
+        }
+
+        var attackerOwnerIds = attackerSettlements.Select(s => s.OwnerId).Distinct().ToList();
+        var gameNow = await PlayerRealms.GameNowAsync(_dbContext, worldId, wallNow, cancellationToken).ConfigureAwait(false);
+        var lastAttack = await _dbContext.BattleReports
+            .AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.AttackerSettlementId == target.Id && attackerOwnerIds.Contains(r.DefenderOwnerId))
+            .MaxAsync(r => (DateTimeOffset?)r.OccurredAt, cancellationToken).ConfigureAwait(false);
+        var revenge = lastAttack is { } at && gameNow - at <= SizeGapProtection.RevengeWindow;
+
+        var lastActive = await _userActivityQueryService.GetLastActiveAsync(target.UserId, cancellationToken).ConfigureAwait(false);
+        var active = lastActive is { } seen && wallNow - seen <= SizeGapProtection.InactivityLimit;
+
+        return SizeGapProtection.IsProtected(targetOwnerSettlementCount, attackerHighest, targetLevel, revenge, active);
+    }
+
+    private static int LonghouseLevelOf(SettlementEntity settlement) =>
+        settlement.Buildings.Where(b => b.Type == BuildingType.Longhouse).Select(b => b.Level).DefaultIfEmpty(0).Max();
 
     /// <summary>
     /// Looks up the wildlife camp a Hunt names by its hex, for a dispatch or a field order alike. With a camp there, returns the
@@ -1208,6 +1271,7 @@ public sealed class ArmyService(
                 {
                     DispatchRejection.TargetSettlementNotFound => FieldOrderRejection.TargetSettlementNotFound,
                     DispatchRejection.CannotAttackFriendlySettlement => FieldOrderRejection.CannotAttackFriendlySettlement,
+                    DispatchRejection.TargetProtectedBySizeGap => FieldOrderRejection.TargetProtectedBySizeGap,
                     _ => FieldOrderRejection.TargetSettlementRequired,
                 }).ConfigureAwait(false);
             }
@@ -2535,8 +2599,8 @@ public sealed class ArmyService(
     /// <summary>
     /// Ends the settlement <paramref name="settlement"/> at <paramref name="at"/>: a beach camp that fell
     /// (<c>docs/design/skirmish/beach-camp.md</c>) or a settlement whose Longhouse was destroyed (<c>docs/design/economy.md</c> section 5),
-    /// <paramref name="state"/> being the state it ended in. Its row is deleted, and with it its build and training orders, garrison piles
-    /// and runes; its reports stay (they belong to the players). Before that:
+    /// <paramref name="state"/> being the state it ended in. Its row is deleted, and with it its build and training orders, garrison piles;
+    /// its reports stay (they belong to the players). Before that:
     /// <list type="bullet">
     /// <item>its buildings but the centre one are released to no one (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>) and decay until a
     /// realm takes them over (<see cref="OwnerlessBuildingSweep"/>); the centre becomes a free hex;</item>
@@ -2663,7 +2727,7 @@ public sealed class ArmyService(
 
     /// <summary>
     /// Takes every building of <paramref name="settlement"/> but the one on its centre out of it, owned by no one
-    /// (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>), with the runes slotted in it; the centre's own building (the Longhouse or beach camp) is deleted, so the hex is free.
+    /// (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>); the centre's own building (the Longhouse or beach camp) is deleted, so the hex is free.
     /// </summary>
     private void ReleaseBuildings(SettlementEntity settlement, HexCoord centre, DateTimeOffset at)
     {
@@ -2675,17 +2739,6 @@ public sealed class ArmyService(
             }
             else
             {
-                // A rune slotted in it stays in it, ownerless, and goes to the realm that takes the building over; the settlement's
-                // other runes are deleted with it. The rune leaves the settlement so its delete does not cascade to it.
-                foreach (var rune in settlement.Runes.Where(r => r.SlottedAtQ == building.Q && r.SlottedAtR == building.R).ToList())
-                {
-                    settlement.Runes.Remove(rune);
-                    rune.Settlement = null;
-                    rune.SettlementId = null;
-                    rune.Building = building;
-                    rune.BuildingId = building.Id;
-                }
-
                 building.ReleaseToNoOne(at);
             }
         }
@@ -3115,7 +3168,6 @@ public sealed class ArmyService(
             .Include(s => s.Queue)
             .Include(s => s.Garrison)
             .Include(s => s.TrainingQueue)
-            .Include(s => s.Runes)
             .AsSplitQuery()
             .Where(s => s.WorldId == army.WorldId && s.Id != army.SettlementId
                 && ((s.CentreQ == hex.Q && s.CentreR == hex.R)
@@ -3174,7 +3226,6 @@ public sealed class ArmyService(
             .Include(s => s.Queue)
             .Include(s => s.Garrison)
             .Include(s => s.TrainingQueue)
-            .Include(s => s.Runes)
             .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken);
 
@@ -3193,7 +3244,6 @@ public sealed class ArmyService(
             .Include(a => a.Settlement!).ThenInclude(s => s.Queue)
             .Include(a => a.Settlement!).ThenInclude(s => s.Garrison)
             .Include(a => a.Settlement!).ThenInclude(s => s.TrainingQueue)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Runes)
             .AsSplitQuery();
 
     /// <summary>Writes the session back and saves when settling changed anything: a real change worth keeping even if the request was refused.</summary>

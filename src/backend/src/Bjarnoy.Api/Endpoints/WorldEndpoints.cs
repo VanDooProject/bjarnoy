@@ -627,7 +627,7 @@ public static class WorldEndpoints
         var resolved = await PlayerRealms.ResolveWorldAsync(
             db, worldId, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), giants,
             cancellationToken: cancellationToken);
-        var labels = LinkedRealmNames.For(entities, resolved, giants);
+        var labels = await LinkedRealmNames.ForAsync(db, entities, cancellationToken);
 
         var held = resolved.Holders.Holders().ToList();
         var visible = await exploredArea.VisibleAmongAsync(area, held.Select(h => h.Hex), cancellationToken);
@@ -994,7 +994,7 @@ public static class WorldEndpoints
         var callerUserId = Guid.TryParse(callerIdClaim, out var parsedCallerId) ? parsedCallerId : (Guid?)null;
 
         var islandSettlementEntities = await settlements.GetForIslandAsync(suggestion.IslandId, cancellationToken);
-        var labels = await LinkedRealmNames.ForAsync(db, worldId, islandSettlementEntities, timeProvider.GetUtcNow(), cancellationToken);
+        var labels = await LinkedRealmNames.ForAsync(db, islandSettlementEntities, cancellationToken);
         bool IsMine(Bjarnoy.Infrastructure.Entities.SettlementEntity s) =>
             s.OwnerId == realm.OwnerId || (callerUserId is not null && s.UserId == callerUserId);
         var relationOf = await SettlementRelations.ForCallerAsync(db, worldId, callerUserId, IsMine, cancellationToken);

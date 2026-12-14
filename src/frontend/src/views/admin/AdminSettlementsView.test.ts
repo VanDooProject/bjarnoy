@@ -109,7 +109,6 @@ function detail(overrides: Partial<SettlementResponse> = {}): SettlementResponse
       { kind: 'tower', q: 2, r: 1, stacks: [], guests: [], holdsLand: true, holdsShips: false },
     ],
     trainingQueue: [],
-    runes: [],
     feast: null,
     nextFeast: null,
     quests: [],

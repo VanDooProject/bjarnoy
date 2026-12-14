@@ -3,7 +3,7 @@ using Bjarnoy.Domain.Economy;
 namespace Bjarnoy.Domain.Shrines;
 
 /// <summary>
-/// A percentage bonus a shrine's own favour or a slotted rune contributes.
+/// A percentage bonus a shrine's own favour contributes.
 /// </summary>
 /// <remarks>
 /// Unlike a <c>BuildingDefinition</c>'s <c>ProductionPerHour</c> and
@@ -58,7 +58,7 @@ public readonly record struct ShrineEffect(
     /// Clamps every component to <paramref name="maxProductionBonus"/> /
     /// <paramref name="maxStorageBonus"/> / <paramref name="maxAttackBonus"/>
     /// — the stacking cap so a settlement cannot chase an unbounded
-    /// percentage by hoarding runes.
+    /// percentage by stacking shrines.
     /// </summary>
     public ShrineEffect Capped(double maxProductionBonus, double maxStorageBonus, double maxAttackBonus) => new(
         new ResourceAmounts(

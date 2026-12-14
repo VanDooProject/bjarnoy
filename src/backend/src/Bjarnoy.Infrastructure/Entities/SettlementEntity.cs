@@ -28,6 +28,19 @@ public class SettlementEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
+    private Guid? _realmId;
+
+    /// <summary>
+    /// The linked realm this settlement belongs to: the id of the oldest member of its linked group (<c>docs/design/economy.md</c>
+    /// section 5), its own <see cref="Id"/> while it stands alone. Written with the group whenever it settles
+    /// (<c>LinkedGroupSession</c>), so lists and labels read it instead of resolving the world's claims.
+    /// </summary>
+    public Guid RealmId
+    {
+        get => _realmId ?? Id;
+        set => _realmId = value;
+    }
+
     public Guid WorldId { get; set; }
 
     public WorldEntity? World { get; set; }
@@ -109,8 +122,6 @@ public class SettlementEntity
     public List<UnitStackEntity> Garrison { get; set; } = [];
 
     public List<TrainingOrderEntity> TrainingQueue { get; set; } = [];
-
-    public List<RuneInstanceEntity> Runes { get; set; } = [];
 
     /// <summary>Game instant the running Town Square feast began; null when none runs.</summary>
     public DateTimeOffset? FeastStartedAt { get; set; }
@@ -245,18 +256,6 @@ public class SettlementEntity
         OwnerRegistered = UserId != SystemUserIds.Abandoned,
         HuntStarted = HuntStarted,
         TroopsTrained = TroopsTrained,
-        Runes =
-        [
-            .. Runes.OrderBy(r => r.Id).Select(r => new RuneInstance
-            {
-                Id = r.Id,
-                Type = r.Type,
-                Rarity = r.Rarity,
-                SlottedAt = r.SlottedAtQ.HasValue && r.SlottedAtR.HasValue
-                    ? new HexCoord(r.SlottedAtQ.Value, r.SlottedAtR.Value)
-                    : null,
-            }),
-        ],
     };
 
     /// <summary>
@@ -298,7 +297,6 @@ public class SettlementEntity
         SyncQueue(settlement);
         SyncGarrison(settlement);
         SyncTrainingQueue(settlement);
-        SyncRunes(settlement);
     }
 
     private void SyncBuildings(Settlement settlement)
@@ -442,38 +440,6 @@ public class SettlementEntity
                 PerUnitDuration = order.PerUnitDuration,
                 Delivered = order.Delivered,
             });
-        }
-    }
-
-    private void SyncRunes(Settlement settlement)
-    {
-        // A rune is never destroyed once granted (issue #53 v1) — only its
-        // Id set can shrink here, and only if a caller removed one from the
-        // domain list entirely, which nothing does yet. Same add-or-update
-        // shape as SyncGarrison/SyncTrainingQueue.
-        var keep = settlement.Runes.Select(r => r.Id).ToHashSet();
-        Runes.RemoveAll(r => !keep.Contains(r.Id));
-
-        foreach (var rune in settlement.Runes)
-        {
-            var existing = Runes.FirstOrDefault(r => r.Id == rune.Id);
-            if (existing is null)
-            {
-                Runes.Add(new RuneInstanceEntity
-                {
-                    Id = rune.Id,
-                    SettlementId = Id,
-                    Type = rune.Type,
-                    Rarity = rune.Rarity,
-                    SlottedAtQ = rune.SlottedAt?.Q,
-                    SlottedAtR = rune.SlottedAt?.R,
-                });
-            }
-            else
-            {
-                existing.SlottedAtQ = rune.SlottedAt?.Q;
-                existing.SlottedAtR = rune.SlottedAt?.R;
-            }
         }
     }
 }
@@ -642,39 +608,4 @@ public class TrainingOrderEntity
         PerUnitDuration = PerUnitDuration,
         Delivered = Delivered,
     };
-}
-
-/// <summary>
-/// A rune a settlement holds — in storage (<see cref="SlottedAtQ"/>/
-/// <see cref="SlottedAtR"/> both null) or slotted into the shrine standing on
-/// that hex (issue #53).
-/// </summary>
-public class RuneInstanceEntity
-{
-    public Guid Id { get; set; } = Guid.CreateVersion7();
-
-    /// <summary>
-    /// The settlement that holds the rune; null while the rune is ownerless: it was slotted in a building that belongs to no one
-    /// (<see cref="BuildingId"/>) when its settlement ended, and goes to the realm that takes the building over
-    /// (<c>docs/design/economy.md</c>).
-    /// </summary>
-    public Guid? SettlementId { get; set; }
-
-    public SettlementEntity? Settlement { get; set; }
-
-    /// <summary>
-    /// The building an ownerless rune stays slotted in; set only while <see cref="SettlementId"/> is null. The rune goes with the
-    /// building when it decays away or is deleted.
-    /// </summary>
-    public Guid? BuildingId { get; set; }
-
-    public PlacedBuildingEntity? Building { get; set; }
-
-    public RuneType Type { get; set; }
-
-    public RuneRarity Rarity { get; set; }
-
-    public int? SlottedAtQ { get; set; }
-
-    public int? SlottedAtR { get; set; }
 }
