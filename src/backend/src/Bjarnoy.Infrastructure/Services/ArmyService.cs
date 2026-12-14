@@ -2800,9 +2800,13 @@ public sealed class ArmyService(
         var found = domain.TargetCampCoord is { } coord
             ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken, trackStates: true).ConfigureAwait(false)
             : null;
-        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
 
-        if (found is not { } worldCamp || realm.HasBuilding(worldCamp.Camp.Coord))
+        // Only the camp's own island's buildings matter for the hex check; a vanished camp needs no realm at all.
+        var realm = found is { } foundCamp
+            ? await _campService.LoadRealmAsync(worldId, now, cancellationToken, [foundCamp.IslandId]).ConfigureAwait(false)
+            : null;
+
+        if (found is not { } worldCamp || realm!.HasBuilding(worldCamp.Camp.Coord))
         {
             _logger.LogWarning(
                 "Army {ArmyId}'s hunt target {Target} is gone; recalling home without a fight.",
@@ -2813,7 +2817,7 @@ public sealed class ArmyService(
 
         var camp = worldCamp.Camp;
         var state = worldCamp.State;
-        var garrison = state.GarrisonAt(camp, arrivesAt, realm.InsideRealm(camp.Coord));
+        var garrison = state.GarrisonAt(camp, arrivesAt, realm!.InsideRealm(camp.Coord));
         var effectiveLevel = state.EffectiveLevel(camp);
 
         // An army without a home has no shrine behind it: no attack bonus.
