@@ -2635,6 +2635,15 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<double>("BeachThreshold")
                         .HasColumnType("double precision");
 
+                    b.Property<long?>("BifrostLeadTimeTicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("BifrostStartAfterTicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("BifrostWakeIntervalTicks")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("ClockOffsetTicks")
                         .HasColumnType("bigint");
 
@@ -2754,6 +2763,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<DateTimeOffset>("RunStateSince")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("RuneCopies")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Seed")
                         .HasColumnType("integer");

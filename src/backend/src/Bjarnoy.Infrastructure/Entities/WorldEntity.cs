@@ -202,6 +202,25 @@ public class WorldEntity
     /// </summary>
     public DateTimeOffset? EndbossTriggeredGameAt { get; set; }
 
+    /// <summary>
+    /// Copies of each of the 24 runes in this world (runes dev doc, per-world settings). Set by an admin when the
+    /// world is activated; null while not set. At least <see cref="Bjarnoy.Domain.Runes.RuneWorldSettings.MinCopies"/>.
+    /// </summary>
+    public int? RuneCopies { get; set; }
+
+    /// <summary>Bifröst pacing, as ticks like <see cref="ClockOffsetTicks"/>: time after the world start before the first circle wakes. Null while not set.</summary>
+    public long? BifrostStartAfterTicks { get; set; }
+
+    /// <summary>Bifröst pacing, as ticks: how often a circle wakes. Null while not set.</summary>
+    public long? BifrostWakeIntervalTicks { get; set; }
+
+    /// <summary>Bifröst pacing, as ticks: how long the aurora shows on the map before its circle wakes. Null while not set.</summary>
+    public long? BifrostLeadTimeTicks { get; set; }
+
+    /// <summary>All four rune settings are stored: what activating a world requires.</summary>
+    public bool HasRuneSettings =>
+        RuneCopies is not null && BifrostStartAfterTicks is not null && BifrostWakeIntervalTicks is not null && BifrostLeadTimeTicks is not null;
+
     public List<IslandEntity> Islands { get; set; } = [];
 
     public List<SettlementEntity> Settlements { get; set; } = [];
