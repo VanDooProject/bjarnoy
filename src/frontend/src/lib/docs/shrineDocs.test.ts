@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FAVOUR_LEVELS, MAX_EFFECT_BONUS_PERCENT, RUNES, SHRINE_GODS, favourAt, runeSlots } from './shrineDocs';
+import { FAVOUR_LEVELS, SHRINE_GODS, favourAt } from './shrineDocs';
 import { maxLevelFor, type BuildingKind } from '../map/buildingEconomy';
 import catalogue from '../../data/building-catalogue.json';
 
@@ -22,17 +22,5 @@ describe('shrineDocs', () => {
   it("gives Odin 2% off build times and 2 vision rings per level", () => {
     expect(favourAt('odinstatue', 1)).toEqual({ kind: 'odin', buildTimePercent: 2, visionRings: 2 });
     expect(favourAt('odinstatue', 5)).toEqual({ kind: 'odin', buildTimePercent: 10, visionRings: 10 });
-  });
-
-  it('opens one rune slot at levels 1-2, two at 3-4 and three at 5', () => {
-    expect([1, 2, 3, 4, 5].map(runeSlots)).toEqual([1, 1, 2, 2, 3]);
-  });
-
-  it('keeps every rune below the per-kind cap and each rarity above the last', () => {
-    for (const rune of RUNES) {
-      expect(rune.percent[0]).toBeLessThan(rune.percent[1]);
-      expect(rune.percent[1]).toBeLessThan(rune.percent[2]);
-      expect(rune.percent[2]).toBeLessThan(MAX_EFFECT_BONUS_PERCENT);
-    }
   });
 });

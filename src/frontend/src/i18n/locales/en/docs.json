@@ -2066,25 +2066,6 @@
       "odinRings": "+{rings} vision rings",
       "costs": "Costs and build times of every level are in the {link}.",
       "costsLink": "tech tree"
-    },
-    "runes": {
-      "wip": "Work in progress",
-      "heading": "Runes",
-      "body": "A shrine's level opens rune slots. Each slotted rune adds its own bonus on top of the god's favour.",
-      "slots": {
-        "level": "Shrine level",
-        "count": "Rune slots"
-      },
-      "table": {
-        "rune": "Rune",
-        "gives": "Gives"
-      },
-      "effects": {
-        "production": "All resource production",
-        "food": "Food production",
-        "storage": "Storage capacity"
-      },
-      "cap": "Shrines and runes add up, but any one kind of bonus stops at +{percent}%."
     }
   },
   "mapZoom": {
