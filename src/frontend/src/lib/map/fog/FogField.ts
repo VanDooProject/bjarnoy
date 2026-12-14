@@ -440,6 +440,11 @@ export class FogField {
     return this.fadeStartedAt !== null;
   }
 
+  /** Forces the next `update` to render a fresh, non-drift field (the caller skipped `update` for a while). */
+  invalidate(): void {
+    this.dirty = true;
+  }
+
   tick(nowMs: number, driftEnabled: boolean, speed = 1): void {
     const sinceLast = this.lastTickAtMs === null ? 0 : nowMs - this.lastTickAtMs;
     this.lastTickAtMs = nowMs;

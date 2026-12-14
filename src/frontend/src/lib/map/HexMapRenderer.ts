@@ -319,6 +319,8 @@ export interface FogDebugFlags {
   waveCull: boolean;
   /** §1c's live, client-computed army vision reveal (armyVisionEntryOf/setArmyVisionSources below) — off stops feeding any army position into the shader between mask fetches, so fog only ever reflects the last backend-authoritative mask. Useful for telling a client-side interpolation/reveal bug apart from a backend mask bug. */
   armyVisionReveal: boolean;
+  /** Skips the dark tier's filter pass, the white mist mesh and the field re-render while no hex in view (plus a margin) has any fog — compare with it off. */
+  skipOutOfView: boolean;
 }
 /**
  * Fog knobs that are a *value* rather than an on/off — same debug-only
@@ -361,6 +363,7 @@ export const fogDebugFlags: FogDebugFlags = {
   terrainCull: true,
   waveCull: true,
   armyVisionReveal: true,
+  skipOutOfView: true,
 };
 
 import { fogPerfStats } from './fog/fogPerfStats';
@@ -3477,10 +3480,6 @@ export class HexMapRenderer {
       this.lakeClockMs = this.animClockMs;
       this.slowMotionNowMs = performance.now();
     }
-    if (waterDelta !== null) {
-      this.lakeClockMs = this.animClockMs;
-      this.slowMotionNowMs = performance.now();
-    }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
     this.tickBuildGhostShake();
     // Feeds the 'auto' animation governor (animationPreference.ts) — in both
@@ -3546,8 +3545,10 @@ export class HexMapRenderer {
     // the rest of the renderer deliberately leaves unfogged.
     const fogActive = this.isFogActive();
     // The dark tier is off (no filter pass at all) while a debug view shows the field's channels: the filter would grade them.
-    const darkTierVisible = fogActive && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
-    const mistVisible = fogActive && fogDebugFlags.maskUnknown;
+    // No fog anywhere in view: the filter, the mist and the field render would change no pixel, so none of them runs.
+    const fogInView = fogActive && this.fogInView();
+    const darkTierVisible = fogInView && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
+    const mistVisible = fogInView && fogDebugFlags.maskUnknown;
     this.whiteMistLayer.mesh.visible = mistVisible;
     if (darkTierVisible !== this.darkTierFiltered) {
       this.darkTierFiltered = darkTierVisible;
@@ -5649,6 +5650,55 @@ export class HexMapRenderer {
   private waterMaskTerrain(): TerrainLookup {
     return waterMaskTerrainFor(this.options.worldModel);
   }
+
+  /** Whether the last `fogInView()` found fog-free ground only (the fog work was skipped). */
+  get fogSkipped(): boolean {
+    return this.fogSkippedLast;
+  }
+
+  /**
+   * False only when the server mask provably has no fog in view: every hex in the visible rect (plus one hex each side)
+   * has R = G = 0 within 2 hex steps (`FogCoverage.allFogFreeIn`). Army vision only lowers the mask, so it can't add fog.
+   * Cached per camera, viewport, coverage object, revealing and debug state. Coming back to fog invalidates the field.
+   */
+  private fogInView(): boolean {
+    const coverage = this.options.worldModel.getFogCoverage();
+    const revealing = this.fogField.revealing;
+    const key = fogDebugFlags.skipOutOfView && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
+    const c = this.camera;
+    const cache = this.fogInViewCache;
+    if (
+      !cache || cache.coverage !== coverage || cache.revealing !== revealing || cache.enabled !== key
+      || cache.x !== c.x || cache.y !== c.y || cache.zoom !== c.zoom
+      || cache.w !== this.viewport.width || cache.h !== this.viewport.height
+    ) {
+      let inView = true;
+      if (key && coverage && !revealing) {
+        const rect = visibleWorldRect(c, this.viewport);
+        const colPitch = TILE_W * 0.75;
+        inView = !coverage.allFogFreeIn(
+          Math.floor(rect.minX / colPitch) - 1,
+          Math.ceil(rect.maxX / colPitch) + 1,
+          Math.floor(rect.minY / TILE_H) - 1,
+          Math.ceil(rect.maxY / TILE_H) + 1,
+        );
+      }
+      // The field was not updated while skipped: drop its stale snapshots (and drift blend) before it shows again.
+      if (inView && cache && !cache.inView) this.fogField.invalidate();
+      this.fogInViewCache = {
+        coverage, revealing, enabled: key, x: c.x, y: c.y, zoom: c.zoom,
+        w: this.viewport.width, h: this.viewport.height, inView,
+      };
+    }
+    this.fogSkippedLast = !this.fogInViewCache!.inView;
+    return this.fogInViewCache!.inView;
+  }
+
+  private fogInViewCache: {
+    coverage: FogCoverageLookup | null; revealing: boolean; enabled: boolean;
+    x: number; y: number; zoom: number; w: number; h: number; inView: boolean;
+  } | null = null;
+  private fogSkippedLast = false;
 
   /**
    * True only when it's certain no settlement's fog influence
