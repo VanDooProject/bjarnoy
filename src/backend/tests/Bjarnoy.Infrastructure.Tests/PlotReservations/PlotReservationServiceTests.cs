@@ -1,6 +1,7 @@
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -224,6 +225,30 @@ public class PlotReservationServiceTests : IDisposable
         var result = await service.GetOrRefreshAsync(worldId, "owner-1", "ip-1", "fp-1", Ct);
 
         Assert.Equal(PlotSuggestionRejection.NoPlotAvailable, result.Rejection);
+    }
+
+    [Fact]
+    public async Task The_islands_are_read_once_per_world_until_it_is_reseeded()
+    {
+        var worldId = AddWorld();
+        var islandId = AddIsland(worldId, 0, 0, 0, (0, 0), (40, 0));
+        await _dbContext.SaveChangesAsync(Ct);
+        var service = CreateService();
+        var first = (await service.GetOrRefreshAsync(worldId, "owner-1", "ip-1", "fp-1", Ct)).Suggestion!.Plot;
+        var other = first == new HexCoord(0, 0) ? new HexCoord(40, 0) : new HexCoord(0, 0);
+
+        // The islands are cached for the world: a row changed behind its back is not read again, so the plot removed here is
+        // still offered to the next owner (the first owner's plot is reserved, so it is the only one left)...
+        var island = _dbContext.Islands.Local.Single(i => i.Id == islandId);
+        island.StartPositions = [new HexPoint(first.Q, first.R)];
+        await _dbContext.SaveChangesAsync(Ct);
+        Assert.Equal(other, (await service.GetOrRefreshAsync(worldId, "owner-2", "ip-2", "fp-2", Ct)).Suggestion!.Plot);
+
+        // ...until the world is reseeded, which is the only thing that replaces a world's islands: then only the reserved plot is left.
+        WorldIslandCaches.Invalidate(worldId);
+        Assert.Equal(
+            PlotSuggestionRejection.NoPlotAvailable,
+            (await service.GetOrRefreshAsync(worldId, "owner-3", "ip-3", "fp-3", Ct)).Rejection);
     }
 
     [Fact]
