@@ -5,6 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,7 +51,7 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100 };
         world.ApplyGenerationOptions(new WorldGenerationOptions { Seed = 14, Radius = 500 });
         db.Worlds.Add(world);
-        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 };
+        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 }.WithLand();
         db.Islands.Add(island);
         var now = _factory.Time.GetUtcNow();
         var older = Realm(world.Id, island.Id, "older-owner", OlderCentre, now - TimeSpan.FromDays(3));
