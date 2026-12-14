@@ -64,6 +64,7 @@ import { CoveredWarmup } from './coveredWarmup';
 import { clippedStrokePieces } from './convexPolygon';
 import { loweredHexOutline, pickVisibleHex, seaTopFaceDrop, type HexOutline } from './loweredHexOutline';
 import { createWaterlineBorders, type BorderLinePiece } from './realmBorderWaterline';
+import { addFadePolygon, addFadeSegment, RealmFadeLayer } from './realmFadeMesh';
 import { PREVIEW_ISLAND_RADIUS, type WorldModel } from './WorldModel';
 import { drawsAsSea, type CartShipment, type IslandLabel, type RiverTile, type Settlement, type Terrain, type Tile } from './types';
 import { buildingStatsAt, type BuildingLevelStats } from './buildingEconomy';
@@ -2618,9 +2619,14 @@ export class HexMapRenderer {
   // frames between rebuilds during a drag.
   private deepFogOnly = false;
   // The realm wash (area fill of every owned hex), kept apart from the border lines so its strength can follow the zoom through
-  // the layer's own alpha (realmWashAlpha, set in applyCameraTransform) without a rebuild.
-  private realmWashLayer = new Graphics();
-  private borderLayer = new Graphics();
+  // the layer's own alpha (realmWashAlpha, set in applyCameraTransform) without a rebuild. Where the realm fades out toward the
+  // open sea (realmBorderWaterline), the wash and line are drawn by a RealmFadeLayer beside the plain fills and strokes.
+  private realmWashLayer = new Container();
+  private realmWashFill = new Graphics();
+  private realmWashFade = new RealmFadeLayer();
+  private borderLayer = new Container();
+  private borderLines = new Graphics();
+  private borderFade = new RealmFadeLayer();
   // Settlement mode: one Graphics per bordered hex holding that hex's FRONT border edges, parented to `terrainTop` at
   // the hex's depth key + BORDER_FRONT_Z so they draw over the hex's own topping (+0.5 is its animation overlay) but
   // under the toppings of the hexes in front. Pooled like the bog edge graphics; unused ones are hidden on rebuild.
@@ -3014,6 +3020,8 @@ export class HexMapRenderer {
     this.areaOverlayLayer.addChild(this.areaOverlayGraphics, this.areaOverlayLabel, this.millSourcesGraphics);
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
+    this.realmWashLayer.addChild(this.realmWashFill, this.realmWashFade.container);
+    this.borderLayer.addChild(this.borderLines, this.borderFade.container);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
@@ -6833,12 +6841,14 @@ export class HexMapRenderer {
 
   private rebuildBorders(coords: AxialCoord[], fogActive: boolean, deepFogOnly: boolean) {
     const { worldModel, mode, playerId } = this.options;
-    this.realmWashLayer.clear();
-    this.borderLayer.clear();
+    this.realmWashFill.clear();
+    this.borderLines.clear();
     let frontUsed = 0;
-    // Hide the pooled front-edge graphics up front: every early return below leaves them hidden.
+    // Hide the pooled front-edge graphics (and hand the fade layers what this rebuild drew): every early return below goes through here.
     const hideUnusedFront = () => {
       for (let i = frontUsed; i < this.borderFrontPool.length; i++) this.borderFrontPool[i].visible = false;
+      this.realmWashFade.commit();
+      this.borderFade.commit();
     };
     fogPerfStats.borderedHexCount = 0;
 
@@ -6857,7 +6867,11 @@ export class HexMapRenderer {
     }
 
     const waterline = createWaterlineBorders(
-      { realmBorderKeyAt: (q, r) => worldModel.realmBorderKeyAt(q, r), isLowered: this.isLoweredHex },
+      {
+        realmBorderKeyAt: (q, r) => worldModel.realmBorderKeyAt(q, r),
+        isLowered: this.isLoweredHex,
+        isOpenSea: (q, r) => worldModel.terrainOf(q, r) === 'sea' && worldModel.realmBorderKeyAt(q, r) === undefined,
+      },
       TILE_W,
       TILE_H,
     );
@@ -6884,14 +6898,24 @@ export class HexMapRenderer {
       // claimed hex, including edges shared with another owned hex, which
       // drew a solid mesh over the whole realm instead of a border around it.
       // On a coast the line sits on the waterline the player sees (sea art's top face is lower than land's), see realmBorderWaterline.
-      const { wash, lines } = waterline.hexGeometry(c, worldModel.realmBorderKeyAt(c.q, c.r)!);
-      this.realmWashLayer.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color });
+      // Out toward the open sea the wash and the line fade (washFade / a piece's fade); those go to the fade layers.
+      const { wash, washFade, lines: allLines } = waterline.hexGeometry(c, worldModel.realmBorderKeyAt(c.q, c.r)!);
+      if (washFade) addFadePolygon(this.realmWashFade.trianglesFor(color), wash, washFade);
+      else this.realmWashFill.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color });
+      const fading = allLines.filter((l): l is BorderLinePiece & { fade: [number, number] } => !!l.fade);
+      const lines = allLines.filter((l) => !l.fade);
+      if (fading.length > 0) {
+        const t = this.borderFade.trianglesFor(color);
+        for (const { a, b, fade } of fading) {
+          for (const [width, alpha] of BORDER_STROKES) addFadeSegment(t, a, b, fade[0], fade[1], width, alpha);
+        }
+      }
 
       // Back edges (and in world mode, which has no tall art, all edges) stay in the layer under the toppings; in
       // settlement mode the front edges go to their own graphic in terrainTop so the hex's own art can't hide them.
       // Each realm draws its outline inside its own hexes (see insetBorderCorners), so touching realms show two lines side by side.
       if (mode === 'settlement') {
-        strokeBorderPieces(this.borderLayer, lines.filter((l) => l.layer === 'back'), color);
+        strokeBorderPieces(this.borderLines, lines.filter((l) => l.layer === 'back'), color);
         const front = lines.filter((l) => l.layer === 'front');
         if (front.length > 0) {
           let g = this.borderFrontPool[frontUsed];
@@ -6907,7 +6931,7 @@ export class HexMapRenderer {
           strokeBorderPieces(g, front, color);
         }
       } else {
-        strokeBorderPieces(this.borderLayer, lines, color);
+        strokeBorderPieces(this.borderLines, lines, color);
       }
     }
     hideUnusedFront();
