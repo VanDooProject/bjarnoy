@@ -82,12 +82,16 @@ public static class WorldEndpoints
 
         worlds.MapGet("/{worldId:guid}/walls", GetWalls)
             .WithName("GetWorldWalls")
-            .WithSummary("Every standing palisade/gate hex of rival settlements that lies on a hex the caller has explored (their own walls excluded).")
+            .WithSummary(
+                "Every standing palisade/gate hex of rival settlements that lies on a hex the caller has explored (their own walls excluded). " +
+                "Optional islands (comma-separated island ids, at most 256; more or a malformed id is a 400) narrows it to those of them the caller has seen; absent means every seen island.")
             .RequireCallerRealm();
 
         worlds.MapGet("/{worldId:guid}/rival-buildings", GetRivalBuildings)
             .WithName("GetWorldRivalBuildings")
-            .WithSummary("Every building of rival settlements, standing or under construction, that lies on a hex the caller has explored, of any type (their own buildings excluded).")
+            .WithSummary(
+                "Every building of rival settlements, standing or under construction, that lies on a hex the caller has explored, of any type (their own buildings excluded). " +
+                "Optional islands (comma-separated island ids, at most 256; more or a malformed id is a 400) narrows it to those of them the caller has seen; absent means every seen island.")
             .RequireCallerRealm();
 
         worlds.MapGet("/{worldId:guid}/claim-holders", GetClaimHolders)
@@ -495,8 +499,9 @@ public static class WorldEndpoints
     /// fully opaque), whether or not its settlement's centre is (<see cref="RivalVisibility"/>); the caller's own settlements are left out (their walls already ship in
     /// their own settlement read). No resolvable realm or world answers an empty list.
     /// </summary>
-    private static async Task<Ok<IReadOnlyList<WallResponse>>> GetWalls(
+    private static async Task<Results<Ok<IReadOnlyList<WallResponse>>, ValidationProblem>> GetWalls(
         Guid worldId,
+        string? islands,
         HttpContext httpContext,
         SettlementService settlements,
         ExploredAreaService exploredArea,
@@ -505,6 +510,11 @@ public static class WorldEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (IslandScope.TryParse(islands, out var requested) is { } invalid)
+        {
+            return invalid;
+        }
+
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
         if (realm.Outcome != CallerRealmOutcome.Resolved)
         {
@@ -518,8 +528,9 @@ public static class WorldEndpoints
         }
 
         var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
+        var onIslands = await IslandScope.VisibleAsync(requested, area, exploredArea, cancellationToken);
         var sights = await RivalVisibility.ForAsync(
-            exploredArea, area, await settlements.GetForWorldAsync(worldId, cancellationToken),
+            exploredArea, area, await settlements.GetOnIslandsAsync(worldId, onIslands, cancellationToken),
             s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId), withLabels: false,
             await PlayerRealms.ForWorldAsync(
                 db, worldId, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), cancellationToken),
@@ -534,7 +545,7 @@ public static class WorldEndpoints
                     b.Q, b.R, b.Type.ToWireName(), b.Level, sight.Settlement.Id,
                     sight.Settlement.UserId == SystemUserIds.Abandoned ? null : sight.Settlement.UserId,
                     b.OutsideRealmSince is not null))),
-            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, cancellationToken))
+            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, onIslands, cancellationToken))
                 .Where(b => b.Level >= 1 && b.Type is BuildingType.Palisade or BuildingType.PalisadeGate)
                 .Select(b => new WallResponse(b.Q, b.R, b.Type.ToWireName(), b.Level, null, null, b.OutsideRealmSince is not null)),
         ];
@@ -549,8 +560,9 @@ public static class WorldEndpoints
     /// rival's towers and Longhouse are sent when any hex of their claim disc is visible, wherever they stand themselves (the client
     /// draws the realm border from those discs). The caller's own buildings are left out. No resolvable realm or world answers an empty list.
     /// </summary>
-    private static async Task<Ok<IReadOnlyList<RivalBuildingResponse>>> GetRivalBuildings(
+    private static async Task<Results<Ok<IReadOnlyList<RivalBuildingResponse>>, ValidationProblem>> GetRivalBuildings(
         Guid worldId,
+        string? islands,
         HttpContext httpContext,
         SettlementService settlements,
         ExploredAreaService exploredArea,
@@ -559,6 +571,11 @@ public static class WorldEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (IslandScope.TryParse(islands, out var requested) is { } invalid)
+        {
+            return invalid;
+        }
+
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
         if (realm.Outcome != CallerRealmOutcome.Resolved)
         {
@@ -572,8 +589,9 @@ public static class WorldEndpoints
         }
 
         var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
+        var onIslands = await IslandScope.VisibleAsync(requested, area, exploredArea, cancellationToken);
         var sights = await RivalVisibility.ForAsync(
-            exploredArea, area, await settlements.GetForWorldAsync(worldId, cancellationToken),
+            exploredArea, area, await settlements.GetOnIslandsAsync(worldId, onIslands, cancellationToken),
             s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId), withLabels: false,
             await PlayerRealms.ForWorldAsync(
                 db, worldId, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), cancellationToken),
@@ -587,7 +605,7 @@ public static class WorldEndpoints
                     b.Q, b.R, b.Type.ToWireName(), b.Level, sight.Settlement.Id,
                     sight.Settlement.UserId == SystemUserIds.Abandoned ? null : sight.Settlement.UserId,
                     b.OutsideRealmSince is not null))),
-            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, cancellationToken))
+            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, onIslands, cancellationToken))
                 .Select(b => new RivalBuildingResponse(b.Q, b.R, b.Type.ToWireName(), b.Level, null, null, b.OutsideRealmSince is not null)),
         ];
 

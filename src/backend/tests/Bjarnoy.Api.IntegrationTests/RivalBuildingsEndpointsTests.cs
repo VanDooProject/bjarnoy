@@ -1,11 +1,13 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Bjarnoy.Api.Contracts;
+using Bjarnoy.Api.Endpoints;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
 
@@ -71,6 +73,10 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
 
         db.Settlements.Add(settlement);
         await db.SaveChangesAsync(Ct);
+
+        // A row written behind the claim service leaves the world's claim version alone, so a resolve cached earlier would not know it.
+        await db.WorldClaimStates.Where(c => c.WorldId == worldId)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.Version, Guid.NewGuid()), Ct);
         return settlement.Id;
     }
 
@@ -86,8 +92,10 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
     private static Task<List<WallResponse>?> WallsAsync(HttpClient client, Guid worldId) =>
         client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", ApiFixture.StrictJson, Ct);
 
-    private static Task<List<RivalBuildingResponse>?> BuildingsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<RivalBuildingResponse>>($"/api/v1/worlds/{worldId}/rival-buildings", ApiFixture.StrictJson, Ct);
+    private static Task<List<RivalBuildingResponse>?> BuildingsAsync(HttpClient client, Guid worldId, params Guid[] islands) =>
+        client.GetFromJsonAsync<List<RivalBuildingResponse>>(
+            $"/api/v1/worlds/{worldId}/rival-buildings" + (islands.Length > 0 ? $"?islands={string.Join(',', islands)}" : string.Empty),
+            ApiFixture.StrictJson, Ct);
 
     [Fact]
     public async Task Lists_only_the_visible_hexes_of_a_rival_and_its_longhouse_whose_claim_reaches_them_with_type_level_and_owner()
@@ -138,6 +146,64 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
         Assert.Equal(
             [(own.Q + 4, own.R, "farm", 0), (own.Q + 4, own.R + 1, "palisade", 0), (own.Q + 5, own.R, "longhouse", 1)],
             buildings.OrderBy(b => b.Q).ThenBy(b => b.R).Select(b => (b.Q, b.R, b.Type, b.Level)).ToArray());
+    }
+
+    [Fact]
+    public async Task The_islands_query_narrows_the_rivals_to_the_requested_islands_the_caller_has_seen()
+    {
+        var (worldId, own, owner, client) = await SetUpAsync();
+        using var _ = client;
+        var others = (await client.GetFullIslandsAsync(worldId, Ct))!
+            .Where(i => i.Id != own.IslandId && i.StartPositions.Count > 0).Take(2).ToList();
+        var (seenIsland, unseenIsland) = (others[0], others[1]);
+        var seenPlot = seenIsland.StartPositions[0];
+        var unseenPlot = unseenIsland.StartPositions[0];
+        var onOwn = await PlantAsync(worldId, own.IslandId, SystemUserIds.Abandoned, own.Q + 5, own.R);
+        var onSeen = await PlantAsync(worldId, seenIsland.Id, SystemUserIds.Abandoned, seenPlot.Q, seenPlot.R);
+        await PlantAsync(worldId, unseenIsland.Id, SystemUserIds.Abandoned, unseenPlot.Q, unseenPlot.R);
+        await _factory.SeedExploredHexesAsync(worldId, owner, [new HexCoord(seenPlot.Q, seenPlot.R)], Ct);
+
+        static HashSet<Guid?> Settlements(List<RivalBuildingResponse>? buildings) => [.. buildings!.Select(b => b.SettlementId)];
+
+        // Absent: every seen island.
+        Assert.Equal([onOwn, onSeen], Settlements(await BuildingsAsync(client, worldId)).Cast<Guid>().Order());
+        Assert.Equal([onOwn], Settlements(await BuildingsAsync(client, worldId, own.IslandId)));
+        Assert.Equal([onSeen], Settlements(await BuildingsAsync(client, worldId, seenIsland.Id)));
+        // An island that was not seen is dropped even when asked for, and an empty value asks for none.
+        Assert.Equal([onSeen], Settlements(await BuildingsAsync(client, worldId, seenIsland.Id, unseenIsland.Id)));
+        Assert.Empty((await BuildingsAsync(client, worldId, unseenIsland.Id))!);
+        Assert.Empty((await client.GetFromJsonAsync<List<RivalBuildingResponse>>(
+            $"/api/v1/worlds/{worldId}/rival-buildings?islands=", ApiFixture.StrictJson, Ct))!);
+    }
+
+    [Theory]
+    [InlineData("rival-buildings")]
+    [InlineData("walls")]
+    [InlineData("settlements")]
+    public async Task A_malformed_or_oversized_islands_query_is_a_400(string endpoint)
+    {
+        var (worldId, _, _, client) = await SetUpAsync();
+        using var _ = client;
+        var many = string.Join(',', Enumerable.Range(0, IslandScope.MaxIslands + 1).Select(_ => Guid.CreateVersion7()));
+
+        using var malformed = await client.GetAsync($"/api/v1/worlds/{worldId}/{endpoint}?islands=nope", Ct);
+        using var oversized = await client.GetAsync($"/api/v1/worlds/{worldId}/{endpoint}?islands={many}", Ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, malformed.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, oversized.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_settlements_list_keeps_the_callers_own_settlements_whatever_islands_are_asked_for()
+    {
+        var (worldId, own, _, client) = await SetUpAsync();
+        using var _ = client;
+        var other = (await client.GetFullIslandsAsync(worldId, Ct))!.First(i => i.Id != own.IslandId);
+
+        var listed = (await client.GetFromJsonAsync<List<SettlementSummary>>(
+            $"/api/v1/worlds/{worldId}/settlements?islands={other.Id}", ApiFixture.StrictJson, Ct))!;
+
+        Assert.Equal(own.Id, Assert.Single(listed).Id);
     }
 
     [Fact]
