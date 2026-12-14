@@ -105,8 +105,8 @@ public sealed class BroadcastThrottleTests
     {
         var time = new FakeTimeProvider();
         var bus = new InProcessEventBus(time);
-        using var party = bus.Subscribe(World, "a");
-        using var bystander = bus.Subscribe(World, "b");
+        using var party = bus.Subscribe(World, "a", new HashSet<Guid>());
+        using var bystander = bus.Subscribe(World, "b", new HashSet<Guid>());
 
         // A burst of board changes: the first broadcast at once, the rest as one at the end of the window. The party's own
         // trade event goes out every time.
