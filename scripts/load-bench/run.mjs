@@ -330,7 +330,11 @@ async function main() {
       await setPhase(`settle-${k}`, 'admin clears the queues, refills resources, 10 s');
       const cleared = await clearQueues({ players, api, adminToken });
       const failedClears = cleared.filter((c) => !c.ok).length;
-      if (failedClears) log(`warning: ${failedClears} queue clears failed`);
+      if (failedClears) {
+        const reasons = {};
+        for (const c of cleared.filter((r) => !r.ok)) reasons[c.error?.message ?? String(c.error)] = (reasons[String(c.error?.message ?? c.error)] ?? 0) + 1;
+        log(`warning: ${failedClears} queue clears failed ${JSON.stringify(reasons)}`);
+      }
       await regrantAll({ players, api, adminToken, amount: RESOURCES });
       await sleep(10_000, signal);
     }

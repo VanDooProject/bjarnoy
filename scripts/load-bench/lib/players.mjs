@@ -376,19 +376,22 @@ export function fallbackTemplate({ push = true } = {}) {
 /**
  * What the client refetches per push event kind: startEventStream() in src/frontend/src/stores/world.ts, with the URLs of
  * the refresh* actions it calls (refreshLiveSettlement, refreshOtherRealms -> refreshMyRealms, refreshArmies,
- * refreshWorldSettlements, refreshTradeAsync, refreshCampStates, refreshRenown, the reports store, fetchFogMask and
+ * refreshRivalSettlements, refreshOwnBuildings, refreshClaimHolders, refreshTradeAsync, refreshCampStates, refreshRenown, the reports store, fetchFogMask and
  * fetchFogOverview). fog-chunks' window is a guess (a small window around the world origin).
  */
 const FOG = ['/worlds/{worldId}/fog-chunks?cuMin=-2&cuMax=2&cvMin=-2&cvMax=2', '/worlds/{worldId}/fog-overview'];
+const RIVALS = ['/worlds/{worldId}/rival-buildings', '/worlds/{worldId}/settlements'];
+const CLAIMS = ['/worlds/{worldId}/claim-holders'];
 const PUSH_REFRESH = {
-  settlement: ['/settlements/{settlementId}', '/worlds/{worldId}/settlements/mine'],
+  settlement: ['/settlements/{settlementId}', '/worlds/{worldId}/settlements/mine', '/worlds/{worldId}/own-build-orders', '/worlds/{worldId}/own-buildings'],
   armies: ['/worlds/{worldId}/armies', ...FOG],
   foreignArmies: ['/worlds/{worldId}/armies'],
-  fog: FOG,
+  fog: [...FOG, ...RIVALS, ...CLAIMS],
   reports: ['/worlds/{worldId}/reports', '/worlds/{worldId}/army-reports', '/worlds/{worldId}/camp-reports', '/worlds/{worldId}/field-reports', '/worlds/{worldId}/trade-reports'],
   renown: ['/worlds/{worldId}/renown'],
   trade: ['/settlements/{settlementId}/trade-offers/board', '/settlements/{settlementId}/trade-offers/mine', '/settlements/{settlementId}/shipments'],
-  worldSettlements: ['/worlds/{worldId}/own-build-orders', '/worlds/{worldId}/own-buildings', '/worlds/{worldId}/rival-buildings', '/worlds/{worldId}/settlements'],
+  worldSettlements: RIVALS,
+  claims: CLAIMS,
   camps: ['/worlds/{worldId}/camps'],
 };
 PUSH_REFRESH.resync = [...new Set(Object.values(PUSH_REFRESH).flat())];
