@@ -296,7 +296,8 @@ public static class PlayerRealms
     }
 
     /// <summary>
-    /// The realm of the stored settlement <paramref name="settlementId"/>, or null when it does not exist (see <see cref="ForSettlementAsync"/>).
+    /// The realm of the stored settlement <paramref name="settlementId"/>, or null when it does not exist (see <see cref="ForSettlementAsync"/>):
+    /// read through the island's cached resolve (<see cref="ResolveIslandsAsync"/>), since no change of it is in flight.
     /// </summary>
     public static async Task<ConnectedRealm?> ForStoredSettlementAsync(
         WorldDbContext dbContext, Guid settlementId, DateTimeOffset now, CancellationToken cancellationToken)
@@ -304,9 +305,14 @@ public static class PlayerRealms
         var entity = await dbContext.Settlements
             .AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken).ConfigureAwait(false);
-        return entity is null
-            ? null
-            : await ClaimRealmOfAsync(dbContext, entity, null, now, cancellationToken).ConfigureAwait(false);
+        if (entity is null)
+        {
+            return null;
+        }
+
+        // Nothing in flight: the settlement's island through the per-island cache (the same entry every reader of that island shares).
+        var island = await ResolveIslandsAsync(dbContext, entity.WorldId, [entity.IslandId], now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return island.Realms[entity.Id];
     }
 
     private static async Task<ConnectedRealm> ClaimRealmOfAsync(

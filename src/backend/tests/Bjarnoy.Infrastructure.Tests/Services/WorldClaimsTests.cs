@@ -977,6 +977,25 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_realm_of_a_stored_settlement_is_its_islands_cached_resolve_and_leaves_the_other_islands_unresolved()
+    {
+        var (worldId, island1, island2) = await SeedTwoIslandsAsync();
+        await RecomputeAsync(worldId, island1, T0);
+        await RecomputeAsync(worldId, island2, T0);
+        var version2 = await IslandVersionAsync(worldId, island2);
+
+        await using var db = NewContext();
+        var realm = await PlayerRealms.ForStoredSettlementAsync(db, IdB, T0, Ct);
+        var world = await PlayerRealms.ResolveWorldAsync(db, worldId, T0, cache: new ResolvedClaimsCache(), cancellationToken: Ct);
+
+        Assert.NotNull(realm);
+        Assert.Equal(world.Realms[IdB].AllDiscs, realm.AllDiscs);
+        Assert.Equal(world.Realms[IdB].HeldHexesOf(IdB).ToHashSet(), realm.HeldHexesOf(IdB).ToHashSet());
+                Assert.False(ResolvedClaimsCache.Shared.TryGetIsland(worldId, island2, version2, out _));
+        Assert.Null(await PlayerRealms.ForStoredSettlementAsync(db, Guid.NewGuid(), T0, Ct));
+    }
+
+    [Fact]
     public async Task The_merged_world_claims_equal_the_claims_resolved_island_by_island_from_the_stored_rows()
     {
         var (worldId, island1, island2) = await SeedTwoIslandsAsync();
