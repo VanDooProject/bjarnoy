@@ -23,14 +23,14 @@ public class RealmClaimsTests
         new(key, [new RealmSettlement(id, centre, [new PlacedBuilding(centre, BuildingType.Longhouse, longhouseLevel), .. more])]);
 
     /// <summary>Resolves one step at <c>T0 + minutes</c> and feeds the stored coverage back in.</summary>
-    private sealed class Run(IGiantIndex? giants = null)
+    private sealed class Run(IGiantIndex? giants = null, IClaimGround? ground = null)
     {
         private IReadOnlyCollection<ClaimCoverage> _previous = [];
         public RealmClaims Last { get; private set; } = null!;
 
         public RealmClaims Step(int minutes, params ClaimRealm[] realms)
         {
-            Last = RealmClaims.Resolve(realms, _previous, T0.AddMinutes(minutes), giants ?? GiantIndex.Empty);
+            Last = RealmClaims.Resolve(realms, _previous, T0.AddMinutes(minutes), giants ?? GiantIndex.Empty, ground ?? ClaimGround.Everywhere);
             _previous = Last.Coverage;
             return Last;
         }
@@ -226,7 +226,7 @@ public class RealmClaimsTests
 
         // A row that only says "A covered it" (not held) does not keep it: B covered it first.
         var withoutHeld = RealmClaims.Resolve(
-            [A(Tower(-1, -1, 1)), B()], [.. run.Last.Coverage.Select(c => c with { Held = false })], T0.AddMinutes(4), GiantIndex.Empty);
+            [A(Tower(-1, -1, 1)), B()], [.. run.Last.Coverage.Select(c => c with { Held = false })], T0.AddMinutes(4), GiantIndex.Empty, ClaimGround.Everywhere);
         Assert.True(withoutHeld.Holds(KeyB, h));
     }
 
@@ -337,9 +337,9 @@ public class RealmClaimsTests
         }
 
         var now = T0.AddMinutes(10);
-        var one = RealmClaims.Resolve([R0(), R1()], previous, now, GiantIndex.Empty);
-        var again = RealmClaims.Resolve([R0(), R1()], previous, now, GiantIndex.Empty);
-        var swapped = RealmClaims.Resolve([R1(), R0()], [.. Enumerable.Reverse(previous)], now, GiantIndex.Empty);
+        var one = RealmClaims.Resolve([R0(), R1()], previous, now, GiantIndex.Empty, ClaimGround.Everywhere);
+        var again = RealmClaims.Resolve([R0(), R1()], previous, now, GiantIndex.Empty, ClaimGround.Everywhere);
+        var swapped = RealmClaims.Resolve([R1(), R0()], [.. Enumerable.Reverse(previous)], now, GiantIndex.Empty, ClaimGround.Everywhere);
 
         Assert.Equal(Fingerprint(one), Fingerprint(again));
         Assert.Equal(Fingerprint(one), Fingerprint(swapped));
@@ -385,8 +385,8 @@ public class RealmClaimsTests
 
             previous = [.. previous.GroupBy(c => (c.Realm, c.Hex)).Select(g => g.First())];
             var now = T0.AddMinutes(10);
-            var claims = RealmClaims.Resolve(realms, previous, now, GiantIndex.Empty);
-            var shuffled = RealmClaims.Resolve([.. realms.OrderBy(_ => rng.Next())], [.. previous.OrderBy(_ => rng.Next())], now, GiantIndex.Empty);
+            var claims = RealmClaims.Resolve(realms, previous, now, GiantIndex.Empty, ClaimGround.Everywhere);
+            var shuffled = RealmClaims.Resolve([.. realms.OrderBy(_ => rng.Next())], [.. previous.OrderBy(_ => rng.Next())], now, GiantIndex.Empty, ClaimGround.Everywhere);
             Assert.Equal(Fingerprint(claims), Fingerprint(shuffled));
 
             foreach (var realm in realms)
@@ -412,5 +412,70 @@ public class RealmClaimsTests
                 Assert.True(held.SetEquals(seen), $"round {round}: {realm.Key.Player}'s held hexes are not connected to a centre");
             }
         }
+    }
+
+    // A one-ring island at the origin: its seven hexes are land, the ring around them is the coast, everything further out is open sea.
+    private static IClaimGround IslandGround() =>
+        ClaimGround.FromTerrain(h => h.DistanceTo(H(0, 0)) <= 1 ? Terrain.Grass : Terrain.Sea);
+
+    [Fact]
+    public void A_disc_claims_land_and_the_coastal_ring_but_not_open_sea()
+    {
+        var claims = RealmClaims.Resolve(
+            [Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, IslandGround());
+
+        var (centre, radius) = Assert.Single(claims.ActiveDiscsOf(IdA));
+        Assert.True(radius >= 3, "the disc reaches into open sea");
+        Assert.All(H(0, 0).WithinRadius(1), h => Assert.True(claims.Holds(KeyA, h), $"{h} is land"));
+        Assert.All(H(0, 0).WithinRadius(2).Where(h => h.DistanceTo(H(0, 0)) == 2), h => Assert.True(claims.Holds(KeyA, h), $"{h} is coastal water"));
+        Assert.All(H(0, 0).WithinRadius(radius).Where(h => h.DistanceTo(H(0, 0)) >= 3), h => Assert.False(claims.Holds(KeyA, h), $"{h} is open sea"));
+        Assert.DoesNotContain(claims.Coverage, c => c.Hex.DistanceTo(centre) >= 3);
+    }
+
+    [Fact]
+    public void A_shared_claim_ground_samples_each_hex_once_across_resolves_and_threads()
+    {
+        var samples = new System.Collections.Concurrent.ConcurrentDictionary<HexCoord, int>();
+        var ground = ClaimGround.FromTerrain(h =>
+        {
+            samples.AddOrUpdate(h, 1, (_, n) => n + 1);
+            return h.DistanceTo(H(0, 0)) <= 1 ? Terrain.Grass : Terrain.Sea;
+        });
+
+        var first = RealmClaims.Resolve([Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, ground);
+        Parallel.For(0, 8, _ => RealmClaims.Resolve([Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, ground));
+        var again = RealmClaims.Resolve([Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, ground);
+
+        Assert.Equal(first.Coverage.Count, again.Coverage.Count);
+        Assert.All(samples.Values, n => Assert.Equal(1, n));
+    }
+
+    [Fact]
+    public void A_lake_inside_the_island_is_claimed_even_far_from_its_shore()
+    {
+        // Land at distance 2 around a lake of radius 1: the lake's centre has no land neighbour but is not the sea.
+        var ground = ClaimGround.FromTerrain(h => h.DistanceTo(H(0, 0)) switch
+        {
+            0 => Terrain.InlandLake,
+            1 => Terrain.Lake,
+            2 => Terrain.Grass,
+            _ => Terrain.Sea,
+        });
+
+        Assert.True(ground.Claimable(H(0, 0)));
+        Assert.True(ground.Claimable(H(1, 0)));
+        Assert.True(ground.Claimable(H(3, 0)), "coastal sea");
+        Assert.False(ground.Claimable(H(4, 0)), "open sea");
+    }
+
+    [Fact]
+    public void Open_sea_does_not_connect_a_tower()
+    {
+        // The tower stands on open sea inside the disc: the realm never holds the hex, so the tower stays disconnected.
+        var claims = RealmClaims.Resolve(
+            [Realm(KeyA, IdA, H(0, 0), 3, Tower(3, 0, 1))], [], T0, GiantIndex.Empty, IslandGround());
+
+        Assert.False(claims.IsTowerConnected(IdA, H(3, 0)));
+        Assert.False(claims.Holds(KeyA, H(3, 0)));
     }
 }

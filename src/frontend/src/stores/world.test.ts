@@ -1429,6 +1429,10 @@ describe('useWorldStore refreshPlotSuggestion (islandSettlements)', () => {
     // The fog-gated world list: an anonymous visitor with no realm yet sees
     // nothing from it at all.
     listSettlements.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    // A claim covers land and its coastal ring only: the resident stands on the nearest land, not at the origin's open sea.
+    const land = store.model.findLandfall({ q: 0, r: 0 })!;
     getPlotSuggestion.mockReset().mockResolvedValue({
       islandId: 'island-near',
       plot: { q: 0, r: 0 },
@@ -1436,12 +1440,9 @@ describe('useWorldStore refreshPlotSuggestion (islandSettlements)', () => {
       reserved: true,
       reservedUntil: null,
       islandSettlements: [
-        { id: 'resident-1', name: 'Resident', ownerName: 'Astrid', q: 2, r: 0, longhouseLevel: 1, islandId: 'island-near' },
+        { id: 'resident-1', name: 'Resident', ownerName: 'Astrid', q: land.q, r: land.r, longhouseLevel: 1, islandId: 'island-near' },
       ],
     });
-
-    const store = await loadStoreModule(false);
-    store.worldId = 'world-1';
 
     const outcome = await store.refreshPlotSuggestion('player-1');
 
@@ -3214,7 +3215,7 @@ describe('useWorldStore poll failure reporting', () => {
     const now = vi.spyOn(performance, 'now');
     const settlement = {
       id: 'settlement-1', realmId: 'settlement-1', linkedMemberIds: ['settlement-1'], longhouseLevel: 1, buildings: [], queue: [],
-      garrison: [], garrisonSpots: [], trainingQueue: [], runes: [], feast: null, nextFeast: null, quests: [],
+      garrison: [], garrisonSpots: [], trainingQueue: [], feast: null, nextFeast: null, quests: [],
       resources: { stock: {}, ratePerHour: {}, capacity: {}, reserved: {} },
       construction: { slots: 2, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
     };
@@ -3896,7 +3897,7 @@ describe('useWorldStore linked realms', () => {
       id, realmId, linkedMemberIds, world: RUNNING_WORLD, name: 'Realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-1',
       resources: { stock: { ...emptyRes }, ratePerHour: { ...emptyRes }, capacity: { ...emptyRes }, reserved: { ...emptyRes } },
       construction: { slots: 2, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
-      buildings: [], queue: [], garrison: [], trainingQueue: [], runes: [], feast: null, nextFeast: null, quests: [],
+      buildings: [], queue: [], garrison: [], trainingQueue: [], feast: null, nextFeast: null, quests: [],
     };
   }
   const settlement = (id: string, realmId?: string) => ({

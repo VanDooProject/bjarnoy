@@ -21,7 +21,7 @@ public sealed class ClaimHolders
     }
 
     /// <summary>No settlements: no hex is held.</summary>
-    public static ClaimHolders Empty { get; } = new(RealmClaims.Resolve([], [], DateTimeOffset.UnixEpoch, GiantIndex.Empty));
+    public static ClaimHolders Empty { get; } = new(RealmClaims.Resolve([], [], DateTimeOffset.UnixEpoch, GiantIndex.Empty, ClaimGround.Everywhere));
 
     /// <summary>The realm holding <paramref name="hex"/> and the settlement of it that does.</summary>
     public bool TryGetHolder(HexCoord hex, out RealmKey realm, out Guid settlementId) =>

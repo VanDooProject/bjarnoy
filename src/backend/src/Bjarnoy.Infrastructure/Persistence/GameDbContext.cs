@@ -29,7 +29,6 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
     public DbSet<TrainingOrderEntity> TrainingOrders => Set<TrainingOrderEntity>();
 
-    public DbSet<RuneInstanceEntity> Runes => Set<RuneInstanceEntity>();
 
     public DbSet<ArmyEntity> Armies => Set<ArmyEntity>();
 

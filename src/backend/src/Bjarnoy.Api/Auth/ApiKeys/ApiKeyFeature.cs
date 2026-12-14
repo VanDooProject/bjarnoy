@@ -37,7 +37,7 @@ public static class ApiKeyFeature
     public static IReadOnlyList<ApiKeyFeatureInfo> Catalogue { get; } =
     [
         new(Worlds, true, false, "Worlds: listing, islands, camps, tiles, fog, membership, plot suggestions, and the caller's own renown and settlements."),
-        new(Settlements, true, false, "Settlements: founding, reading, build and training queues, feasts, quests and runes."),
+        new(Settlements, true, false, "Settlements: founding, reading, build and training queues, feasts and quests."),
         new(Armies, true, false, "Armies: dispatching, retargeting and reading armies, plus battle, field-battle and camp reports, and marking any report read (trade included)."),
         new(Guilds, true, false, "Guilds: directory, membership, board, fees and peace treaties."),
         new(Trade, true, false, "Trade: offers, the board, shipments and trade reports."),
@@ -46,7 +46,7 @@ public static class ApiKeyFeature
         new(Profiles, false, false, "Player profiles: reading them, editing the owner's bio and locale, reporting a profile."),
         new(Simulator, false, false, "The premium battle simulator."),
         new(AdminWorlds, true, true, "Admin: create, configure, reseed and run-state of worlds."),
-        new(AdminSettlements, true, true, "Admin: search settlements, grant resources and runes, edit layouts and garrisons."),
+        new(AdminSettlements, true, true, "Admin: search settlements, grant resources, edit layouts and garrisons."),
         new(AdminArmies, true, true, "Admin: list and edit armies."),
         new(AdminUsers, false, true, "Admin: list, edit, lock/ban and grant premium to users."),
         new(AdminReports, false, true, "Admin: moderation reports (messages and profiles)."),

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
@@ -68,6 +70,39 @@ public static class WorldTerrain
         var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
         return data.SamplerFor(world.ToGenerationOptions(), revealed: false);
     }
+
+    /// <summary>
+    /// The claim ground of <paramref name="world"/> (<see cref="ClaimGround.FromTerrain"/> over <see cref="SamplerAsync"/>'s terrain). One
+    /// instance per world and endboss state, kept with the world's cached overlay, so the terrain behind a claim is sampled once per hex
+    /// and not on every resolve.
+    /// </summary>
+    public static async Task<IClaimGround> ClaimGroundAsync(WorldDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
+        var revealed = world.EndbossTriggeredAt is not null;
+        var grounds = Grounds.GetValue(data, _ => new ClaimGrounds());
+        lock (grounds)
+        {
+            if (revealed)
+            {
+                return grounds.Revealed ??= ClaimGround.FromTerrain(
+                    new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(data.RevealedOverlay.Value).WithWastedRevealed(true).TerrainAt);
+            }
+
+            return grounds.Hidden ??= ClaimGround.FromTerrain(
+                new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(data.Overlay).WithWastedRevealed(false).TerrainAt);
+        }
+    }
+
+    private sealed class ClaimGrounds
+    {
+        public IClaimGround? Hidden { get; set; }
+
+        public IClaimGround? Revealed { get; set; }
+    }
+
+    private static readonly ConditionalWeakTable<BogData, ClaimGrounds> Grounds = new();
 
     /// <summary>
     /// Which hexes rise from the sea when the endboss fires: sea before the reveal, not sea after (the wasted islands' land and inland lakes).

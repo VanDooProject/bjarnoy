@@ -5,6 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,7 +51,7 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100 };
         world.ApplyGenerationOptions(new WorldGenerationOptions { Seed = 14, Radius = 500 });
         db.Worlds.Add(world);
-        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 };
+        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 }.WithLand();
         db.Islands.Add(island);
         var now = _factory.Time.GetUtcNow();
         var older = Realm(world.Id, island.Id, "older-owner", OlderCentre, now - TimeSpan.FromDays(3));
@@ -101,27 +102,6 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         db.PlacedBuildings.Add(building);
         await db.SaveChangesAsync(Ct);
         return building.Id;
-    }
-
-    /// <summary>An ownerless rune slotted in the ownerless building <paramref name="buildingId"/> standing on <paramref name="at"/>.</summary>
-    private async Task<Guid> PlantRuneAsync(Guid buildingId, HexCoord at)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var rune = new RuneInstanceEntity
-        {
-            SettlementId = null, BuildingId = buildingId, Type = RuneType.Fehu, Rarity = RuneRarity.Bound, SlottedAtQ = at.Q, SlottedAtR = at.R,
-        };
-        db.Runes.Add(rune);
-        await db.SaveChangesAsync(Ct);
-        return rune.Id;
-    }
-
-    private async Task<RuneInstanceEntity?> StoredRuneAsync(Guid id)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<GameDbContext>().Runes.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == id, Ct);
     }
 
     private async Task SweepAsync()
@@ -217,38 +197,5 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         Assert.Null(stored!.SettlementId);
         Assert.Equal(LumberjackLevel - 1, stored.Level);
         Assert.Null((await StoredAsync(tower))!.SettlementId);
-    }
-
-    [Fact]
-    public async Task The_realm_that_takes_a_building_over_gets_the_rune_slotted_in_it()
-    {
-        var scene = await PlantRealmsAsync();
-        var id = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
-        var runeId = await PlantRuneAsync(id, Shared);
-
-        _factory.Time.Advance(Interval * 0.5);
-        await SweepAsync();
-
-        var rune = await StoredRuneAsync(runeId);
-        Assert.Equal(scene.OlderId, rune!.SettlementId);
-        Assert.Null(rune.BuildingId);
-        Assert.Equal((Shared.Q, Shared.R), (rune.SlottedAtQ, rune.SlottedAtR));
-    }
-
-    [Fact]
-    public async Task A_building_that_decays_to_level_0_takes_its_rune_with_it()
-    {
-        var scene = await PlantRealmsAsync();
-        var id = await PlantOwnerlessAsync(scene, Far, BuildingType.Lumberjack, LumberjackLevel);
-        var runeId = await PlantRuneAsync(id, Far);
-
-        _factory.Time.Advance(Interval * 1.5);
-        await SweepAsync();
-        Assert.NotNull(await StoredRuneAsync(runeId));
-
-        _factory.Time.Advance(Interval * 2);
-        await SweepAsync();
-        Assert.Null(await StoredAsync(id));
-        Assert.Null(await StoredRuneAsync(runeId));
     }
 }

@@ -2,7 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AxialCoord } from '../hex/coords';
 import { giantCoverage } from './giantTiles';
+import { isClaimableGround } from './claimGround';
 import { resolveClaims, type ClaimCoverage, type ClaimRealmInput, type ClaimResolution } from './realmClaims';
+
+/** No terrain: every hex can be claimed. */
+const everywhere = () => true;
 
 const KEY_A = 'a';
 const KEY_B = 'b';
@@ -31,7 +35,7 @@ class Run {
     this.giantAt = giantAt;
   }
   step(minutes: number, ...realms: ClaimRealmInput[]): ClaimResolution {
-    this.last = resolveClaims(realms, this.previous, minutes, this.giantAt);
+    this.last = resolveClaims(realms, this.previous, minutes, this.giantAt ?? (() => null), everywhere);
     this.previous = this.last.coverage;
     return this.last;
   }
@@ -168,7 +172,7 @@ describe('resolveClaims (port of RealmClaims)', () => {
     expect(claims.holds(KEY_B, h)).toBe(false);
 
     // A row that only says "A covered it" (not held) does not keep it: B covered it first.
-    const withoutHeld = resolveClaims([A(tower(-1, -1, 1)), B()], claims.coverage.map((c) => ({ ...c, held: false })), 4);
+    const withoutHeld = resolveClaims([A(tower(-1, -1, 1)), B()], claims.coverage.map((c) => ({ ...c, held: false })), 4, () => null, everywhere);
     expect(withoutHeld.holds(KEY_B, h)).toBe(true);
   });
 
@@ -243,11 +247,11 @@ describe('resolveClaims (port of RealmClaims)', () => {
     }
     const digest = (c: ClaimResolution) =>
       [...c.holders].map(([k, h]) => `${k}=${h.realm}/${h.settlementId}`).sort().join(';');
-    const one = resolveClaims([R0(), R1()], previous, 10);
-    const two = resolveClaims([R1(), R0()], [...previous].reverse(), 10);
+    const one = resolveClaims([R0(), R1()], previous, 10, () => null, everywhere);
+    const two = resolveClaims([R1(), R0()], [...previous].reverse(), 10, () => null, everywhere);
     expect(one.holders.size).toBeGreaterThan(0);
     expect(digest(one)).toBe(digest(two));
-    expect(digest(resolveClaims([R0(), R1()], previous, 10))).toBe(digest(one));
+    expect(digest(resolveClaims([R0(), R1()], previous, 10, () => null, everywhere))).toBe(digest(one));
   });
 
   it('property: always ends, held hexes are covered by the holder and connected to a centre through held hexes', () => {
@@ -276,7 +280,7 @@ describe('resolveClaims (port of RealmClaims)', () => {
       }
       const previous: ClaimCoverage[] = [];
       for (const rm of realms) for (let k = 0; k < 20; k++) previous.push({ realm: rm.key, q: int(-8, 8), r: int(-8, 8), since: int(0, 5) });
-      const res = resolveClaims(realms, previous, 6);
+      const res = resolveClaims(realms, previous, 6, () => null, everywhere);
       const centres = new Map(realms.map((rm) => [rm.key, new Set(rm.settlements.map((s) => `${s.q},${s.r}`))] as const));
       const covered = new Map<string, Set<string>>();
       for (const c of res.coverage) {
@@ -303,5 +307,34 @@ describe('resolveClaims (port of RealmClaims)', () => {
         expect(seen.size).toBe(heldSet.size);
       }
     }
+  });
+});
+
+describe('the ground a disc can cover', () => {
+  // A one-ring island at the origin: seven land hexes, the water ring around them is the coast, everything further out is open sea.
+  const isLand = (q: number, r: number) => Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r)) <= 1;
+  const island = (c: AxialCoord) => isClaimableGround(c, isLand);
+  const distance = (c: AxialCoord) => Math.max(Math.abs(c.q), Math.abs(c.r), Math.abs(-c.q - c.r));
+  const hexesWithin = (radius: number) => {
+    const out: AxialCoord[] = [];
+    for (let q = -radius; q <= radius; q++) for (let r = -radius; r <= radius; r++) if (distance(H(q, r)) <= radius) out.push(H(q, r));
+    return out;
+  };
+
+  it('claims land and the coastal ring but not open sea', () => {
+    const claims = resolveClaims([realm(KEY_A, ID_A, H(0, 0), 3)], [], 0, () => null, island);
+
+    const [disc] = claims.discsOf(ID_A);
+    expect(disc!.radius).toBeGreaterThanOrEqual(3);
+    for (const h of hexesWithin(2)) expect(claims.holds(KEY_A, h), `${h.q},${h.r}`).toBe(true);
+    for (const h of hexesWithin(disc!.radius).filter((c) => distance(c) >= 3)) expect(claims.holds(KEY_A, h), `${h.q},${h.r}`).toBe(false);
+    expect(claims.coverage.every((c) => distance(c) <= 2)).toBe(true);
+  });
+
+  it('does not connect a tower standing on open sea', () => {
+    const claims = resolveClaims([realm(KEY_A, ID_A, H(0, 0), 3, tower(3, 0, 1))], [], 0, () => null, island);
+
+    expect(claims.isTowerConnected(ID_A, H(3, 0))).toBe(false);
+    expect(claims.holds(KEY_A, H(3, 0))).toBe(false);
   });
 });

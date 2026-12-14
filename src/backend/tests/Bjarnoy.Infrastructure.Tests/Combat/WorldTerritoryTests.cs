@@ -36,9 +36,9 @@ public sealed class WorldTerritoryTests : IDisposable
     private Scene NewScene()
     {
         var db = CreateContext();
-        var world = new WorldEntity { Name = "Test", MaxPlayers = 100 };
+        var world = new WorldEntity { Name = "Test", MaxPlayers = 100 }.WithTerrain();
         db.Worlds.Add(world);
-        var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0, StartPositions = [new HexPoint(0, 0)] };
+        var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0, StartPositions = [new HexPoint(0, 0)] }.WithLand();
         db.Islands.Add(island);
         return new Scene(db, world.Id, island.Id);
     }

@@ -156,6 +156,20 @@ public sealed class LinkedGroupSession
             coverageChanged = claims.Write();
         }
 
+        // The stored linked groups (SettlementEntity.RealmId): the oldest member of each component that is still a member (a dropped
+        // beach camp is gone). Only a change of the claims moves them; then the save carries them.
+        var memberIds = Members.Select(m => m.Id).ToHashSet();
+        var regrouped = false;
+        foreach (var member in Members)
+        {
+            var realmId = Store.ComponentOf(member.Id).First(memberIds.Contains);
+            if (member.RealmId != realmId)
+            {
+                member.RealmId = realmId;
+                regrouped = true;
+            }
+        }
+
         var changed = new List<Guid>();
         foreach (var member in Members)
         {
@@ -177,7 +191,7 @@ public sealed class LinkedGroupSession
 
         ApplyGuestDeaths();
         ChangedMembers = changed;
-        return changed.Count > 0 || coverageChanged;
+        return changed.Count > 0 || coverageChanged || regrouped;
     }
 
     private async Task RelocateLostSpotsAsync(CancellationToken cancellationToken)
@@ -332,9 +346,9 @@ public sealed class LinkedGroupLoader(
         var now = settleTo ?? clock.ToGameTime(_timeProvider.GetUtcNow());
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, ct).ConfigureAwait(false);
 
-        // The world's other realms (every island) and stored coverage: the realm is resolved against them at every relink of the
+        // The island's other realms and their stored coverage (islands are independent): the realm is resolved against them at every relink of the
         // settle (RealmClaims), and the coverage the settle ends on is written back with the members.
-        var claims = await _worldClaims.StateAsync(world.Id, ct).ConfigureAwait(false);
+        var claims = await _worldClaims.StateAsync(world.Id, anchor.IslandId, ct).ConfigureAwait(false);
         var otherRealms = await claims.OtherRealmsAsync(ids, ct).ConfigureAwait(false);
         var realmKey = new RealmKey(PlayerRealms.PlayerKey(anchor.UserId, anchor.OwnerId), anchor.IslandId);
 
@@ -345,7 +359,7 @@ public sealed class LinkedGroupLoader(
             [.. members.Select(m => new LinkedMember(
                 m.ToDomain(sampler.TerrainAt), m.FoundedAt, LinkedGroupSession.AggregateStacks(guestsByHost[m.Id].SelectMany(a => a.Stacks.Select(s => new UnitStack(s.UnitType, s.Count)))))) ],
             world.SpeedFactor, sampler.TerrainAt, giants,
-            new RealmClaimContext(realmKey, otherRealms, claims.Coverage));
+            new RealmClaimContext(realmKey, otherRealms, claims.Coverage, ClaimGround.FromTerrain(sampler.TerrainAt)));
         store.SettleTo(now);
 
         // The next group of this request sees this realm as settled (trade accept: acceptor, then poster).
@@ -378,7 +392,6 @@ public sealed class LinkedGroupLoader(
         .Include(s => s.Queue)
         .Include(s => s.Garrison)
         .Include(s => s.TrainingQueue)
-        .Include(s => s.Runes)
         // Five sibling collections in one JOIN multiply into a cartesian product (buildings x queue x garrison x ...).
         .AsSplitQuery();
 }

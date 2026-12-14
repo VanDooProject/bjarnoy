@@ -28,6 +28,7 @@ import { peakCoverage, type PeakCoverage, type PeakPlacement } from './peakPiece
 import { centreClaimDiscs, centreVisionDiscs, claimDiscs, type ClaimDisc } from './shoreline';
 import type { FogCoverageLookup } from './fog/fogCoverage';
 import { realmFromDiscs, type ConnectedRealm } from './realmChain';
+import { isClaimableGround } from './claimGround';
 import { expandRuns, resolveClaims, type ClaimCoverage, type ClaimResolution, type HexRun } from './realmClaims';
 import { validateTradeRatio } from '../trade/tradeRatio';
 import {
@@ -1249,6 +1250,15 @@ export class WorldModel {
     return this.isLand(q, r) || this.terrainOf(q, r) === 'lake';
   }
 
+  /** What a realm's claim discs can cover (`claimGround.ts`, the backend's `IClaimGround`): land, lakes and the sea hexes next to land. */
+  private isClaimable(c: AxialCoord): boolean {
+    return isClaimableGround(
+      c,
+      (q, r) => this.isLand(q, r),
+      (q, r) => this.isSea(q, r),
+    );
+  }
+
   /** Land: everything that is neither the sea, a bog lake nor an inland lake (a lake is water, but not the sea). */
   isLand(q: number, r: number): boolean {
     const terrain = this.terrainOf(q, r);
@@ -1636,7 +1646,7 @@ export class WorldModel {
     const signature = `${this.giantAnchorByHex.size}|${JSON.stringify(realms)}`;
     const cached = this.localClaimCache;
     if (cached && cached.signature === signature && cached.tick === this.localClaimTick) return cached.resolution;
-    const resolution = resolveClaims(realms, this.localCoverage, this.localClaimTick + 1, (c) => this.giantAnchorAt(c));
+    const resolution = resolveClaims(realms, this.localCoverage, this.localClaimTick + 1, (c) => this.giantAnchorAt(c), (c) => this.isClaimable(c));
     this.localClaimCache = { signature, tick: this.localClaimTick, resolution };
     return resolution;
   }

@@ -50,6 +50,40 @@ draws the static frame.
   are on, only the pages of the clips the map draws are loaded, and the anim
   webp pages are never prefetched in the background.
 
+### Mipmaps
+
+Every atlas page is uploaded with GPU mipmaps (`enableAtlasMipmaps` in `atlas.ts`). Zoomed out, a tile is drawn at a third of
+its art size or less; without mipmaps each screen pixel reads one texel of the full-size page, which aliases and costs fill:
+20 ms against 8.5 ms GPU per frame at zoom 0.38 on the 2026-12-12 test machine ("Rendering baseline" below). No change at
+zoom 0.81. The mip chain adds a third to each page's GPU memory (the "Decoded" column above, times 4/3).
+
+Mipmaps need the atlas packed for them (`3D_assets` `build_atlas.py`, default since VanDooProject/3D_assets#236):
+
+- an 8 px gutter between cells, so mip levels down to 2–3 (zoom 0.22) don't pull a neighbouring cell's pixels into a sprite's
+  edge;
+- base cells grown 4 px past their hex (edge bleed), so neighbouring ground tiles overlap. Without it the hex's soft edge
+  widens in the smaller mip levels and the tile behind shows through as a thin grey seam.
+
+The water and river masks are cut to the base tile without that bleed (`unbledBaseTrim`, `ATLAS_BASE_EDGE_BLEED = 4` in
+`dryMaskCore.ts`, mirroring `build_atlas.py`'s `DEFAULT_EDGE_BLEED`; the manifest doesn't record it). Cut to the grown trim,
+the river flow solved over a larger cell and the bend seams kinked (`riverSeam.test.ts` (j) 20.8° against a 20° limit).
+
+Measured 2026-12-14 on the re-packed art (bg_assets_hextile a283e35), same machine and harness as the 2026-12-12 baseline
+(Intel UHD, Edge, 1440x900, DPR 1, 10 s windows), A with mipmaps, B with `enableAtlasMipmaps` emptied:
+
+| Scene | A drawn/s | A GPU med/p95 ms | A GPU ms/s | B drawn/s | B GPU med/p95 ms | B GPU ms/s |
+|---|---:|---:|---:|---:|---:|---:|
+| Settlement idle, zoom 0.381 | 11.8 | 22.6/38.5 | 302 | 12.2 | 31.8/48.8 | 391 |
+| Drag pan 5 s | 30.6 | 17.1/43.3 | 583 | 25.8 | 23.2/59.8 | 662 |
+| Wheel zoom 10 s | 28.4 | 22.0/44.9 | 613 | 28.6 | 21.7/50.9 | 666 |
+| World idle, zoom 0.38 | 9.8 | 23.2/24.0 | 209 | 9.8 | 23.4/24.3 | 213 |
+
+- Load time is unchanged (settlement click to first frames 4.47 s in both; page open to map ready 9.9 against 9.2 s, one run).
+- Pixi texture memory (estimated as w×h×4, plus a third for mipmapped textures) settles at 410 against 340 MB, and 679 against
+  542 MB after drag, zoom and world.
+- No grey seams between ground tiles in A. Small sprites (rocks, tufts) are slightly softer than in B.
+- The world map hardly changes: its default view draws little atlas art.
+
 ## Packs
 
 `build_atlas.py` splits the art into a core pack and one pack per family
