@@ -113,12 +113,8 @@ public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEv
             .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToDictionary(m => m.UserId, m => m.GuildId);
 
-        var islands = (await dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == world.Id)
-            .Select(i => new { i.Id, i.FogChunks })
-            .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Select(i => new IslandEntry(i.Id, i.FogChunks)).ToList();
+        var islands = (await WorldIslandChunks.AllAsync(dbContext, world.Id, cancellationToken).ConfigureAwait(false))
+            .Select(i => new IslandEntry(i.IslandId, i.Chunks)).ToList();
 
         var zones = new List<ZoneEntry>();
         foreach (var settlement in settlements)
