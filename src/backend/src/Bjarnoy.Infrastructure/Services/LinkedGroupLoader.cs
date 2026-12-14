@@ -330,9 +330,9 @@ public sealed class LinkedGroupLoader(
         var now = settleTo ?? clock.ToGameTime(_timeProvider.GetUtcNow());
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, ct).ConfigureAwait(false);
 
-        // The world's other realms (every island) and stored coverage: the realm is resolved against them at every relink of the
+        // The island's other realms and their stored coverage (islands are independent): the realm is resolved against them at every relink of the
         // settle (RealmClaims), and the coverage the settle ends on is written back with the members.
-        var claims = await _worldClaims.StateAsync(world.Id, ct).ConfigureAwait(false);
+        var claims = await _worldClaims.StateAsync(world.Id, anchor.IslandId, ct).ConfigureAwait(false);
         var otherRealms = await claims.OtherRealmsAsync(ids, ct).ConfigureAwait(false);
         var realmKey = new RealmKey(PlayerRealms.PlayerKey(anchor.UserId, anchor.OwnerId), anchor.IslandId);
 

@@ -206,10 +206,10 @@ public static class PlayerRealms
         var giants = await WorldGiants.IndexAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
         var ground = await WorldClaimGround.ForWorldAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
         var stored = await WorldClaimsStore.LoadRealmsAsync(
-            dbContext, entity.WorldId,
+            dbContext, entity.WorldId, entity.IslandId,
             replacing: current is { } c ? new Dictionary<Guid, RealmSettlement> { [c.Id] = c } : null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
+        var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, entity.WorldId, entity.IslandId, cancellationToken).ConfigureAwait(false);
         var claims = RealmClaims.Resolve(stored.Realms, coverage, now, giants, ground);
 
         var key = new RealmKey(PlayerKey(entity.UserId, entity.OwnerId), entity.IslandId);
