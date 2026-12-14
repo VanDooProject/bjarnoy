@@ -435,6 +435,11 @@ export class FogField {
    * wherever the pattern currently is, instead of rescaling the whole
    * elapsed clock and teleporting the fog on every drag of the handle.
    */
+  /** Whether a reveal cross-fade (`setMaskTexture`) is running. */
+  get revealing(): boolean {
+    return this.fadeStartedAt !== null;
+  }
+
   tick(nowMs: number, driftEnabled: boolean, speed = 1): void {
     const sinceLast = this.lastTickAtMs === null ? 0 : nowMs - this.lastTickAtMs;
     this.lastTickAtMs = nowMs;

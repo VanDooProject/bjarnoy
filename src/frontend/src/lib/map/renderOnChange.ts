@@ -202,12 +202,12 @@ function compareUniform(snapshot: Map<string, Snapshot>, name: string, value: un
 export const MOTION_STEP_MS = 1000 / 30 - 3;
 
 /**
- * The shortest time between two steps of the water (sea, river, world-map wave squiggles): 10 fps, same tolerance. The water moves
- * slowly enough that 10 steps a second read as smooth, and every step re-runs the most expensive shader on the map.
+ * The shortest time between two steps of the map's slow motion (sea, river, world-map wave squiggles, lake gusts, fog drift): 10 fps,
+ * same tolerance. All of it moves slowly enough that 10 steps a second read as smooth, and every step redraws the whole map.
  */
-export const WATER_MOTION_STEP_MS = 1000 / 10 - 3;
+export const SLOW_MOTION_STEP_MS = 1000 / 10 - 3;
 
-/** Accumulates the ticker's delta and says on which ticks a kind of map motion (water; fog drift, lakes, building clips) takes a step. */
+/** Accumulates the ticker's delta and says on which ticks a kind of map motion (the slow motion; building clips) takes a step. */
 export class MotionClock {
   private accumulatedMs = 0;
   private started = false;
