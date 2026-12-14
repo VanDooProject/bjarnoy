@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { coordKey, hexDistance, neighbors, type AxialCoord } from '../hex/coords';
-import { BURNT_BRIDGE_LEAVE_COST, findPath, findPathSteps, findSeaPath, findSeaPathSteps, hoursFrom, pathCost, REVERSE_PROBE_NODES, SLICE_EXPANSIONS, type PathContext } from './hexPath';
+import { BURNT_BRIDGE_LEAVE_COST, findPath, findPathSteps, findSeaPath, findSeaPathSteps, hoursFrom, pathCost, REVERSE_PROBE_NODES, STEP_MS, CLOCK_CHECK_EVERY, type PathContext } from './hexPath';
 import type { Terrain } from './types';
 
 // The fail-fast reverse probe and the sliced search must never change an answer: compared against an independent breadth-first search
@@ -263,16 +263,77 @@ describe('findPath with the reverse probe on direction-dependent edges', () => {
 });
 
 describe('sliced search', () => {
-  it('returns the same path as the synchronous call, yielding along the way on a long search', () => {
-    // A wall across the way with a gap far off makes the search fan out over thousands of hexes.
-    const wall = (c: AxialCoord): Terrain => (c.q === 20 && c.r > -40 ? 'grass' : 'sea');
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Mocked `performance.now` that advances `perCall` ms per read; returns the current mocked time. */
+  function advancingClock(perCall: number): () => number {
+    let t = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (t += perCall));
+    return () => t;
+  }
+
+  /** Drains a search and returns the mocked time between each resume (and the start) and the following yield. */
+  function drainTimed<T>(gen: Generator<void, T, void>, now: () => number): { value: T; yields: number; gaps: number[] } {
+    const gaps: number[] = [];
+    let resumedAt = now();
+    for (let r = gen.next(); ; r = gen.next()) {
+      if (r.done) return { value: r.value, yields: gaps.length, gaps };
+      gaps.push(now() - resumedAt);
+      resumedAt = now();
+    }
+  }
+
+  // A wall across the way with a gap far off makes the search fan out over thousands of hexes.
+  const wall = (c: AxialCoord): Terrain => (c.q === 20 && c.r > -40 ? 'grass' : 'sea');
+
+  it('yields after every STEP_MS of work on a long search and returns the same path as the synchronous call', () => {
     const from = { q: 0, r: 0 };
     const to = { q: 40, r: 0 };
-    const { value, yields } = drainSteps(findSeaPathSteps(from, to, wall));
+    const expected = findSeaPath(from, to, wall);
+    const now = advancingClock(0.5);
+    const { value, yields, gaps } = drainTimed(findSeaPathSteps(from, to, wall), now);
     expect(value).not.toBeNull();
-    expect(value).toEqual(findSeaPath(from, to, wall));
-    expect(yields).toBeGreaterThan(0);
-    expect(SLICE_EXPANSIONS).toBeGreaterThan(0);
+    expect(value).toEqual(expected);
+    expect(yields).toBeGreaterThan(5);
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(STEP_MS);
+  });
+
+  it('never yields with a frozen clock and still returns the same path', () => {
+    const from = { q: 0, r: 0 };
+    const to = { q: 40, r: 0 };
+    const expected = findSeaPath(from, to, wall);
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
+    expect(drainSteps(findSeaPathSteps(from, to, wall))).toEqual({ value: expected, yields: 0 });
+  });
+
+  it('yields inside the reverse probe, before answering null for an unreachable goal', () => {
+    // The goal sits in a walled-in sea pocket of ~90 hexes: the probe floods the pocket and runs dry, so only its own clock check can yield.
+    const to = { q: 30, r: 0 };
+    const terrainAt = (c: AxialCoord): Terrain => {
+      const d = hexDistance(c, to);
+      return d <= 5 ? 'sea' : d === 6 ? 'grass' : 'sea';
+    };
+    const from = { q: 0, r: 0 };
+    expect(findSeaPath(from, to, terrainAt)).toBeNull();
+    // Every clock read is a whole step late, so the first check inside the probe is already due.
+    advancingClock(STEP_MS * 100);
+    const { value, yields } = drainSteps(findSeaPathSteps(from, to, terrainAt));
+    expect(value).toBeNull();
+    expect(yields).toBeGreaterThanOrEqual(1);
+  });
+
+  it('yields inside smoothing of a long open-sea route and returns the same path', () => {
+    const from = { q: -150, r: 0 };
+    const to = { q: 150, r: 0 };
+    const open = (): Terrain => 'sea';
+    const expected = findSeaPath(from, to, open);
+    // Every clock read is a step late, so every clock check yields. The probe visits at most REVERSE_PROBE_NODES hexes and A* on open
+    // sea expands about one hex per hex of the route, so those two together check the clock fewer than (REVERSE_PROBE_NODES + 2 * 300) /
+    // CLOCK_CHECK_EVERY times; smoothing checks it per hex of every line it tries (~n²/2), so the yields beyond that come from smoothing.
+    const now = advancingClock(STEP_MS * 100);
+    const timed = drainTimed(findSeaPathSteps(from, to, open), now);
+    expect(timed.value).toEqual(expected);
+    expect(timed.yields).toBeGreaterThan(2 * Math.ceil((REVERSE_PROBE_NODES + 2 * 300) / CLOCK_CHECK_EVERY));
   });
 
   it('matches findPath for land searches', () => {
@@ -286,6 +347,7 @@ describe('sliced search', () => {
 
   it('answers a trivial search without yielding', () => {
     const c = { q: 2, r: 2 };
+    advancingClock(STEP_MS * 100);
     expect(drainSteps(findSeaPathSteps(c, c, () => 'sea'))).toEqual({ value: [c], yields: 0 });
   });
 });
