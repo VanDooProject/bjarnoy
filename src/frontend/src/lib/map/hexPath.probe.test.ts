@@ -295,7 +295,11 @@ describe('sliced search', () => {
     expect(value).not.toBeNull();
     expect(value).toEqual(expected);
     expect(yields).toBeGreaterThan(5);
-    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(STEP_MS);
+    // At least a step's budget, and not much more: the clock is read every CLOCK_CHECK_EVERY iterations, here 0.5 ms per read.
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThanOrEqual(STEP_MS);
+      expect(gap).toBeLessThanOrEqual(STEP_MS + 2);
+    }
   });
 
   it('never yields with a frozen clock and still returns the same path', () => {
