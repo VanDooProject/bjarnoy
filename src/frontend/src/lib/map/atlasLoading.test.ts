@@ -14,7 +14,7 @@ vi.mock('pixi.js', () => {
       for (const name of Object.keys(this.manifest.frames)) this.textures[name] = { frameName: name };
     }
   }
-  return { Assets: { load: vi.fn(async (url: string) => ({ url })), unload: vi.fn(async () => {}) }, Spritesheet, Texture: {} };
+  return { Assets: { load: vi.fn(async (url: string) => ({ url, source: {} })), unload: vi.fn(async () => {}) }, Spritesheet, Texture: {} };
 });
 
 import { Assets } from 'pixi.js';
@@ -192,7 +192,7 @@ describe('loadAtlasCategory page downloads', () => {
   const pending = new Map<string, () => void>();
   function holdPageLoads() {
     vi.mocked(Assets.load).mockImplementation(
-      (url: unknown) => new Promise((resolve) => pending.set(url as string, () => resolve({ url } as never))),
+      (url: unknown) => new Promise((resolve) => pending.set(url as string, () => resolve({ url, source: {} } as never))),
     );
     return pending;
   }
@@ -211,7 +211,7 @@ describe('loadAtlasCategory page downloads', () => {
     // A failed assertion leaves pages pending; let them finish so the unload below can settle.
     for (const resolve of pending.values()) resolve();
     pending.clear();
-    vi.mocked(Assets.load).mockReset().mockImplementation(async (url) => ({ url }) as never);
+    vi.mocked(Assets.load).mockReset().mockImplementation(async (url) => ({ url, source: {} }) as never);
     await unloadAtlasCategory('terrain');
   });
 
