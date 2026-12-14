@@ -360,8 +360,9 @@ public sealed class SettlementService(
         //      candidate phase 1 would have waved through.
         // Only a candidate clearing both phases against every neighbour is
         // accepted.
+        // Only the founding island's settlements are neighbours (realms are per island).
         var neighbours = await _dbContext.Settlements
-            .Where(s => s.WorldId == worldId)
+            .Where(s => s.WorldId == worldId && s.IslandId == islandId)
             .Select(s => new
             {
                 s.Id,
@@ -381,12 +382,12 @@ public sealed class SettlementService(
                 n.Id, n.UserId, n.OwnerId, n.IslandId, new HexCoord(n.CentreQ, n.CentreR),
                 [.. n.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        // The claims resolve over the whole world (realms of other islands compete too); only this island's settlements are neighbours.
+        // The claims of this island only (realms of other islands do not compete).
         var neighbourRealms = (await PlayerRealms.ResolveStoredAsync(
             _dbContext, worldId, neighbourRows,
             await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
             giants: null, cancellationToken).ConfigureAwait(false)).Realms;
-        var snapshots = neighbourRows.Where(n => n.IslandId == islandId).Select(n => new Founding.NeighbourSnapshot(
+        var snapshots = neighbourRows.Select(n => new Founding.NeighbourSnapshot(
             n.Centre, n.Buildings, neighbourRealms[n.Id].DiscsOf(n.Id)));
 
         switch (Founding.CheckSpacing(coord, snapshots, MinimumSpacing, FoundingSafetyMargin))
@@ -651,27 +652,28 @@ public sealed class SettlementService(
             cancellationToken);
 
     /// <summary>
-    /// Every claim disc in <paramref name="worldId"/> that belongs to a realm other than the founding player's (<paramref name="foundingUserId"/> and <paramref name="foundingOwnerId"/>, see <see cref="PlayerRealms.PlayerKey"/>) —
+    /// Every claim disc on the island <paramref name="target"/> would be founded on (<see cref="NearestIslandIdAsync"/>, the island a convoy
+    /// arriving there founds on) that belongs to a realm other than the founding player's (<paramref name="foundingUserId"/> and <paramref name="foundingOwnerId"/>, see <see cref="PlayerRealms.PlayerKey"/>) —
     /// another player's, allies included: Longhouse discs and tower discs alike (connected towers, as <see cref="PlayerRealms"/>
-    /// resolves them) — as (centre, radius) pairs, for <c>Settlers.Founding.IsHexFoundable</c> (issue #55 §4). The founding
-    /// player's own discs are left out: settlers may found on a free hex inside their own claim.
+    /// resolves them) — as (centre, radius) pairs, for <c>Settlers.Founding.IsHexFoundable</c> (issue #55 §4). Realms are per island, so
+    /// only that island is resolved. The founding player's own discs are left out: settlers may found on a free hex inside their own claim.
     /// </summary>
     public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
-        Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
+        Guid worldId, Guid foundingUserId, string foundingOwnerId, HexCoord target, CancellationToken cancellationToken = default)
     {
-        var realms = await PlayerRealms.ForWorldAsync(
-            _dbContext, worldId,
+        var islandId = await NearestIslandIdAsync(worldId, target, cancellationToken).ConfigureAwait(false);
+        var realms = (await PlayerRealms.ResolveIslandsAsync(
+            _dbContext, worldId, [islandId],
             await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken).ConfigureAwait(false)).Realms;
         // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
-        var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
-        var owners = await _dbContext.Settlements
+        var anonymous = foundingUserId == SystemUserIds.Abandoned;
+        var own = (await _dbContext.Settlements
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.Id, s.UserId, s.OwnerId })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var own = owners.Where(o => PlayerRealms.PlayerKey(o.UserId, o.OwnerId) == founder).Select(o => o.Id).ToHashSet();
+            .Where(s => s.WorldId == worldId && s.IslandId == islandId
+                && (anonymous ? s.UserId == SystemUserIds.Abandoned && s.OwnerId == foundingOwnerId : s.UserId == foundingUserId))
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
         return [.. realms.Where(r => !own.Contains(r.Key)).SelectMany(r => r.Value.DiscsOf(r.Key))];
     }
 
