@@ -25,7 +25,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     /// <summary>At most one <see cref="PushKind.WorldSettlements"/> or <see cref="PushKind.Claims"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
     public static readonly TimeSpan WorldSettlementsWindow = TimeSpan.FromSeconds(5);
 
-    /// <summary>At most one <see cref="PushKind.Camps"/> broadcast per world in this window.</summary>
+    /// <summary>At most one <see cref="PushKind.Camps"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
     public static readonly TimeSpan CampsWindow = TimeSpan.FromSeconds(30);
 
     private readonly Lock _gate = new();

@@ -396,7 +396,7 @@ const PUSH_REFRESH = {
 };
 PUSH_REFRESH.resync = [...new Set(Object.values(PUSH_REFRESH).flat())];
 /** The world reads that take an `islands` query. */
-const ISLAND_READS = new Set(['/worlds/{worldId}/rival-buildings', '/worlds/{worldId}/settlements']);
+const ISLAND_READS = new Set(['/worlds/{worldId}/rival-buildings', '/worlds/{worldId}/settlements', '/worlds/{worldId}/camps']);
 /** PUSH_COALESCE_MS in src/frontend/src/lib/push/pushDispatcher.ts. */
 const PUSH_COALESCE_MS = 250;
 
@@ -528,7 +528,7 @@ export class SimPlayer {
   onPush(kind) {
     for (const path of PUSH_REFRESH[kind] ?? []) {
       let url = API + path.split('{settlementId}').join(this.player.settlementId).split('{worldId}').join(this.player.worldId);
-      // The same narrowing the client sends on these two world reads (withIslands in src/frontend/src/lib/islandsQuery.ts).
+      // The same narrowing the client sends on these world reads (withIslands in src/frontend/src/lib/islandsQuery.ts).
       if (ISLAND_READS.has(path)) url += `?islands=${encodeURIComponent(this.player.islandId)}`;
       const state = this.pushQueued.get(url);
       if (state === 'scheduled' || state === 'rerun') continue;

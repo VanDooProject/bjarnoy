@@ -23,6 +23,7 @@ public sealed class CampService(WorldDbContext dbContext)
 
     /// <summary>
     /// Every camp of <paramref name="worldId"/> (optionally one island's), joined with its state row.
+    /// <paramref name="islandIds"/> narrows it to those islands' camps as well (null: no narrowing; empty: none).
     /// <paramref name="now"/> only dates the pristine state of a camp without a row; <paramref name="includeWasted"/>
     /// false leaves out the camps of wasted islands. Left null, the wasted islands count only once the world's endboss has
     /// triggered (they are hidden before, and so are their camps: none acts, none can be hunted).
@@ -36,7 +37,8 @@ public sealed class CampService(WorldDbContext dbContext)
         Guid? islandId = null,
         bool? includeWasted = null,
         CancellationToken cancellationToken = default,
-        bool trackStates = false)
+        bool trackStates = false,
+        IReadOnlyCollection<Guid>? islandIds = null)
     {
         var withWasted = includeWasted ?? await _dbContext.Worlds
             .AsNoTracking()
@@ -46,13 +48,27 @@ public sealed class CampService(WorldDbContext dbContext)
 
         var layout = await WorldCamps.AllAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var camps = layout
-            .Where(c => (islandId == null || c.IslandId == islandId) && (withWasted || !c.IsWasted))
+            .Where(c => (islandId == null || c.IslandId == islandId)
+                && (islandIds is null || islandIds.Contains(c.IslandId))
+                && (withWasted || !c.IsWasted))
             .ToList();
 
-        var statesQuery = trackStates ? _dbContext.CampStates : _dbContext.CampStates.AsNoTracking();
-        var states = await statesQuery
-            .Where(s => s.WorldId == worldId)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (camps.Count == 0)
+        {
+            return [];
+        }
+
+        var statesQuery = (trackStates ? _dbContext.CampStates : _dbContext.CampStates.AsNoTracking())
+            .Where(s => s.WorldId == worldId);
+        if (islandId is not null || islandIds is not null)
+        {
+            // Only the rows of the camps asked for: a superset by column (the join below is exact), never the whole world's.
+            var qs = camps.Select(c => c.Camp.Coord.Q).Distinct().ToList();
+            var rs = camps.Select(c => c.Camp.Coord.R).Distinct().ToList();
+            statesQuery = statesQuery.Where(s => qs.Contains(s.Q) && rs.Contains(s.R));
+        }
+
+        var states = await statesQuery.ToListAsync(cancellationToken).ConfigureAwait(false);
         var stateByHex = states.ToDictionary(s => new HexCoord(s.Q, s.R), s => s.ToDomain());
 
         return
@@ -66,22 +82,37 @@ public sealed class CampService(WorldDbContext dbContext)
     public async Task<WorldCamp?> FindCampAsync(
         Guid worldId, HexCoord coord, DateTimeOffset now, CancellationToken cancellationToken = default, bool trackStates = false)
     {
-        var camps = await LoadCampsAsync(worldId, now, cancellationToken: cancellationToken, trackStates: trackStates).ConfigureAwait(false);
+        // Only the camp's own island is read (its layout is cached), not every camp of the world.
+        if (await WorldCamps.AtAsync(_dbContext, worldId, coord, cancellationToken).ConfigureAwait(false) is not { } layout)
+        {
+            return null;
+        }
+
+        var camps = await LoadCampsAsync(worldId, now, layout.IslandId, cancellationToken: cancellationToken, trackStates: trackStates).ConfigureAwait(false);
         return camps.FirstOrDefault(c => c.Camp.Coord == coord);
     }
 
     /// <summary>
     /// The world's realms and buildings (<see cref="RealmIndex"/>): inside a realm is a hex some realm holds (the stored claims,
     /// read-only, <paramref name="now"/> = game time of the request), and every standing building counts.
+    /// <paramref name="islandIds"/> limits the buildings read to those islands (null: the whole world): enough for the camps
+    /// standing on them, since a camp's hex and the buildings the rules look at are on its own island.
     /// </summary>
-    public async Task<RealmIndex> LoadRealmAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    public async Task<RealmIndex> LoadRealmAsync(
+        Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default, IReadOnlyCollection<Guid>? islandIds = null)
     {
         var holders = (await PlayerRealms.ResolveWorldAsync(_dbContext, worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false)).Holders;
 
         // Every building stands on its hex, one that belongs to no one too (it claims nothing).
-        var standing = await _dbContext.PlacedBuildings
+        var buildings = _dbContext.PlacedBuildings
             .AsNoTracking()
-            .Where(b => b.Island!.WorldId == worldId)
+            .Where(b => b.Island!.WorldId == worldId);
+        if (islandIds is not null)
+        {
+            buildings = buildings.Where(b => islandIds.Contains(b.IslandId));
+        }
+
+        var standing = await buildings
             .Select(b => new { b.Q, b.R, b.Type, b.Level })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return new RealmIndex().Add(holders, standing.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level)));
@@ -121,7 +152,7 @@ public sealed class CampService(WorldDbContext dbContext)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         var state = row?.ToDomain() ?? CampState.Pristine(layout.Camp, now);
 
-        var realm = await LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
+        var realm = await LoadRealmAsync(worldId, now, cancellationToken, [layout.IslandId]).ConfigureAwait(false);
         return CampIndex.Blocking([(layout.Camp, state)], now, realm.InsideRealm);
     }
 
@@ -131,21 +162,26 @@ public sealed class CampService(WorldDbContext dbContext)
     /// <c>trackStates</c> (its <see cref="CampStateEntity.Version"/> is what the save is checked against) or, when the camp had none
     /// then, a new one: never re-read here, which would pick up a fight that committed since the state was read.
     /// </summary>
-    public Task UpsertStateAsync(
+    public async Task UpsertStateAsync(
         Guid worldId, HexCoord coord, CampState state, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(state);
 
+        // The row has no island column; the push outbox needs the island to announce the change to its viewers only.
+        var layout = await WorldCamps.AtAsync(_dbContext, worldId, coord, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"World {worldId} has no camp at ({coord.Q}, {coord.R}).");
+
         var existing = _dbContext.CampStates.Local.FirstOrDefault(c => c.WorldId == worldId && c.Q == coord.Q && c.R == coord.R);
         if (existing is null)
         {
-            _dbContext.CampStates.Add(CampStateEntity.FromDomain(worldId, coord, state));
+            var added = CampStateEntity.FromDomain(worldId, coord, state);
+            added.IslandId = layout.IslandId;
+            _dbContext.CampStates.Add(added);
         }
         else
         {
             existing.ApplyDomain(state);
+            existing.IslandId = layout.IslandId;
         }
-
-        return Task.CompletedTask;
     }
 }

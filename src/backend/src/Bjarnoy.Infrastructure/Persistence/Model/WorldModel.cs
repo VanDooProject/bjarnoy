@@ -441,6 +441,7 @@ internal static class WorldModel
             state.ToTable("camp_states");
             state.HasKey(c => new { c.WorldId, c.Q, c.R });
             state.Property(c => c.Version).IsConcurrencyToken();
+            state.Ignore(c => c.IslandId);
             state.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)

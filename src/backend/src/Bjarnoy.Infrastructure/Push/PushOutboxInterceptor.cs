@@ -130,7 +130,12 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     outbox.AddIslandBroadcast(coverage.WorldId, coverage.IslandId, PushKind.Claims, nudge: false);
                     break;
                 case CampStateEntity campState when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
-                    outbox.AddBroadcast(campState.WorldId, PushKind.Camps);
+                    // The row has no island column: CampService.UpsertStateAsync names it. A row written any other way is a bug.
+                    outbox.AddIslandBroadcast(
+                        campState.WorldId,
+                        campState.IslandId ?? throw new InvalidOperationException(
+                            $"Camp state ({campState.Q}, {campState.R}) of world {campState.WorldId} was written without its island: use CampService.UpsertStateAsync."),
+                        PushKind.Camps);
                     break;
             }
         }
@@ -159,7 +164,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
         if (building.Type is BuildingType.Tower or BuildingType.Longhouse)
         {
-            outbox.AddBroadcast(world, PushKind.Camps);
+            outbox.AddIslandBroadcast(world, building.IslandId, PushKind.Camps);
         }
 
         // The trade radius is 3 + the longhouse level (TradeRange): the board lists the offers in range of the viewer.

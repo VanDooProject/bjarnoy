@@ -385,18 +385,20 @@ public sealed class PushPublishTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_tower_or_longhouse_that_changes_also_tells_the_world_about_its_camps()
+    public async Task A_tower_or_longhouse_that_changes_also_tells_its_island_about_its_camps()
     {
         var scene = await SetUpAsync();
         var hex = scene.Grass[0];
 
         _factory.Events.Clear();
         await PlaceAsync(scene, hex, BuildingType.Tower, 1);
-        Assert.Contains(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.Camps, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
 
         _factory.Events.Clear();
         await ChangeBuildingAsync(scene, hex, b => b.Level = 2);
-        Assert.Contains(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.Camps, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
 
         _factory.Events.Clear();
         await WithDbAsync(async db =>
@@ -406,7 +408,8 @@ public sealed class PushPublishTests : IAsyncLifetime
             await db.SaveChangesAsync(Ct);
             return 0;
         });
-        Assert.Contains(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.Camps, _factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
     }
 
     [Fact]

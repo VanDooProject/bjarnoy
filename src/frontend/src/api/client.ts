@@ -395,10 +395,12 @@ export const api = {
     request<WorldMembershipResponse>(`/worlds/${worldId}/membership`, { headers: ownerHeader(ownerId) }),
   // The camps of /islands and /camps are cut off to the islands the *caller* has seen, and an account-less player is
   // identified by `X-Owner-Id` alone (CallerRealmResolver): without it the server answers no camps at all.
-  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string) =>
-    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, {
-      headers: ownerHeader(ownerId),
-    }),
+  // `islandId` narrows to one island; `islands` to a set (`withIslands`), absent reads every island the caller has seen.
+  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string, islands?: readonly string[]) =>
+    request<CampStateResponse[]>(
+      withIslands(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, islands),
+      { headers: ownerHeader(ownerId) },
+    ),
   getIslands: (worldId: string, ownerId?: string) =>
     request<IslandResponse[]>(`/worlds/${worldId}/islands`, { headers: ownerHeader(ownerId) }),
   // The river and bog tiles of every island, in island order: the manifest says how many chunks there are, then all chunks are

@@ -1964,7 +1964,7 @@ export const useWorldStore = defineStore('world', {
       return this.ownerId ?? usePlayerStore().id;
     },
     /**
-     * Live mode: fetches every camp's live state (`GET /worlds/{id}/camps`) and merges it onto the
+     * Live mode: fetches the live state of the camps on the subscribed islands (`GET /worlds/{id}/camps`, `subscribedIslands`) and merges it onto the
      * model's camps (`WorldModel.setCampStates`) after adding the camps the model does not know yet — the
      * server sends states only for islands the player has seen, so a newly seen island's camps first arrive
      * here (`WorldModel.setCamps` is additive); bumps `campStatesVersion` only on a real change so
@@ -1974,7 +1974,7 @@ export const useWorldStore = defineStore('world', {
     async refreshCampStates() {
       if (DEMO_MODE || !this.worldId) return;
       try {
-        const states = await api.getWorldCamps(this.worldId, this.callerOwnerId());
+        const states = await api.getWorldCamps(this.worldId, this.callerOwnerId(), undefined, this.subscribedIslands());
         const added = this.model.setCamps(
           states.map((state) => ({
             family: state.family,
@@ -2821,7 +2821,9 @@ export const useWorldStore = defineStore('world', {
               retiringStream?.close();
               retiringStream = null;
               if (kind === 'resync') {
+                // The new islands' settlements and camps: both reads are scoped to the subscribed set.
                 dispatcher.push('worldSettlements');
+                dispatcher.push('camps');
                 return;
               }
             }

@@ -72,7 +72,9 @@ public static class WorldEndpoints
 
         worlds.MapGet("/{worldId:guid}/camps", GetCamps)
             .WithName("GetWorldCamps")
-            .WithSummary("The live state (garrison, calm, clears, loot left) at the world's game time of every wildlife camp on an island the caller has seen part of, optionally for one island.")
+            .WithSummary(
+                "The live state (garrison, calm, clears, loot left) at the world's game time of every wildlife camp on an island the caller has seen part of, optionally for one island (islandId). " +
+                "Optional islands (comma-separated island ids, at most 256; more or a malformed id is a 400) narrows it to those of them the caller has seen; absent means every seen island.")
             .RequireCallerRealm();
 
         worlds.MapGet("/{worldId:guid}/foreign-armies", GetForeignArmies)
@@ -410,8 +412,14 @@ public static class WorldEndpoints
         ExploredAreaService exploredArea,
         RealmDirectory realms,
         PlotReservationService reservations,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? requested = null)
     {
+        if (requested is { Count: 0 })
+        {
+            return [];
+        }
+
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
         if (realm.Outcome != CallerRealmOutcome.Resolved)
         {
@@ -424,8 +432,14 @@ public static class WorldEndpoints
             return [];
         }
 
-        return await exploredArea.SeenIslandIdsAsync(
-            area, reservations.PinnedIslandId(worldId, realm.OwnerId!), cancellationToken: cancellationToken);
+        var seen = await exploredArea.SeenIslandIdsAsync(
+            area, reservations.PinnedIslandId(worldId, realm.OwnerId!), among: requested, cancellationToken: cancellationToken);
+        if (requested is not null)
+        {
+            seen.IntersectWith(requested);
+        }
+
+        return seen;
     }
 
     /// <summary>
@@ -434,9 +448,10 @@ public static class WorldEndpoints
     /// Read-only — a camp's garrison is settled in memory from its stored snapshot,
     /// never written on this path. Wasted islands' camps stay hidden until the endboss has triggered, like the islands.
     /// </summary>
-    private static async Task<Results<Ok<IReadOnlyList<CampStateResponse>>, NotFound<ProblemDetails>>> GetCamps(
+    private static async Task<Results<Ok<IReadOnlyList<CampStateResponse>>, NotFound<ProblemDetails>, ValidationProblem>> GetCamps(
         Guid worldId,
         Guid? islandId,
+        string? islands,
         HttpContext httpContext,
         WorldService worlds,
         CampService campService,
@@ -446,6 +461,11 @@ public static class WorldEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (IslandScope.TryParse(islands, out var requested) is { } invalid)
+        {
+            return invalid;
+        }
+
         var world = await worlds.GetWorldAsync(worldId, cancellationToken);
         if (world is null)
         {
@@ -453,11 +473,10 @@ public static class WorldEndpoints
         }
 
         var now = world.ToClock().ToGameTime(timeProvider.GetUtcNow());
+        var seen = await SeenIslandIdsAsync(worldId, httpContext, exploredArea, realms, reservations, cancellationToken, requested);
         var camps = await campService.LoadCampsAsync(
-            worldId, now, islandId, includeWasted: world.EndbossTriggeredAt is not null, cancellationToken);
-        var seen = await SeenIslandIdsAsync(worldId, httpContext, exploredArea, realms, reservations, cancellationToken);
-        camps = [.. camps.Where(c => seen.Contains(c.IslandId))];
-        var realm = await campService.LoadRealmAsync(worldId, now, cancellationToken);
+            worldId, now, islandId, includeWasted: world.EndbossTriggeredAt is not null, cancellationToken, islandIds: seen);
+        var realm = await campService.LoadRealmAsync(worldId, now, cancellationToken, [.. camps.Select(c => c.IslandId).Distinct()]);
 
         IReadOnlyList<CampStateResponse> response = [.. camps.Select(c => CampStateResponse.From(c, now, realm))];
         return TypedResults.Ok(response);

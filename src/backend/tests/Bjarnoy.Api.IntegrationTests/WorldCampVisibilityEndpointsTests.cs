@@ -83,9 +83,9 @@ public sealed class WorldCampVisibilityEndpointsTests : IAsyncLifetime
     private static async Task<List<FullIslandResponse>> IslandsAsync(HttpClient client, Guid worldId) =>
         (await client.GetFullIslandsAsync(worldId, Ct))!;
 
-    private static async Task<List<CampStateResponse>> CampStatesAsync(HttpClient client, Guid worldId) =>
+    private static async Task<List<CampStateResponse>> CampStatesAsync(HttpClient client, Guid worldId, string query = "") =>
         (await client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps", ApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/camps{query}", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task An_island_whose_chunk_the_caller_explored_ships_its_camps_and_the_others_ship_none()
@@ -242,5 +242,40 @@ public sealed class WorldCampVisibilityEndpointsTests : IAsyncLifetime
 
         Assert.Equal(TileOrientation.NE.ToWireName(), state.Orientation);
         Assert.Equal(listed.Orientation, state.Orientation);
+    }
+
+    [Fact]
+    public async Task The_islands_query_limits_the_camps_to_those_seen_islands_and_a_bad_value_is_a_400()
+    {
+        var (worldId, planted) = await WorldWithCampsAsync(_ => [FarChunk]);
+        var home = planted.First(i => i.StartPositions.Count > 0);
+        var owner = Unique("owner");
+        using var client = ClientFor(owner);
+        await FoundAsync(client, worldId, home, owner);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.PlayerExploredChunks.Add(new PlayerExploredChunkEntity
+            {
+                WorldId = worldId, OwnerId = owner, ChunkU = FarChunk.U, ChunkV = FarChunk.V,
+                IsFull = true, UpdatedAt = DateTimeOffset.UnixEpoch,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var all = await CampStatesAsync(client, worldId);
+        Assert.True(all.Count > 1);
+
+        var one = planted[0];
+        var two = planted[1];
+        var limited = await CampStatesAsync(client, worldId, $"?islands={one.Id},{two.Id}");
+        Assert.Equal(
+            new[] { 1000 + one.Index, 1000 + two.Index }.Order(),
+            limited.Select(c => c.Q).Order());
+
+        Assert.Empty(await CampStatesAsync(client, worldId, "?islands="));
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await client.GetAsync($"/api/v1/worlds/{worldId}/camps?islands=nope", Ct)).StatusCode);
     }
 }

@@ -43,7 +43,7 @@ public static class PushEndpoints
                 "Server-sent events naming what changed for the caller's realm (settlement, armies, foreignArmies, reports, renown, " +
                 "trade, worldSettlements, claims, camps, resync). The first event is always resync; ping events keep the connection alive. " +
                 "resync and ping carry the server's time (unix ms) as their data. Optional islands (comma-separated island ids, at most 256; more " +
-                "or a malformed id is a 400) subscribes the stream to the island-scoped worldSettlements and claims events of those of them the caller has seen, " +
+                "or a malformed id is a 400) subscribes the stream to the island-scoped worldSettlements, claims and camps events of those of them the caller has seen, " +
                 "and always of the islands of the caller's own settlements; the set is fixed when the stream opens, so a client reopens it when its set changes.")
             .RequireCallerRealm();
 

@@ -328,10 +328,11 @@ public sealed class SettlementDueSource(
     {
         // Nothing to write: the camp's garrison and calm are a function of time. The event tells the viewers to read them again.
         // Not a nudge: this pass returns the camp's replacement itself, a rescan would only find the same.
-        dbContext.Outbox.AddBroadcast(worldId, PushKind.Camps, nudge: false);
+        var islandId = item.RefId ?? throw new InvalidOperationException("A camp due item names its island.");
+        dbContext.Outbox.AddIslandBroadcast(worldId, islandId, PushKind.Camps, nudge: false);
         dbContext.Outbox.PublishNow();
 
-        var camp = (await camps.LoadCampsAsync(worldId, gameNow, item.RefId, cancellationToken: cancellationToken).ConfigureAwait(false))
+        var camp = (await camps.LoadCampsAsync(worldId, gameNow, islandId, cancellationToken: cancellationToken).ConfigureAwait(false))
             .FirstOrDefault(c => CampKey(c.Camp) == item.Key);
         if (camp is null)
         {

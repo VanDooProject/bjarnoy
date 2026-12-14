@@ -1473,6 +1473,8 @@ describe('useWorldStore refreshPlotSuggestion (camps)', () => {
 
     await store.refreshPlotSuggestion('player-1');
     expect(getWorldCamps).toHaveBeenCalledTimes(1);
+    // The read is scoped to the subscribed islands, which include the pinned suggestion's island.
+    expect(getWorldCamps.mock.calls[0]![3]).toContain('island-a');
 
     await store.refreshPlotSuggestion('player-1');
     expect(getWorldCamps).toHaveBeenCalledTimes(1);
@@ -3453,7 +3455,7 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1', expect.any(String));
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', expect.any(String), undefined, expect.any(Array));
     expect(store.model.campAt({ q: 2, r: 1 })?.empty).toBe(true);
     expect(store.campStatesVersion).toBe(1);
 
@@ -3471,7 +3473,7 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1', 'player-1');
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', 'player-1', undefined, expect.any(Array));
   });
 
   // The landing page bootstraps the world before it knows any settlement, so `ownerId` is still null: the browser's own
@@ -3485,7 +3487,7 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1', usePlayerStore().id);
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', usePlayerStore().id, undefined, expect.any(Array));
   });
 
   it('adds a camp it first learns about from the poll (a newly seen island) with its state', async () => {

@@ -1,8 +1,12 @@
 using System.Data.Common;
+using Bjarnoy.Domain.Combat;
+using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -386,6 +390,43 @@ public sealed class PushOutboxTests : IDisposable
 
         Assert.Equal(1, _bus.IslandBroadcastsIn(World, settlement.IslandId).Count(k => k == PushKind.Claims));
         Assert.DoesNotContain(PushKind.Claims, _bus.BroadcastsIn(World));
+    }
+
+    [Fact]
+    public async Task A_camp_state_upsert_announces_camps_to_its_island_only_and_a_camp_state_without_an_island_is_refused()
+    {
+        var settlement = await SeedSettlementAsync();
+        var island = await _db.Islands.SingleAsync(Ct);
+        island.Camps = [new CampRecord(10, 0, CampFamilies.Wolfden, 1, 0)];
+        await _db.SaveChangesAsync(Ct);
+        WorldIslandCaches.Invalidate(World);
+        _bus.Clear();
+
+        var state = CampState.Pristine(new Camp(new HexCoord(10, 0), CampFamilies.Wolfden, 1, TileOrientation.NE), DateTimeOffset.UnixEpoch);
+        await new CampService(_db).UpsertStateAsync(World, new HexCoord(10, 0), state, Ct);
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.Camps, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _bus.BroadcastsIn(World));
+
+        // A row written around CampService has no island to announce to: a bug, not a world-wide fallback.
+        _db.CampStates.Add(CampStateEntity.FromDomain(World, new HexCoord(11, 0), state));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _db.SaveChangesAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_tower_is_announced_as_camps_to_its_island_only()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        _db.PlacedBuildings.Add(new PlacedBuildingEntity
+        {
+            SettlementId = settlement.Id, IslandId = settlement.IslandId, Type = Bjarnoy.Domain.Buildings.BuildingType.Tower, Level = 1, Q = 1, R = 1,
+        });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.Camps, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+        Assert.DoesNotContain(PushKind.Camps, _bus.BroadcastsIn(World));
     }
 
     [Fact]
