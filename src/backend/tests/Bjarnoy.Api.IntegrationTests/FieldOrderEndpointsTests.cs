@@ -361,6 +361,55 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_attack_dispatch_and_an_attack_order_are_refused_against_a_protected_settlement_until_it_attacks_back()
+    {
+        using var client = Client();
+        var (setup, rivalId, me, rival) = await SetUpPairAsync(client, realAccounts: true);
+        DispatchArmyRequest Dispatch() => new(
+            [new(setup.Settlement.Spot(), [new UnitCountRequest("axeman", 5)])], null, null, 50, "attack", rivalId);
+
+        // The sender's Longhouse is 7 levels above the rival's, whose owner is active.
+        await WithDbAsync(async db =>
+        {
+            var longhouse = await db.PlacedBuildings.SingleAsync(
+                b => b.SettlementId == setup.Settlement.Id && b.Type == BuildingType.Longhouse, Ct);
+            longhouse.Level = 8;
+            db.UserActivities.Add(new UserActivityEntity { UserId = rival, LastActiveAtUtc = _factory.Time.GetUtcNow() });
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+
+        var refused = await client.PostJsonAsync($"/api/v1/settlements/{setup.Settlement.Id}/armies", Dispatch(), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("TargetProtectedBySizeGap", await refused.RejectionAsync(Ct));
+
+        var standing = await StandingArmyAsync(client, setup.Settlement.Id, setup.GrassNeighbours[0]);
+        var order = await OrderAsync(client, standing.Id, new FieldOrderRequest(null, null, "raid", rivalId));
+        Assert.Equal("TargetProtectedBySizeGap", await order.RejectionAsync(Ct));
+
+        // The rival attacked the sender's account an hour ago: revenge lifts the protection.
+        await WithDbAsync(async db =>
+        {
+            db.BattleReports.Add(new BattleReportEntity
+            {
+                WorldId = setup.WorldId,
+                AttackerSettlementId = rivalId,
+                AttackerOwnerId = (await db.Settlements.SingleAsync(x => x.Id == rivalId, Ct)).OwnerId,
+                DefenderSettlementId = setup.Settlement.Id,
+                DefenderOwnerId = (await db.Settlements.SingleAsync(x => x.Id == setup.Settlement.Id, Ct)).OwnerId,
+                OccurredAt = _factory.Time.GetUtcNow(),
+            });
+            db.UserActivities.Single(a => a.UserId == rival).LastActiveAtUtc = _factory.Time.GetUtcNow();
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        await RefreshSenderTokenAsync(client);
+
+        var allowed = await client.PostJsonAsync($"/api/v1/settlements/{setup.Settlement.Id}/armies", Dispatch(), Ct);
+        Assert.Equal(HttpStatusCode.Created, allowed.StatusCode);
+    }
+
+    [Fact]
     public async Task An_army_whose_target_became_a_friend_on_its_way_turns_home_on_arrival_without_a_fight()
     {
         using var client = Client();
