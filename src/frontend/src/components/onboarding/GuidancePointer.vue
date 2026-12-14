@@ -38,6 +38,7 @@
 import { computed, onUnmounted, ref, watch, watchEffect } from 'vue';
 import type { AxialCoord } from '../../lib/hex/coords';
 import { useMapAnchor, type MapAnchorRenderer } from '../../composables/useMapAnchor';
+import { introMounted } from '../../intro/introSignal';
 import { useMediaQuery } from '../../composables/useMediaQuery';
 import { HUD_COMPACT_QUERY } from '../../lib/breakpoints';
 import { ARROW_TIP_GAP_PX, arrowTipOffset, HEX_TARGET_RADIUS_PX } from '../../lib/map/guidanceArrowGeometry';
@@ -156,6 +157,9 @@ let lastTop: string | null = null;
 let frame = requestAnimationFrame(tick);
 function tick() {
   frame = requestAnimationFrame(tick);
+  // The landing intro covers the whole page while it is mounted: nothing to place, and the measuring below forces a
+  // style and layout pass every frame, in the frames the intro needs.
+  if (introMounted.value) return;
   const chip = chipEl.value;
   const rotate = rotateEl.value;
   const shift = shiftEl.value;
