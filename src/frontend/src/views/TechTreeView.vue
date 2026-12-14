@@ -14,6 +14,7 @@ import {
   buildingArt,
   buildingArtByFamily,
   buildingLayersForType,
+  hasBuildingClip,
   buildingLayers,
   terrainArt,
   type ArtRef,
@@ -213,7 +214,7 @@ function thumbAnimatedLayers(type: string) {
     variants.length > 0
       ? buildingLayers((variants.find((v) => v.id === selectedVariantId(type)) ?? variants[0]!).family, level)
       : buildingLayersForType(type, level);
-  return layers?.clip ? layers : undefined;
+  return layers && hasBuildingClip(layers) ? layers : undefined;
 }
 
 /**
