@@ -8436,6 +8436,7 @@ export class HexMapRenderer {
     }
 
     this.options.mode = mode;
+    this.lastTerrainPlan = null;
     this.realmWashLayer.alpha = realmWashAlpha(mode, this.camera.zoom);
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
@@ -8476,6 +8477,7 @@ export class HexMapRenderer {
 
   destroy() {
     this.destroyed = true;
+    this.lastTerrainPlan = null;
     this.coveredWarmup.cancel();
     this.cullRetry.cancel();
     this.maskBaker.destroy();

@@ -1083,7 +1083,7 @@ describe('startTextureLoad', () => {
     warn.mockRestore();
   });
 
-  it('hands each building partial to redrawChangedArt and rebuilds everything only for level 1 and the final result', async () => {
+  it('hands each building partial to redrawChangedArt and rebuilds everything only for the final result', async () => {
     const terrain = { id: 'terrain' } as unknown as TileTextures;
     const p1 = { id: 'p1' } as unknown as TileTextures;
     const p2 = { id: 'p2' } as unknown as TileTextures;
