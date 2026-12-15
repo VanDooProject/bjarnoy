@@ -266,6 +266,12 @@ function decodeTerrainKey(key: number): { q: number; r: number } {
 }
 
 /** Which settlements share one realm for the chain rule: the same player's settlements on the same island. */
+/** A camp index entry (`campByHex`) as the `Tile.camp` it puts on its hex: the entry without its coordinate. */
+function campTagOf(entry: NonNullable<Tile['camp']> & { q: number; r: number }): NonNullable<Tile['camp']> {
+  const { q, r, ...camp } = entry;
+  return camp;
+}
+
 function realmGroupKey(settlement: Settlement): string {
   return `${settlement.ownerId}|${settlement.islandId ?? ''}`;
 }
@@ -451,17 +457,13 @@ export class WorldModel {
     return this.beachCampIds.has(settlementId) || this.rivalBeachCampIds.has(settlementId);
   }
   /**
-   * Every hex belonging to a giant's 7-hex footprint, mapped to that giant's
-   * own anchor coord — this model's own `IGiantIndex` (see the backend's
-   * `Bjarnoy.Domain.World.GiantIndex`), populated by `placeGiant` (demo
-   * mode) and `setGiants` (live mode). Kept separate from `tiles`' own
-   * `Tile.giant` field (which a coord's own lookup could also read once its
-   * `Tile` is materialised) so `claimsWithGiants`' `giantAt` lookup never has
-   * to materialise a `Tile` — the whole point of `terrain`'s own separate
-   * cache for the same reason (see its doc comment) — for a hex nothing else
-   * has touched yet.
+   * Every hex belonging to a giant's 7-hex footprint, mapped to its `Tile.giant` tag (anchor included) — this model's own
+   * `IGiantIndex` (see the backend's `Bjarnoy.Domain.World.GiantIndex`), populated by `placeGiant` (demo mode) and
+   * `setGiants` (live mode). It is the source of truth: `getTile` copies the tag onto a `Tile` when it materialises one, so
+   * tagging never materialises a tile. That matters: materialising a mountain-island hex of a version-2 world builds the
+   * island's whole peak plan, and a live world tags giants on most of its islands at once (`stores/world.ts`'s bootstrap).
    */
-  private giantAnchorByHex = new Map<string, AxialCoord>();
+  private giantByHex = new Map<string, NonNullable<Tile['giant']>>();
   /**
    * Demo mode: which islands `placeGiantsForIsland` has already run giant
    * placement for, keyed by the island's own lowest-(q, r) tile (`coordKey`)
@@ -474,8 +476,10 @@ export class WorldModel {
   /**
    * Wildlife camps by hex (see `setCamps`, `campAt`), populated by
    * `placeGiantsForIsland` (demo mode) and `setCamps` (live mode). Kept beside
-   * the materialised `Tile.camp` for the same reason `giantAnchorByHex` is:
-   * `findLandfall` and the build rule read it without materialising tiles.
+   * the materialised `Tile.camp` for the same reason `giantByHex` is, and the
+   * source of truth like it: `getTile` copies the camp onto a `Tile` when it
+   * materialises one, and `findLandfall` and the build rule read it without
+   * materialising tiles.
    */
   private campByHex = new Map<string, NonNullable<Tile['camp']> & { q: number; r: number }>();
   /** Utgard wall hexes by hex (see `setUtgardWalls`), kept beside `Tile.utgardWall` so the movement rules read them without materialising tiles. */
@@ -689,13 +693,13 @@ export class WorldModel {
   /**
    * `coord`'s giant anchor, or `null` if it isn't part of any giant's 7-hex
    * footprint — this model's `IGiantIndex`-equivalent lookup (see
-   * `giantAnchorByHex`), the `giantAt` callback `claimsWithGiants` (the
+   * `giantByHex`), the `giantAt` callback `claimsWithGiants` (the
    * territory rule, `territory.ts`) needs. Public: `TrainingModal.vue`'s
    * coastal check needs the same giant-aware territory answer
    * `hasShorelineInTerritory` does.
    */
   giantAnchorAt(coord: AxialCoord): AxialCoord | null {
-    return this.giantAnchorByHex.get(coordKey(coord)) ?? null;
+    return this.giantByHex.get(coordKey(coord))?.anchor ?? null;
   }
 
   /**
@@ -704,13 +708,13 @@ export class WorldModel {
    * `WorldGenerator.FindStartPositions` (backend) enforces, mirrored here so
    * `findLandfall` can steer a demo-mode landfall clear of a giant's
    * footprint the same way a real world's start positions already are. Scans
-   * the *distinct* anchors in `giantAnchorByHex` (deduping its 7-hex-per-
+   * the *distinct* anchors in `giantByHex` (deduping its 7-hex-per-
    * giant fan-out) rather than every covered hex, since the exclusion is
    * always measured from the anchor.
    */
   private isNearAnyGiantAnchor(coord: AxialCoord): boolean {
     const seen = new Set<string>();
-    for (const anchor of this.giantAnchorByHex.values()) {
+    for (const { anchor } of this.giantByHex.values()) {
       const key = coordKey(anchor);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -726,7 +730,7 @@ export class WorldModel {
 
   /** The anchor of the 7-hex camp (`campFootprint`) covering `coord`, or `null` when none does. The anchor hex itself returns itself. */
   campAnchorAt(coord: AxialCoord): AxialCoord | null {
-    const anchor = this.giantAnchorByHex.get(coordKey(coord));
+    const anchor = this.giantByHex.get(coordKey(coord))?.anchor;
     if (!anchor) return null;
     const camp = this.campByHex.get(coordKey(anchor));
     return camp && campGiantFamily(camp.family) ? anchor : null;
@@ -877,19 +881,28 @@ export class WorldModel {
     const k = terrainKey(q, r);
     let terrain = this.terrain.get(k);
     if (terrain === undefined) {
-      const overlay = this.overlayTerrain.get(k);
-      terrain =
-        overlay !== undefined && (this.wastedRevealed || !this.wastedInlandLakeKeys.has(k))
-          ? overlay
-          : terrainAt(q, r, { seed: this.seed, generation: this.generation });
-      if (terrain === 'sea' && this.wastedRevealed) {
-        const wasted = wastedTerrainAt(q, r, { seed: this.seed, generation: this.generation });
-        if (wasted !== 'sea') terrain = wasted;
-      }
+      terrain = this.groundTerrainOf(q, r);
+      // A giant flattens the forest it covers (`flattenUnderGiant`).
+      if (terrain === 'forest' && this.giantByHex.has(coordKey({ q, r }))) terrain = 'grass';
       this.terrain.set(k, terrain);
     }
     return terrain;
   };
+
+  /** This hex's terrain from the seed and the island overlays, before a giant flattens it; not cached. */
+  private groundTerrainOf(q: number, r: number): Terrain {
+    const k = terrainKey(q, r);
+    const overlay = this.overlayTerrain.get(k);
+    let terrain =
+      overlay !== undefined && (this.wastedRevealed || !this.wastedInlandLakeKeys.has(k))
+        ? overlay
+        : terrainAt(q, r, { seed: this.seed, generation: this.generation });
+    if (terrain === 'sea' && this.wastedRevealed) {
+      const wasted = wastedTerrainAt(q, r, { seed: this.seed, generation: this.generation });
+      if (wasted !== 'sea') terrain = wasted;
+    }
+    return terrain;
+  }
 
   /**
    * Whether `(q, r)` is a hex a wasted-island reveal materialises — i.e. it
@@ -930,7 +943,7 @@ export class WorldModel {
    * way, so every other cached `Tile` — buildings, ownership, `tile.giant`
    * tags, the Forest→Grass flattening `tagGiantHex` wrote into `terrain` —
    * is left exactly as it was; wiping the whole cache here previously
-   * discarded all of that (a real bug: `giantAnchorByHex` kept a giant's
+   * discarded all of that (a real bug: the giant index kept a giant's
    * covered hexes, but the wiped `tiles`/`terrain` caches forgot them, so
    * the two disagreed on rebuild). The renderer itself still needs an
    * explicit `forceRebuild()` from the caller (mirrors how every other "the
@@ -1053,7 +1066,11 @@ export class WorldModel {
     const k = coordKey({ q, r });
     let tile = this.tiles.get(k);
     if (!tile) {
-      tile = generateTile(q, r, { seed: this.seed, generation: this.generation }, this.terrainOf);
+      const giant = this.giantByHex.get(k);
+      // A giant's hex is generated from its ground terrain (forest stays forest, with its forest variant) and flattened
+      // after, the same result as tagging an already materialised tile.
+      const sample = giant ? (sq: number, sr: number) => (sq === q && sr === r ? this.groundTerrainOf(q, r) : this.terrainOf(sq, sr)) : this.terrainOf;
+      tile = generateTile(q, r, { seed: this.seed, generation: this.generation }, sample);
       const bog = this.bogByHex.get(k);
       if (bog) tile.bog = bog;
       const lakeProp = this.lakePropByHex.get(k);
@@ -1070,6 +1087,9 @@ export class WorldModel {
           if (bordersWasted) tile.wasted = true;
         }
       }
+      if (giant) this.flattenUnderGiant(tile, giant);
+      const camp = this.campByHex.get(k);
+      if (camp) tile.camp = campTagOf(camp);
       this.tiles.set(k, tile);
     }
     return tile;
@@ -1329,7 +1349,7 @@ export class WorldModel {
         // exclusion — mirrors `WorldGenerator.FindStartPositions` (backend)
         // dropping the same candidates. Placement always runs before this is
         // called (see `stores/world.ts`'s `foundStartingSettlement`), so
-        // `giantAnchorByHex` already reflects the island's giants by the
+        // `giantByHex` already reflects the island's giants by the
         // time this scan happens.
         if (this.isNearAnyGiantAnchor(c)) continue;
         // Wildlife camps: never land within a strong camp's guard range + margin.
@@ -1643,7 +1663,7 @@ export class WorldModel {
         towers: (this.isRivalSettlement(m) ? this.rivalTowers.get(m.id) : this.settlementTowers.get(m.id)) ?? [],
       })),
     }));
-    const signature = `${this.giantAnchorByHex.size}|${JSON.stringify(realms)}`;
+    const signature = `${this.giantByHex.size}|${JSON.stringify(realms)}`;
     const cached = this.localClaimCache;
     if (cached && cached.signature === signature && cached.tick === this.localClaimTick) return cached.resolution;
     const resolution = resolveClaims(realms, this.localCoverage, this.localClaimTick + 1, (c) => this.giantAnchorAt(c), (c) => this.isClaimable(c));
@@ -2867,23 +2887,25 @@ export class WorldModel {
   setCamps(camps: { family: string; coord: AxialCoord; level: number; orientation: TileOrientation }[]): boolean {
     let added = false;
     for (const camp of camps) {
-      const tile = this.getTile(camp.coord.q, camp.coord.r);
-      if (tile.camp) continue;
+      const key = coordKey(camp.coord);
+      if (this.campByHex.has(key)) continue;
       added = true;
-      const strong = isStrongCampFamily(camp.family);
-      tile.camp = {
+      const tag: NonNullable<Tile['camp']> = {
         family: camp.family,
         level: camp.level,
         orientation: camp.orientation,
-        strong,
+        strong: isStrongCampFamily(camp.family),
         guardRange: campGuardRange(camp.family, camp.level),
       };
-      this.campByHex.set(coordKey(camp.coord), { ...tile.camp, q: camp.coord.q, r: camp.coord.r });
+      // `getTile` copies it onto the tile once materialised; one already materialised gets it now.
+      this.campByHex.set(key, { ...tag, q: camp.coord.q, r: camp.coord.r });
+      const tile = this.tiles.get(key);
+      if (tile) tile.camp = tag;
       // A camp that fills 7 hexes (Naglfar) is a giant tile: tag its footprint like a giant, so it draws through the giant path.
       const giantFamily = campGiantFamily(camp.family);
       if (giantFamily) {
         for (const { coord, part } of campFootprint(camp.family, camp.coord)) {
-          if (!this.getTile(coord.q, coord.r).giant) this.tagGiantHex(coord, camp.coord, giantFamily, camp.orientation, part);
+          if (!this.giantByHex.has(coordKey(coord))) this.tagGiantHex(coord, camp.coord, giantFamily, camp.orientation, part);
         }
       }
     }
@@ -2901,10 +2923,9 @@ export class WorldModel {
       const key = coordKey(state);
       const known = this.campByHex.get(key);
       if (!known) continue;
-      const tile = this.getTile(state.q, state.r);
-      if (!tile.camp) continue;
+      const current = campTagOf(known);
       const next = {
-        ...tile.camp,
+        ...current,
         effectiveLevel: state.effectiveLevel,
         garrison: { ...state.garrison },
         fullGarrison: { ...state.fullGarrison },
@@ -2915,9 +2936,10 @@ export class WorldModel {
         removed: state.removed,
         leftover: { ...state.leftover },
       };
-      if (JSON.stringify(next) === JSON.stringify(tile.camp)) continue;
-      tile.camp = next;
+      if (JSON.stringify(next) === JSON.stringify(current)) continue;
       this.campByHex.set(key, { ...next, q: state.q, r: state.r });
+      const tile = this.tiles.get(key);
+      if (tile) tile.camp = next;
       changed = true;
     }
     return changed;
@@ -2956,19 +2978,24 @@ export class WorldModel {
     part: GiantPart,
   ) {
     this.overlayRevision++;
-    const tile = this.getTile(coord.q, coord.r);
+    const key = coordKey(coord);
+    const giant = { family, anchor, part, orientation };
+    // The index is the source of truth: `getTile` and `terrainOf` apply it when they first reach this hex, so tagging
+    // materialises nothing (see `giantByHex`). A tile or terrain answer already cached is brought in step here.
+    this.giantByHex.set(key, giant);
+    const tile = this.tiles.get(key);
+    if (tile) this.flattenUnderGiant(tile, giant);
+    const terrainK = terrainKey(coord.q, coord.r);
+    if (this.terrain.get(terrainK) === 'forest') this.terrain.set(terrainK, 'grass');
+  }
+
+  /** Tags `tile` with `giant` and, if it was Forest, flattens it to Grass (see `tagGiantHex`). */
+  private flattenUnderGiant(tile: Tile, giant: NonNullable<Tile['giant']>) {
     if (tile.terrain === 'forest') {
       tile.terrain = 'grass';
       delete tile.forestKind;
-      // Keep the pure terrain cache (`terrainOf`/`isLand`, see its own doc
-      // comment) in step with the materialised `Tile` it was sampled from —
-      // both are land either way, but leaving it stale as `forest` would
-      // mislead anything that later asks `terrainOf` specifically (rather
-      // than reading the covered `Tile` this method already updated).
-      this.terrain.set(terrainKey(coord.q, coord.r), 'grass');
     }
-    tile.giant = { family, anchor, part, orientation };
-    this.giantAnchorByHex.set(coordKey(coord), anchor);
+    tile.giant = giant;
   }
 
   /**
@@ -2991,13 +3018,13 @@ export class WorldModel {
    */
   setGiants(giants: { family: string; anchor: AxialCoord; orientation: TileOrientation }[]) {
     for (const giant of giants) {
-      const anchorTile = this.getTile(giant.anchor.q, giant.anchor.r);
-      if (anchorTile.giant && (anchorTile.giant.anchor.q !== giant.anchor.q || anchorTile.giant.anchor.r !== giant.anchor.r)) {
+      const anchorTag = this.giantByHex.get(coordKey(giant.anchor));
+      if (anchorTag && (anchorTag.anchor.q !== giant.anchor.q || anchorTag.anchor.r !== giant.anchor.r)) {
         continue;
       }
       const family = giant.family as GiantFamily;
       for (const { coord, part } of giantCoverage(giant.anchor)) {
-        if (this.getTile(coord.q, coord.r).giant) continue;
+        if (this.giantByHex.has(coordKey(coord))) continue;
         this.tagGiantHex(coord, giant.anchor, family, giant.orientation, part);
       }
     }

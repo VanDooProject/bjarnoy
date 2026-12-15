@@ -1625,6 +1625,39 @@ describe('WorldModel.setGiants (live mode)', () => {
     expect(model.terrainOf(forestCovered.coord.q, forestCovered.coord.r)).toBe('grass');
   });
 
+  it('tags without materialising a tile, so a world-wide tagging builds no terrain', () => {
+    // Materialising a mountain-island hex of a version-2 world builds that island's whole peak plan; tagging every
+    // island's giants on a world switch used to do that for the whole world at once.
+    const model = new WorldModel(DEMO_SEED, { ...DEFAULT_GENERATION, generationVersion: GENERATION_V2 });
+    const materialised = () => (model as unknown as { tiles: Map<string, unknown> }).tiles.size;
+    const anchor: AxialCoord = { q: 5, r: 5 };
+    model.setGiants([{ family: 'giantmountain', anchor, orientation: 'E' }]);
+    model.setCamps([{ family: 'wolfden', coord: { q: 30, r: 4 }, level: 2, orientation: 'SE' }]);
+    expect(materialised()).toBe(0);
+
+    // The tags still reach the tiles once they are materialised.
+    expect(model.giantAnchorAt(anchor)).toEqual(anchor);
+    for (const { coord, part } of giantCoverage(anchor)) {
+      expect(model.getTile(coord.q, coord.r).giant).toEqual({ family: 'giantmountain', anchor, part, orientation: 'E' });
+    }
+    expect(model.getTile(30, 4).camp).toMatchObject({ family: 'wolfden', level: 2 });
+  });
+
+  it('a giant tagged before its Forest hex is materialised flattens it the same as one tagged after', () => {
+    const before = new WorldModel(DEMO_SEED);
+    const { at } = foundLandedSettlementAt(before, { q: 0, r: 0 });
+    const anchor = findValidGiantAnchor(before, at)!;
+    const forestCovered = giantCoverage(anchor).find((c) => before.getTile(c.coord.q, c.coord.r).terrain === 'forest');
+    expect(forestCovered).toBeDefined();
+    const { q, r } = forestCovered!.coord;
+    before.setGiants([{ family: 'giantmountain', anchor, orientation: 'E' }]);
+
+    const lazy = new WorldModel(DEMO_SEED);
+    lazy.setGiants([{ family: 'giantmountain', anchor, orientation: 'E' }]);
+    expect(lazy.terrainOf(q, r)).toBe('grass');
+    expect(lazy.getTile(q, r)).toEqual(before.getTile(q, r));
+  });
+
   it('never clobbers a hex already tagged by a different giant\'s anchor', () => {
     const model = new WorldModel();
     model.terrainOf = () => 'grass';
@@ -1799,6 +1832,14 @@ describe('WorldModel wildlife camps', () => {
       expect(candidate).toBeDefined();
       return candidate!;
     }
+
+    it('setCampStates on a camp whose tile is not materialised yet reaches the tile once it is', () => {
+      const model = new WorldModel(DEMO_SEED);
+      model.setCamps([{ family: 'wolfden', coord: { q: 3, r: 4 }, level: 2, orientation: 'SE' }]);
+      expect(model.setCampStates([state(3, 4, { empty: true })])).toBe(true);
+      expect((model as unknown as { tiles: Map<string, unknown> }).tiles.size).toBe(0);
+      expect(model.getTile(3, 4).camp).toMatchObject({ family: 'wolfden', empty: true, effectiveLevel: 3 });
+    });
 
     it('setCampStates merges by q,r, reports a change once, and ignores hexes without a camp', () => {
       const model = new WorldModel(DEMO_SEED);
