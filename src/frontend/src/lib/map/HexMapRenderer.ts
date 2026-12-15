@@ -724,6 +724,8 @@ export interface ArmyOverlayMarker {
    * (docs/design/ship-movement.md §4).
    */
   isFleet: boolean;
+  /** The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`): its unit chips in the map's HUD (lib/hud/armyHud.ts). */
+  stacks?: ReadonlyArray<{ unit: string; count: number }>;
   /**
    * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`). A land army is drawn as 3D figures: a
    * squad of its one land unit type, or one of each of its three biggest (`armyFigures`, unitFigures.ts); without stacks, or with
@@ -3035,6 +3037,8 @@ export class HexMapRenderer {
   /** The HTML markers over the map, for hover and click; see `setPointerTarget`. */
   private pointerTarget: PointerTarget | null = null;
   private frameObserver: (() => void) | null = null;
+  /** Told whenever `constructionDialList` or `blockedMarkerList` is replaced; see `setHudListObserver`. */
+  private hudListObserver: (() => void) | null = null;
   /** Screen-space circle (canvas px) of an open ring menu; markers beneath it fade out. See `setMarkerOcclusion`. */
   private markerOcclusion: OcclusionCircle | null = null;
   /** Per-badge visibility 0..1 (`markerFadeStep`), keyed by settlement id. Absent = 1. */
@@ -4672,9 +4676,9 @@ export class HexMapRenderer {
 
   /**
    * How many ticks the render loop has run since mount. A tick draws only when something visible changed (`renderIfChanged`), and
-   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for a test/debug
-   * script that has to wait for the map to actually draw a change rather than for wall-clock time: on a device whose frames are
-   * expensive the loop is paced (framePacing.ts) and can run at a frame a second, so a fixed sleep can end before a single tick ran.
+   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for debugging; a
+   * script that has to wait for the map to draw a change awaits `whenFrameRendered` instead of polling this, since on a device
+   * whose frames are expensive the loop is paced (framePacing.ts) and a wall-clock poll can end before a single tick ran.
    */
   get renderedFrames(): number {
     return this.frames;
@@ -7311,7 +7315,20 @@ export class HexMapRenderer {
     const live = this.constructionDials.filter((d) =>
       d.rejectedAtMs !== undefined ? nowMs - d.rejectedAtMs < DIAL_REJECT_MS : d.endMs === null || nowMs - d.endMs < DIAL_FINISH_MS,
     );
-    if (live.length !== this.constructionDials.length) this.constructionDials = live.length > 0 ? live : null;
+    if (live.length !== this.constructionDials.length) this.replaceHudLists({ dials: live.length > 0 ? live : null });
+  }
+
+  /**
+   * The one way the building HUD's lists (`constructionDialList`, `blockedMarkerList`) change: a list that is left out stays, and
+   * when either one is a new list the HUD is told at once (`setHudListObserver`).
+   */
+  private replaceHudLists(next: { dials?: ConstructionDial[] | null; blocked?: readonly BlockedMarker[] }) {
+    const dials = next.dials === undefined ? this.constructionDials : next.dials;
+    const blocked = next.blocked ?? this.blockedMarkers;
+    if (dials === this.constructionDials && blocked === this.blockedMarkers) return;
+    this.constructionDials = dials;
+    this.blockedMarkers = blocked;
+    this.hudListObserver?.();
   }
 
   /**
@@ -7714,13 +7731,23 @@ export class HexMapRenderer {
   }
 
   /**
+   * Called right after `constructionDialList` or `blockedMarkerList` was replaced (an order, a refusal, a blocked quick upgrade,
+   * a played-out dial dropped), so the HTML layer that draws them takes the change over at once. The next frame observer call is
+   * too late: with the loop paced (framePacing.ts) that frame can be a second away, and a refusal's animation, timed from the
+   * moment it was refused, played cut short or not at all. `null` clears it.
+   */
+  setHudListObserver(fn: (() => void) | null) {
+    this.hudListObserver = fn;
+  }
+
+  /**
    * Hands in the under-construction dials (`constructionDialsFromQueue`).
    * Only stores the data (the renderer draws nothing for it); the HTML layer (BuildingHudLayer) draws and animates the dials
    * from `constructionDialList`. `null` clears.
    */
   setConstructionDials(dials: ConstructionDial[] | null) {
     const merged = retainFinishingDials(this.constructionDials ?? [], dials ?? [], Date.now());
-    this.constructionDials = merged.length > 0 ? merged : null;
+    this.replaceHudLists({ dials: merged.length > 0 ? merged : null });
   }
 
   /**
@@ -7743,7 +7770,7 @@ export class HexMapRenderer {
    * pending order is already gone from the queue (`rejectDialAt`).
    */
   rejectConstructionDial(coord: AxialCoord) {
-    this.constructionDials = rejectDialAt(this.constructionDials ?? [], coord, Date.now());
+    this.replaceHudLists({ dials: rejectDialAt(this.constructionDials ?? [], coord, Date.now()) });
   }
 
   /** The markers playing the blocked-upgrade animation (`flashBlockedMarker`); the list is replaced on every change. */
@@ -7756,7 +7783,7 @@ export class HexMapRenderer {
    * dial without the cross and the fade-out (`BLOCKED_DIAL_OPTIONS`) and stays as it was.
    */
   flashBlockedMarker(coord: AxialCoord) {
-    this.blockedMarkers = flashBlockedAt(this.blockedMarkers, coord, Date.now());
+    this.replaceHudLists({ blocked: flashBlockedAt(this.blockedMarkers, coord, Date.now()) });
   }
 
   /**

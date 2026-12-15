@@ -14,7 +14,7 @@ function stripWorld(walls: PalisadeWalls): MovementWorldView {
   terrain.set('3,-4', 'mountain');
   terrain.set('3,4', 'mountain');
   return {
-    getTile: (q, r) => ({ terrain: terrain.get(`${q},${r}`) ?? 'sea' }),
+    terrainOf: (q, r) => terrain.get(`${q},${r}`) ?? 'sea',
     getRiverTile: () => undefined,
     standingPalisadeWalls: () => walls,
   };
@@ -59,7 +59,7 @@ describe('gamePathContext range tint behind a wall', () => {
     walls.delete('3,3'); // the tip is now (3,2) with sea below it (not in the strip)
     const world: MovementWorldView = {
       ...stripWorld(walls),
-      getTile: (q, r) => (q === 3 && r === 3 ? { terrain: 'sea' } : stripWorld(walls).getTile(q, r)),
+      terrainOf: (q, r) => (q === 3 && r === 3 ? 'sea' : stripWorld(walls).terrainOf(q, r)),
     };
 
     for (const owner of ['ulf', 'egil']) {

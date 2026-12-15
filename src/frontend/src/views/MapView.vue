@@ -2209,8 +2209,8 @@ useQuickUpgradeInput({
       </template>
     </TopBar>
     <template v-if="mode === 'settlement'">
-      <!-- Over the map, under every panel: one marker per own building (dial + docked box) and the switch that hides them. -->
-      <BuildingHudLayer :renderer="canvasRef?.renderer" @update:hovering="hudHovering = $event">
+      <!-- Over the map, under every panel: one marker per own building (dial + docked box), the armies' lines and pills, and the switch that hides them. -->
+      <BuildingHudLayer :renderer="canvasRef?.renderer" :armies="armyOverlayData.armies" @update:hovering="hudHovering = $event">
         <template v-if="isMobile" #phone-corner>
           <ReportsChip v-if="showReportsChip" />
           <MessagesChip v-if="showMessagesChip" />

@@ -72,6 +72,9 @@ export function campFleetMovement(movement: ArmyOverlayMovement): ArmyOverlayMov
 /** Marker id of the land troops that stand on the camp hex while the fleet of the same army waits out on the water. */
 export const campLandMarkerId = (armyId: string): string => `${armyId}:camp-land`;
 
+/** Whether marker `id` is such a second, land marker (`campLandMarkerId`): the army itself is its fleet's marker. */
+export const isCampLandMarkerId = (id: string): boolean => id.endsWith(':camp-land');
+
 /**
  * The one place an own army becomes map marker(s) for a beach camp army (`setupcamp`). A land army stands on the camp hex as any army
  * does. A fleet (ships carrying the builders and troops) is drawn on the route's second-to-last hex, the water next to the camp
@@ -109,16 +112,21 @@ export function campFleetLiveCoord(
   army: { position: { q: number; r: number }; movement: Parameters<typeof armyOverlayMovement>[0] },
   now: number,
 ): { q: number; r: number } {
-  const leg = campFleetMovement(armyOverlayMovement(army.movement));
-  const progress = routeProgressAt(leg.path, leg.cumulativeHours, leg.edgeHours, leg.departedAtMs, leg.arrivesAtMs, now);
-  if (!progress) return army.position;
-  return progress.arrived || progress.t >= 0.5 ? progress.to : progress.from;
+  return markerLiveCoord({ position: army.position, movement: campFleetMovement(armyOverlayMovement(army.movement)) }, now);
 }
 
 /** The hex a foreign army's marker is on at `now`: the half of its visible step it has reached (same rule as for our own armies). */
 export function foreignArmyLiveCoord(army: ForeignArmyResponse, now: number): { q: number; r: number } {
-  const m = army.movement;
-  const progress = routeProgressAt(m.path, m.cumulativeHours, m.edgeHours, Date.parse(m.departedAt), Date.parse(m.arrivesAt), now);
-  if (!progress) return army.position;
+  return markerLiveCoord({ position: army.position, movement: armyOverlayMovement(army.movement) }, now);
+}
+
+/**
+ * The hex an army marker counts as standing on at `now`: on the march, the end of its current step it is nearer to (the half it has
+ * reached); without a movement, its own hex. The one rule for every marker (the camp fleet's and a foreign army's above, the HUD's).
+ */
+export function markerLiveCoord(marker: { position: { q: number; r: number }; movement?: ArmyOverlayMovement }, now: number): { q: number; r: number } {
+  const m = marker.movement;
+  const progress = m ? routeProgressAt(m.path, m.cumulativeHours, m.edgeHours, m.departedAtMs, m.arrivesAtMs, now) : null;
+  if (!progress) return marker.position;
   return progress.arrived || progress.t >= 0.5 ? progress.to : progress.from;
 }
