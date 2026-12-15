@@ -63,8 +63,15 @@ export async function waitForSettlementRoute(page: Page): Promise<void> {
  * `requestAnimationFrame` wait counts browser frames the paced loop skips.
  * Two frames by default: the one that may already be under way when the
  * change landed, and one that started after it.
+ *
+ * Waits for the building art first (`waitForBuildingArt`). `waitForMapReady` resolves on terrain, and the art pages that
+ * stream in after it rebuild the map (level 1, every page that changes drawn art, the final full set). Those rebuild
+ * frames hold the page for seconds on a software-rendered runner, so a count started in that window can see a single
+ * frame in the whole 5 s poll (water-shader.spec.ts, right after `SettlementPage.found`). Once the art is in, the
+ * loop runs at its paced steady rate and two or three frames fit the poll.
  */
 export async function waitForRenderedFrames(page: Page, frames = 2): Promise<void> {
+  await waitForBuildingArt(page);
   const read = () =>
     page.evaluate(
       () => window.__settlementRenderer().renderedFrames,
