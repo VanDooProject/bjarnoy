@@ -150,7 +150,7 @@ import { prefersReducedMotion } from '../motion';
 import { antialiasPreference } from '../perf/antialiasPreference';
 import { advanceClipFrame, clipTimingOf, phasedStart, sharedClockPlayback, swayPeriodOffset } from './clipPlayback';
 import { hash2 } from './worldGenerator';
-import { OWN_REALM_COLOR, realmColor, RIVAL_REALM_COLOR } from './realmColours';
+import { armyOwnerColor, realmColor, RIVAL_REALM_COLOR } from './realmColours';
 import { badgeScreenRect, MapLabelOverlay } from './mapLabelOverlay';
 
 export type RenderMode = 'world' | 'settlement';
@@ -724,12 +724,10 @@ export interface ArmyOverlayMarker {
    * (docs/design/ship-movement.md §4).
    */
   isFleet: boolean;
-  /** The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`): its unit chips in the map's HUD (lib/hud/armyHud.ts). */
-  stacks?: ReadonlyArray<{ unit: string; count: number }>;
   /**
-   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`). A land army is drawn as 3D figures: a
-   * squad of its one land unit type, or one of each of its three biggest (`armyFigures`, unitFigures.ts); without stacks, or with
-   * "Simple troops" on, as the flag.
+   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`): its unit chips in the map's HUD
+   * (lib/hud/armyHud.ts), and its 3D figures: a squad of its one land unit type, or one of each of its three biggest (`armyFigures`,
+   * unitFigures.ts); without stacks, or with "Simple troops" on, the flag.
    */
   stacks?: ReadonlyArray<{ unit: string; count: number }>;
   /**
@@ -837,11 +835,6 @@ export function armyVisionEntryOf(
 export function armyMarkerColor(army: ArmyOverlayMarker): number {
   if (army.foreign) return army.color ?? RIVAL_REALM_COLOR;
   return army.selected ? GOLD : army.returning ? RETURNING_COLOR : ROUTE_COLOR;
-}
-
-/** The owner colour of an army (realmColours.ts): the ground ring under its troop figures. */
-export function armyOwnerColor(army: ArmyOverlayMarker): number {
-  return army.foreign ? (army.color ?? RIVAL_REALM_COLOR) : OWN_REALM_COLOR;
 }
 
 /** Issue #93: what an army is being sent *at*, marked on the target settlement's own hex. */
