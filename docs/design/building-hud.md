@@ -16,6 +16,12 @@
   until its own, larger number would be too small to read; from there the dial is empty: ring only, no number, no box.
 - Next to the dial a box shows the details. Near zoom: up to three rows (upgrade state, production or Town Square feast,
   garrison troop types, training queue). Mid zoom: two rows.
+- An army shows in the building HUD as one line: a dot in the owner's colour, one chip with the count for each unit type (the
+  three biggest, then "+n"), and for an own army on the march the time left in gold with the march bar under it. On a hex without
+  a building the line is a pill over the hex. On a building's hex it is the last line of the building's box, and building rows
+  that would make the box taller than the dial are left out. At mid zoom the box is one compact row plus the army line. With
+  levels only the pill is the dot and the army's total, and an army on a building shows only in the hovered box. With building
+  info off no pills show.
 - Bridges get a dial; wall pieces do not.
 - The Longhouse drops its production row while troops are garrisoned there.
 - Up to three missing prerequisites are listed; from four on, two are listed plus "+n more".

@@ -265,6 +265,19 @@ describe('rowsFor', () => {
     expect(rows.map((r) => r.kind)).toEqual(['upgrade', 'compact']);
   });
 
+  it('with an army on the hex, mid keeps only the compact numbers (the army line takes the other row) and near keeps its rows', () => {
+    const vm = buildingHudViewModel(input());
+    expect(rowsFor(vm, 'mid', { premium: false, army: true }).map((r) => r.kind)).toEqual(['compact']);
+    expect(rowsFor(vm, 'near', { premium: false, army: true }).map((r) => r.kind)).toEqual(['upgrade', 'production']);
+    // Nothing to count (a building without numbers): the army line alone.
+    expect(rowsFor(buildingHudViewModel(input({ type: 'tower', definitions: undefined })), 'mid', { premium: false, army: true })).toEqual([]);
+  });
+
+  it("with an army on the hex, mid still shows the quick upgrade's line on the hovered marker", () => {
+    const rows = rowsFor(buildingHudViewModel(input()), 'mid', { premium: true, quick: 'premium', army: true });
+    expect(rows.map((r) => r.kind)).toEqual(['upgrade', 'compact']);
+  });
+
   it('a training building shows its queue pips and current order', () => {
     const t = { id: 't', unit: 'spearman', q: 1, r: 2, count: 3, completedCount: 0, completesInSeconds: 50, totalSeconds: 200 } as TrainingOrderResponse;
     const vm = buildingHudViewModel(input({ type: 'barracks', definitions: undefined, trainingQueue: [t, { ...t, id: 'u', q: 7 }] }));

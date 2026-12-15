@@ -28,3 +28,8 @@ export function relationColor(relation: RealmRelation | undefined): number {
 export function realmColor(settlement: Settlement | undefined, playerId: string): number {
   return relationColor(settlement?.ownerId === playerId ? 'mine' : settlement?.relation);
 }
+
+/** The owner colour of an army on the map: own blue, else the colour its relation was drawn in (`foreignArmyMarker`), a rival's red without one. */
+export function armyOwnerColor(army: { foreign?: boolean; color?: number }): number {
+  return army.foreign ? (army.color ?? RIVAL_REALM_COLOR) : OWN_REALM_COLOR;
+}
