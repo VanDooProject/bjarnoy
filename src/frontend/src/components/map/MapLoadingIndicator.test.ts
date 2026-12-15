@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import MapLoadingIndicator from './MapLoadingIndicator.vue';
+import MapStatusOverlay from './MapStatusOverlay.vue';
 import type { MapLoadState } from '../../lib/map/HexMapRenderer';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
@@ -18,6 +19,11 @@ function stubReducedMotion(matches: boolean) {
       removeEventListener: () => {},
     }),
   );
+}
+
+/** Whether the centred 'terrain' overlay is on screen (it is hidden with v-show, not removed). */
+function terrainOverlayShown(wrapper: ReturnType<typeof mountIndicator>): boolean {
+  return (wrapper.get('.overlay').element as HTMLElement).style.display !== 'none';
 }
 
 function mountIndicator(state: MapLoadState) {
@@ -98,5 +104,38 @@ describe('MapLoadingIndicator', () => {
     // The label is still shown — only the motion is suppressed.
     expect(wrapper.text()).toContain(enHud.mapLoading.terrain);
     wrapper.unmount();
+  });
+
+  it("leaves its centred 'terrain' overlay out while a MapStatusOverlay shows a step, so only one loading message is up", async () => {
+    stubReducedMotion(false);
+    const i18n = createTestI18n({ hud: enHud });
+    const indicator = mountIndicator({ phase: 'terrain', progress: 0.3 });
+    const status = mount(MapStatusOverlay, {
+      props: { step: enHud.mapStatus.revealingMap, error: null },
+      global: { plugins: [i18n] },
+    });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(false);
+    expect(status.text()).toContain(enHud.mapStatus.revealingMap);
+
+    // Fog mask arrived, terrain art still loading: the terrain overlay comes back.
+    await status.setProps({ step: null });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+    expect(indicator.text()).toContain(enHud.mapLoading.terrain);
+
+    // An error card is not a loading step: it doesn't hide the terrain overlay either.
+    await status.setProps({ error: new Error('boom') });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+
+    // Unmounting the status overlay while it shows a step releases the terrain overlay too.
+    await status.setProps({ step: enHud.mapStatus.revealingMap, error: null });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(false);
+    status.unmount();
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+    indicator.unmount();
   });
 });
