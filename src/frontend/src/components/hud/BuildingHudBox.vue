@@ -1,18 +1,33 @@
 <script setup lang="ts">
-// The text box docked to a building marker's dial: the rows `rowsFor` picked for the zoom tier (lib/hud/buildingHud.ts).
+// The text box docked to a building marker's dial: the rows `rowsFor` picked for the zoom tier (lib/hud/buildingHud.ts), then the
+// lines of the armies on the hex (lib/hud/armyHud.ts). With armies, the rows that no longer fit the box's height (its max-height,
+// the dial's) are dropped, in their order, and the army lines always show. The chips pill of an army on a hex without a building
+// is this box with no rows.
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { buildingName } from '../../i18n/catalogueNames';
 import type { HudRequirement, HudRow } from '../../lib/hud/buildingHud';
 import { coarseDuration, formatCountdown, formatCountdownShort } from '../../lib/hud/countdown';
 import { formatFullNumber } from '../../lib/hud/compactNumber';
+import { fitBuildingRows, type ArmyHudLine } from '../../lib/hud/armyHud';
 import { RING_RESOURCE_KEYS } from '../../lib/map/ringAvailability';
 import { formatBuildTime } from '../../lib/map/ringCatalogue';
 import ResourceIcon from '../ResourceIcon.vue';
 import BuildingHudIcon from './BuildingHudIcon.vue';
 import UnitIcon from '../UnitIcon.vue';
 
-defineProps<{ rows: HudRow[]; tier: 'near' | 'mid' }>();
+const props = withDefaults(
+  defineProps<{
+    rows: HudRow[];
+    tier: 'near' | 'mid';
+    /** The armies on the hex, one line each, at the foot of the box. */
+    army?: readonly ArmyHudLine[] | null;
+    /** Levels only: each army line is the owner dot and the army's total. */
+    armyCompact?: boolean;
+  }>(),
+  { army: null, armyCompact: false },
+);
 
 const { t, locale } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -46,11 +61,78 @@ function quickCost(cost: Readonly<Record<string, number>> | undefined) {
 
 const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).toFixed(1)}%`;
 
+// ---- the rows that fit beside the army lines ---------------------------------------------------------------------------------
+// Measured, not counted: a row's height depends on what it holds (a bar, two garrison lines, requirement lines). A dropped row stays
+// in the DOM out of the flow (`hud-slot--dropped`), so it is still measured and comes back once it fits again.
+
+const rowsEl = ref<HTMLElement | null>(null);
+const armyEl = ref<HTMLElement | null>(null);
+const slots: (HTMLElement | null)[] = [];
+const dropped = ref<boolean[]>([]);
+
+function setSlot(i: number, el: unknown) {
+  slots[i] = el instanceof HTMLElement ? el : null;
+}
+
+function keepAll() {
+  if (dropped.value.some(Boolean)) dropped.value = [];
+}
+
+/** Drops the rows that do not fit the box's max-height beside the army lines (`fitBuildingRows`), all in the box's own px. */
+function fit() {
+  const container = rowsEl.value;
+  const box = container?.parentElement;
+  if (!container || !box || !armyEl.value || props.rows.length === 0) return keepAll();
+  const boxStyle = getComputedStyle(box);
+  const maxHeight = parseFloat(boxStyle.maxHeight);
+  // The pill has no max-height (and no rows); a box that is not laid out (hidden, or no layout at all) has nothing to measure.
+  const scale = box.getBoundingClientRect().height / box.offsetHeight;
+  if (!Number.isFinite(maxHeight) || !(scale > 0)) return keepAll();
+  // The marker is scaled with the map (a transform), the near rows zoomed: screen heights over the transform's scale are box px.
+  const px = (el: Element | null | undefined) => (el ? el.getBoundingClientRect().height / scale : 0);
+  const chrome = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'] as const;
+  const budget = chrome.reduce((rest, side) => rest - (parseFloat(boxStyle[side]) || 0), maxHeight);
+  const rowsStyle = getComputedStyle(container);
+  const gap = (parseFloat(rowsStyle.rowGap) || 0) * (parseFloat(rowsStyle.zoom) || 1);
+  const keep = fitBuildingRows(props.rows.map((_, i) => px(slots[i])), px(armyEl.value), gap, budget);
+  const next = keep.map((k) => !k);
+  if (next.length !== dropped.value.length || next.some((d, i) => d !== dropped.value[i])) dropped.value = next;
+}
+
+// The fonts arriving, a row's text changing width: the rows' sizes change without new props. Watched only while rows and army
+// lines share the box.
+let observer: ResizeObserver | null = null;
+function syncObserver() {
+  const el = rowsEl.value;
+  const wanted = !!el && !!props.army?.length && props.rows.length > 0 && typeof ResizeObserver !== 'undefined';
+  if (wanted && !observer) {
+    observer = new ResizeObserver(() => fit());
+    observer.observe(el!);
+  } else if (!wanted && observer) {
+    observer.disconnect();
+    observer = null;
+  }
+}
+watch(
+  () => [props.rows, props.army, props.armyCompact, props.tier],
+  () => {
+    slots.length = props.rows.length;
+    fit();
+    syncObserver();
+  },
+  { flush: 'post' },
+);
+onMounted(() => {
+  fit();
+  syncObserver();
+});
+onBeforeUnmount(() => observer?.disconnect());
+
 </script>
 
 <template>
-  <div class="hud-rows" :class="`hud-rows--${tier}`">
-    <template v-for="(row, i) in rows" :key="i">
+  <div ref="rowsEl" class="hud-rows" :class="`hud-rows--${tier}`">
+    <div v-for="(row, i) in rows" :key="i" :ref="(el) => setSlot(i, el)" class="hud-slot" :class="{ 'hud-slot--dropped': dropped[i] }">
       <template v-if="row.kind === 'upgrade'">
         <!-- Missing requirements: one chip per line, near folds from four on, mid from three on. -->
         <div v-if="row.quick?.mode === 'locked'" class="hud-row" data-testid="hud-quick-upgrade">
@@ -155,7 +237,22 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
           <i v-for="n in row.queue.slotsMax" :key="n" :class="{ on: n <= row.queue.slotsUsed, cur: n === 1 && row.queue.slotsUsed > 0 }" />
         </span>
       </div>
-    </template>
+    </div>
+    <div v-if="army?.length" ref="armyEl" class="hud-slot" data-testid="hud-army">
+      <!-- One line per army: the owner dot, its unit chips and, on the march, the time left in gold with the bar under it. -->
+      <div v-for="line in army" :key="line.id" :class="line.march && !armyCompact ? 'hud-q' : 'hud-slot'" data-testid="hud-army-line">
+        <div class="hud-row hud-troops">
+          <i class="hud-dot" :style="{ background: line.color }" />
+          <span v-if="armyCompact" class="hud-num">{{ num(line.total) }}</span>
+          <template v-else>
+            <span v-for="chip in line.chips" :key="chip.unit" class="hud-chip"><UnitIcon :unit="chip.unit" /><span class="hud-num">{{ num(chip.count) }}</span></span>
+            <span v-if="line.more" class="hud-num hud-muted">{{ signed(line.more) }}</span>
+            <span v-if="line.march" class="hud-num hud-eta">{{ formatCountdown(line.march.secondsLeft) }}</span>
+          </template>
+        </div>
+        <div v-if="line.march && !armyCompact" class="hud-bar"><b :style="{ width: pct(line.march.progress) }" /></div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -208,6 +305,24 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
   padding-left: 6px;
   border-left: 1px solid rgba(255, 255, 255, 0.12);
 }
+/* One row of `rows` (some draw two or more lines, with the rows' own gap between them), or the army block. A dropped row leaves
+   the flow but keeps its size, so it is still measured. */
+.hud-slot {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+.hud-slot--dropped {
+  position: absolute;
+  visibility: hidden;
+}
+.hud-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.hud-eta { color: #ffc55c; font-weight: 600; }
 .hud-q { display: grid; gap: 3px; min-width: 104px; }
 .hud-pips { display: inline-flex; gap: 2px; }
 .hud-pips i {

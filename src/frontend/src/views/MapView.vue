@@ -522,6 +522,7 @@ const armyOverlayData = computed<ArmyOverlayData>(() => {
     // the army, its land units are passengers), flag for a land army — the
     // same classification dispatch relies on.
     isFleet: isFleetArmy(a),
+    stacks: a.stacks,
     // The backend's own figure: best-sighted unit type plus the home settlement's Ravens.
     visionRadius: a.visionRadius,
     // An `atHome`/`supporting` army has no movement at all and keeps sitting on its authoritative hex.
@@ -2208,8 +2209,8 @@ useQuickUpgradeInput({
       </template>
     </TopBar>
     <template v-if="mode === 'settlement'">
-      <!-- Over the map, under every panel: one marker per own building (dial + docked box) and the switch that hides them. -->
-      <BuildingHudLayer :renderer="canvasRef?.renderer" @update:hovering="hudHovering = $event">
+      <!-- Over the map, under every panel: one marker per own building (dial + docked box), the armies' lines and pills, and the switch that hides them. -->
+      <BuildingHudLayer :renderer="canvasRef?.renderer" :armies="armyOverlayData.armies" @update:hovering="hudHovering = $event">
         <template v-if="isMobile" #phone-corner>
           <ReportsChip v-if="showReportsChip" />
           <MessagesChip v-if="showMessagesChip" />
