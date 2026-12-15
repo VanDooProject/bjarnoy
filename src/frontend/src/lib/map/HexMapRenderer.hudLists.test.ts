@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HexMapRenderer } from './HexMapRenderer';
 import { WorldModel } from './WorldModel';
 
@@ -25,6 +25,24 @@ describe('HexMapRenderer.setHudListObserver', () => {
     r.setConstructionDials([{ coord: hex, startMs: null, endMs: null, state: 'pending', queuePosition: null }]);
     r.rejectConstructionDial({ q: 5, r: 0 });
     expect(seen).toEqual([1, 2]);
+  });
+
+  it('reports a played-out refusal dropped in the frame, and stays quiet when nothing was replaced', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const r = renderer();
+      r.rejectConstructionDial(hex);
+      const seen: number[] = [];
+      r.setHudListObserver(() => seen.push(r.constructionDialList.length));
+      const prune = () => (r as unknown as { pruneConstructionDials: () => void }).pruneConstructionDials();
+      prune();
+      expect(seen).toEqual([]);
+      vi.setSystemTime(1_000_000 + 1600);
+      prune();
+      expect(seen).toEqual([0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tells nobody once the observer is cleared', () => {

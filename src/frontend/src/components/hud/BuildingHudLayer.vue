@@ -92,8 +92,8 @@ export interface BuildingHudRenderer {
   /** The markers playing the blocked-upgrade animation (a quick upgrade hit a building that cannot be upgraded now). Replaced on every change. */
   readonly blockedMarkerList: readonly BlockedMarker[];
   /**
-   * Called as soon as an order, a refusal or a blocked quick upgrade replaced one of the two lists above, between map frames
-   * too: a refusal's animation is timed from its own moment, and the next frame can be a second away on a paced map.
+   * Called as soon as one of the two lists above was replaced, between map frames too: a refusal's animation is timed from its
+   * own moment, and the next frame can be a second away on a paced map. The layer reads the lists only then (and when it attaches).
    */
   setHudListObserver(fn: (() => void) | null): void;
 }
@@ -593,8 +593,8 @@ let lastBlockedList: readonly BlockedMarker[] | null = null;
 
 /**
  * Takes over the renderer's construction dials and blocked markers when either list was replaced. Runs when the renderer reports
- * a change (`setHudListObserver`), so a refusal's animation starts on time, and from every map frame (`tick`) for the dials the
- * renderer drops in its own frame once they have played.
+ * a change (`setHudListObserver`), so a refusal's animation starts the moment it was refused, not at the next map frame, and once
+ * when the layer attaches to a renderer.
  */
 function syncLists() {
   const renderer = props.renderer;
@@ -619,7 +619,6 @@ function tick() {
     setMouseHovering(false);
     return;
   }
-  syncLists();
   if (tapKey !== null && nowMs - tapAtMs >= DIAL_TAP_REVEAL_MS) tapKey = null;
   // Nothing to place (the landing page without an order, building info off and no dial): no layout read in the map's frame.
   if (placeables.value.length === 0) {
@@ -872,6 +871,7 @@ onMounted(() => {
   props.renderer?.setPointerTarget(pointerTarget);
   props.renderer?.setFrameObserver(tick);
   props.renderer?.setHudListObserver(syncLists);
+  syncLists();
   props.renderer?.setSettlementBadgeCovered(badgeCovered.value);
 });
 // The settlement badges give way to the markers while those are wanted (the same moment they start to show, so the fades overlap).
@@ -890,6 +890,7 @@ watch(
     next?.setPointerTarget(pointerTarget);
     next?.setFrameObserver(tick);
     next?.setHudListObserver(syncLists);
+    syncLists();
     next?.setSettlementBadgeCovered(badgeCovered.value);
   },
 );
