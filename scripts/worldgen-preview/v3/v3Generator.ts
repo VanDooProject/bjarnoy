@@ -2,6 +2,7 @@
 // Plain functions over one island's tiles and terrain, no DOM and no I/O, so the module can move into
 // src/frontend/src/lib/map once the variants are settled. Not byte-identical with anything yet.
 import { hash2, valueNoise } from '../../../src/frontend/src/lib/map/worldGenerator';
+import { graphRivers } from './v3Rivers';
 import type { Terrain } from '../../../src/frontend/src/lib/map/types';
 
 export const DIRS: readonly [number, number][] = [
@@ -27,6 +28,31 @@ export interface V3Params {
   /** largest drawn lake size; tight ground falls back to smaller lakes down to 3 */
   lakeMax: number;
   mossPatchFallback: boolean;
+  /** 'walk': rounds 1–7 (field + meander walk, retraced for the delta cap); 'graph': round 8 one-pass network */
+  riverAlgo: 'walk' | 'graph';
+  /** graph: guide curve displacement as a share of the segment length */
+  meander: number;
+  /** graph: cost per squared hex of distance from the guide curve */
+  guideWeight: number;
+  /** graph: target preferences in hexes (a join or a lake inlet counts this much closer, a new mouth this much further) */
+  joinBonus: number;
+  lakeBonus: number;
+  mouthPenalty: number;
+  mouthSpacing: number;
+  maxReach: number;
+  deltaCap: number;
+  routeTries: number;
+  routeBudget: number;
+  bogEdgeCost: number;
+  meanderMin: number;
+  portFacing: number;
+  riverGapCost: number;
+  exploreCost: number;
+  maxDetour: number;
+  meanderPasses: number;
+  meanderRun: number;
+  meanderBig: number;
+  meanderGap: number;
   /** min beach distance for any bog tile (R7: more than 2 from sand and sea) */
   bogBeachMin: number;
   /** drainage costs */
@@ -66,6 +92,27 @@ export const V3_DEFAULTS: V3Params = {
   bogGap: 0,
   lakeMax: 10,
   mossPatchFallback: true,
+  riverAlgo: 'walk',
+  meander: 0.22,
+  guideWeight: 1,
+  joinBonus: 4,
+  lakeBonus: 8,
+  mouthPenalty: 10,
+  mouthSpacing: 6,
+  maxReach: 40,
+  deltaCap: 4,
+  routeTries: 6,
+  routeBudget: 20000,
+  bogEdgeCost: 6,
+  meanderMin: 2,
+  portFacing: 6,
+  riverGapCost: 3,
+  exploreCost: 100,
+  maxDetour: 1.6,
+  meanderPasses: 2,
+  meanderRun: 2,
+  meanderBig: 0.5,
+  meanderGap: 1,
   bogBeachMin: 3,
   drainageNoise: 1.5,
   valleyNoise: 9,
@@ -148,7 +195,7 @@ export function buildIsland(
   return { tiles, terrain, nb, coastal, springStarts, seed };
 }
 
-function hexDist(a: { q: number; r: number }, b: { q: number; r: number }): number {
+export function hexDist(a: { q: number; r: number }, b: { q: number; r: number }): number {
   const dq = a.q - b.q;
   const dr = a.r - b.r;
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
@@ -450,7 +497,7 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
 
 // ---------------------------------------------------------------- drainage field (one per island)
 
-class MinHeap {
+export class MinHeap {
   private k: number[] = [];
   private v: number[] = [];
   get size() {
@@ -657,7 +704,12 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
     }
   }
   const drySet = new Set(drySpots);
+  if (p.riverAlgo === 'graph') {
+    const g = graphRivers(isl, beach, bog, lakes, springs, p);
+    return { riverNext: g.riverNext, springs: g.starts, flow: g.flow, bog, lakes, mossPatches, outlets: g.outlets, mouths: g.mouths, drySpots: [], widen: g.widen };
+  }
   let riverNext = new Map<number, number>();
+  let widenTilesOut = new Set<number>();
   let flow = new Map<number, number>();
   let riverStarts: number[] = [];
   let outletsUsed: number[] = [];
@@ -762,7 +814,22 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
       return -1;
     };
 
+    // a stream reaching a bog widens first (river-generation.md, Widen: a Straight tile, stream in, river out, in the
+    // second half of the stream run): a bog creek has a river's profile. Returns the path index of the widening tile, or -1
+    const widenAt = (path: number[], next: number): number => {
+      const run = [...path, next];
+      for (let i = run.length - 2; i >= Math.max(1, Math.floor((run.length - 1) / 2)); i--) {
+        const a = dirOf(run[i - 1]!, run[i]!);
+        const b = dirOf(run[i]!, run[i + 1]!);
+        if (a >= 0 && a === b && !onMoss(run[i]!)) return i;
+      }
+      return -1;
+    };
+    const widenTiles = new Set<number>();
+    let pendingWiden = -1;
+
     const walk = (start: number, rng: number, steer: boolean): number[] | null => {
+      pendingWiden = -1;
       D = lakeOf.has(start) ? dist : pull;
       const leftLake = new Set<number>();
       const path = [start];
@@ -841,6 +908,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
           if (isl.coastal[j] && !field.outlets.includes(j)) continue;
           if (!Number.isFinite(D[j]!) && !field.outlets.includes(j)) continue;
           if (onMoss(j) && !creekOk(j, d, onPath)) continue;
+          if (onMoss(j) && !onMoss(cur) && pendingWiden < 0 && !lakeOf.has(path[0]!) && widenAt(path, j) < 0) continue;
           // never beside its own earlier course (except the last two tiles)
           let selfTouch = false;
           for (let e = 0; e < 6; e++) {
@@ -876,6 +944,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
           }
         }
         if (best < 0) return null;
+        if (onMoss(best) && !onMoss(cur) && pendingWiden < 0 && !lakeOf.has(path[0]!)) pendingWiden = widenAt(path, best);
         path.push(best);
         onPath.add(best);
         cur = best;
@@ -929,6 +998,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
       const path = walk(s, isl.seed, true) ?? walk(s, isl.seed, false);
       if (!path || path.length < 3) continue;
       const sink = hash2(isl.tiles[s]!.q, isl.tiles[s]!.r, isl.seed + 131) < p.sinkChance && path.some((t) => lakeOf.has(t));
+      if (pendingWiden >= 0) widenTiles.add(path[pendingWiden]!);
       commit(path, sink);
     }
     // spawns: lakes no river reached may start one
@@ -945,6 +1015,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
     }
 
     outletsUsed = field.outlets;
+    widenTilesOut = widenTiles;
     const per = new Map<number, number[]>();
     for (const sp of riverStarts) {
       let x = sp;
@@ -984,5 +1055,14 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
   }
   const mouths = new Set<number>();
   for (const [t, nx] of riverNext) if (nx < 0 && isl.coastal[t]) mouths.add(t);
-  return { riverNext, springs: riverStarts, flow, bog, lakes, mossPatches, outlets: outletsUsed, mouths: [...mouths], drySpots };
+  // width: everything below a widening tile is river (flow shown as at least 2)
+  const shown = new Map(flow);
+  for (const w of widenTilesOut) {
+    let x = riverNext.get(w) ?? -1;
+    for (let g = 0; g < isl.tiles.length && x >= 0; g++) {
+      shown.set(x, Math.max(2, shown.get(x) ?? 0));
+      x = riverNext.get(x) ?? -1;
+    }
+  }
+  return { riverNext, springs: riverStarts, flow: shown, bog, lakes, mossPatches, outlets: outletsUsed, mouths: [...mouths], drySpots, widen: [...widenTilesOut] };
 }

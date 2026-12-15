@@ -18,12 +18,14 @@ const R4A = { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing
 const R4B = { ...R4A, cellSpacing: 12, mossRadius: 2 };
 const R6 = { ...R4B, dryPull: 150, mossCost: 4, lakePull: 120 };
 const SPREAD = { ...R6, bogLayout: 'spread' as const, bogGap: 2, lakeMax: 6, mossRadius: 3, mossPatchFallback: false };
+const D7 = { ...SPREAD, cellSpacing: 10, tilesPerSpring: 170 };
+const G = { ...D7, riverAlgo: 'graph' as const };
 const VARIANTS: { id: string; label: string; note: string; params: V3Params }[] = [
-  { id: 'a', label: 'V3 A: round 6 A + creek rule', note: 'lattice bogs (cells 12); water on moss only as straight creeks into or out of a lake', params: { ...R6 } },
-  { id: 'b', label: 'V3 B: spread bogs, 10 apart', note: 'farthest-point bogs over usable ground, 2 clear hexes between bogs, lakes 3–6', params: { ...SPREAD, cellSpacing: 10 } },
-  { id: 'c', label: 'V3 C: spread bogs, 8 apart', note: 'as B, denser', params: { ...SPREAD, cellSpacing: 8 } },
-  { id: 'd', label: 'V3 D: B + more rivers', note: 'one spring per 170 land hexes (was 250)', params: { ...SPREAD, cellSpacing: 10, tilesPerSpring: 170 } },
-  { id: 'e', label: 'V3 E: C + more rivers', note: 'one spring per 170 land hexes', params: { ...SPREAD, cellSpacing: 8, tilesPerSpring: 170 } },
+  { id: 'd7', label: 'Round 7 D (walk)', note: 'the chosen round 7 variant, for comparison', params: { ...D7 } },
+  { id: 'a', label: 'Network A', note: 'one pass; shortest real-cost path, then 2 bend passes (runs of 2+, half of them 2 hexes wide)', params: { ...G } },
+  { id: 'b', label: 'Network B: more lakes', note: 'as A; lake inlet counts 16 cheaper, new mouth 14 dearer', params: { ...G, lakeBonus: 16, mouthPenalty: 14 } },
+  { id: 'c', label: 'Network C: calmer', note: 'one bend pass, runs of 3+, mostly 1 hex wide', params: { ...G, meanderPasses: 1, meanderRun: 3, meanderBig: 0.25 } },
+  { id: 'd', label: 'Network D: wilder', note: '3 bend passes, bends right after each other', params: { ...G, meanderPasses: 3, meanderGap: 0, meanderBig: 0.7 } },
 ];
 
 interface PanelOut {
@@ -134,6 +136,8 @@ function stats(isl: IslandInput, w: IslandWater & { drySpots?: number[] }, beach
     'bog share of land': `${((bogTiles * 100) / land).toFixed(1)}%`,
     'lakes: river / still / spawn / sink': `${roles.river} / ${roles.still} / ${roles.spawn} / ${roles.sink}`,
     'moss patches (no water)': w.mossPatches,
+    'widening tiles (stream to river before a bog)': (w as { widen?: number[] }).widen?.length ?? '–',
+    'streams on moss (must be 0)': [...w.riverNext.keys()].filter((t) => (w.bog.get(t) === 'moss' || w.bog.get(t) === 'shore') && (w.flow.get(t) ?? 0) < 2).length,
     ...(w.drySpots ? { 'dry spots with a river / all': `${w.drySpots.filter((x) => w.riverNext.has(x)).length} / ${w.drySpots.length}` } : {}),
     'distance to moss p50 / p95': greenLand ? `${pct(green, 0.5)} / ${unreached / greenLand > 0.05 ? '∞' : pct(green, 0.95)}` : '–',
     'green land > 12 from moss': greenLand ? `${((farFromMoss * 100) / greenLand).toFixed(0)}%` : '–',
