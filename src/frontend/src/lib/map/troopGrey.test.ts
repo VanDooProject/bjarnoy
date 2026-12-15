@@ -9,11 +9,18 @@ import {
   greyMatrix,
   groupMeta,
   legBlend,
+  unitFrameMeta,
   type UnitFigureMeta,
 } from './troopGrey';
 
 // A single spearman facing E, as the sandbox pack measured it.
 const ONE_SPEARMAN: UnitFigureMeta = { feet: [103.5, 181], box: [95, 152, 112, 190] };
+
+describe('unitFrameMeta', () => {
+  it("stands a frame's figures on the anchor, in the atlas's box", () => {
+    expect(unitFrameMeta([95, 158, 105, 190])).toEqual({ feet: [100, 186], box: [95, 158, 105, 190] });
+  });
+});
 
 describe('groupMeta', () => {
   it('is the frame itself for one unmoved part', () => {

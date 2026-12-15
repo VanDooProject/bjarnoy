@@ -27,12 +27,21 @@ const FACE_H = 92;
 /** How much the top face squashes a circle on the ground: its height over its width. */
 export const FACE_SQUASH = FACE_H / FRAME_W;
 
-/** A unit frame's figures (`bjarnoy.unit` in the atlas manifest): their box and the mean of each pixel column's lowest figure pixel. */
+/** A unit frame's figures (`unitFrameMeta`): where they stand and the box round them. */
 export interface UnitFigureMeta {
-  /** [x, y]: the box's centre column and the feet line. */
+  /** [x, y]: where the figures stand (for a group, `groupMeta`: its box's centre column and the feet line). */
   feet: [number, number];
   /** [x0, y0, x1, y1], exclusive of x1/y1 like PIL's getbbox. */
   box: [number, number, number, number];
+}
+
+/**
+ * A unit frame's figures: the box round them (the atlas's `bjarnoy.unit.box`), standing on the anchor. A squad's first figure and a
+ * cart unit's first machine stand on the hex centre (3D_assets `unit_lib.LATTICE`, the first of `build_landunits.py`'s machine places),
+ * and a bigger squad is grouped round it.
+ */
+export function unitFrameMeta(box: UnitFigureMeta['box']): UnitFigureMeta {
+  return { feet: [UNIT_ANCHOR.x, UNIT_ANCHOR.y], box: [...box] };
 }
 
 /** An ellipse in frame pixels. */
@@ -45,7 +54,7 @@ export interface FrameEllipse {
 
 /**
  * The figures of several frames drawn as one group, each frame moved by (dx, dy) frame px (a mixed army's triangle): one box round
- * all of them, its centre column, and their feet lines averaged by width (the mean of each column's lowest pixel, as for one frame).
+ * all of them, its centre column, and their feet lines averaged by their boxes' widths.
  */
 export function groupMeta(parts: ReadonlyArray<{ meta: UnitFigureMeta; dx: number; dy: number }>): UnitFigureMeta {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];

@@ -141,3 +141,8 @@ export function figureCamera(direction: { x: number; y: number } | null, tileW: 
 export function unitFrameName(family: string, camera: TileOrientation, tier: SquadTier, banner: boolean): string {
   return `${family}_${camera}_level${String(tier).padStart(3, '0')}_variant${banner ? '001' : '000'}`;
 }
+
+/** The plain squad's frame (`variant000`) of a figure frame with its banner bearer; any other name as it is. */
+export function plainFrameName(name: string): string {
+  return name.replace(/_variant001$/, '_variant000');
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isoGridPosition } from '../hex/geometry';
 import { TILE_H, TILE_W } from './HexMapRenderer';
-import { armyFigures, figureCamera, MIXED_SLOTS, partOffset, squadTier, STANDING_CAMERA, unitFrameName } from './unitFigures';
+import { armyFigures, figureCamera, MIXED_SLOTS, partOffset, plainFrameName, squadTier, STANDING_CAMERA, unitFrameName } from './unitFigures';
 
 describe('armyFigures', () => {
   const families = (stacks: { unit: string; count: number }[]) => armyFigures(stacks).map((p) => [p.family, p.slot, p.leader]);
@@ -85,6 +85,13 @@ describe('armyFigures', () => {
     expect(armyFigures([{ unit: 'snekkja', count: 3 }])).toEqual([]);
     expect(armyFigures([{ unit: 'spearman', count: 0 }])).toEqual([]);
     expect(armyFigures([])).toEqual([]);
+  });
+});
+
+describe('plainFrameName', () => {
+  it("names a banner frame's plain twin and leaves a plain frame as it is", () => {
+    expect(plainFrameName('thrall_E_level003_variant001')).toBe('thrall_E_level003_variant000');
+    expect(plainFrameName('thrall_E_level003_variant000')).toBe('thrall_E_level003_variant000');
   });
 });
 

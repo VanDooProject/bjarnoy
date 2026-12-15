@@ -10,6 +10,7 @@
 import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { neighbors, type AxialCoord } from '../hex/coords';
 import { loadAtlasCategory } from './atlas';
+import { plainFrameName } from './unitFigures';
 import { isoGridPosition, isoTopPoints } from '../hex/geometry';
 import {
   GREY_GROUND_VALUE,
@@ -18,6 +19,7 @@ import {
   discProfileAlpha,
   greyCircle,
   greyMatrix,
+  unitFrameMeta,
   type FrameEllipse,
   type UnitFigureMeta,
 } from './troopGrey';
@@ -55,14 +57,18 @@ export interface UnitFigureAtlas {
   frame(name: string): { texture: Texture; meta: UnitFigureMeta } | undefined;
 }
 
-/** Loads the `units` atlas category (3D_assets `scripts/build_atlas.py`). */
+/**
+ * Loads the `units` atlas category (3D_assets `scripts/build_atlas.py`). A frame it does not have is undefined: the army keeps its flag.
+ * A banner frame (`variant001`) is sized by its plain twin's box, so the grey spot and the ring keep their size when an army is
+ * selected and its banner bearer shows.
+ */
 export async function loadUnitFigureAtlas(): Promise<UnitFigureAtlas> {
   const atlas = await loadAtlasCategory('units');
   return {
     frame(name) {
       const texture = atlas.textures[name];
-      const meta = atlas.frameMeta[name]?.unit;
-      return texture && meta ? { texture, meta } : undefined;
+      const box = atlas.frameMeta[plainFrameName(name)]?.unit?.box;
+      return texture && box ? { texture, meta: unitFrameMeta(box) } : undefined;
     },
   };
 }
