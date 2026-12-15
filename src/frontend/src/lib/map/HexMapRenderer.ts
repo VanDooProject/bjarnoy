@@ -141,7 +141,17 @@ import { LongPressTracker } from './longPress';
 import { animationPreference } from '../perf/animationPreference';
 import { prefersReducedMotion } from '../motion';
 import { antialiasPreference } from '../perf/antialiasPreference';
-import { advanceClipFrame, clipTimingOf, phasedStart, sharedClockPlayback, swayPeriodOffset } from './clipPlayback';
+import {
+  actionScheduleFor,
+  actionStart,
+  advanceActionFrame,
+  advanceClipFrame,
+  clipTimingOf,
+  phasedStart,
+  sharedClockPlayback,
+  swayPeriodOffset,
+  type ActionSchedule,
+} from './clipPlayback';
 import { hash2 } from './worldGenerator';
 import { realmColor, RIVAL_REALM_COLOR } from './realmColours';
 import { badgeScreenRect, MapLabelOverlay } from './mapLabelOverlay';
@@ -388,6 +398,9 @@ function createSpriteLayer(): SpriteLayer {
 const TILE_ANIM_PHASE_SALT = 40503;
 /** Salt of the second per-tile hash that sets an action loop's start phase, so neighbouring workers do not move in step with each other or with their tile's ambient loop. */
 const TILE_ACTION_PHASE_SALT = 61417;
+/** Salts of the per-tile hashes behind an action loop's `ActionSchedule`: how often the building idles, and its per-cycle draws. */
+const TILE_ACTION_IDLE_SALT = 72931;
+const TILE_ACTION_SEED_SALT = 83357;
 
 /** One hex's live `buildings-anim` playback state — see `syncTopAnim`/`advanceTopAnimations`. */
 interface TopAnimState {
@@ -411,9 +424,10 @@ interface TopAnimState {
   /**
    * The clip's action loop (`clip.action`, 3D_assets README "Two loops"): a third sprite above `overlay` cycling through the
    * action parts' frames on a clock of its own (`playedMs`/`frame` here, started at its own phase), pooled in `topOverlayPool`
-   * like `overlay`. Absent when the clip has no action loop.
+   * like `overlay`, on the building's own `schedule` (random idle cycles and per-cycle delays, `clipPlayback.ts`). `held` (the
+   * building stands outside its realm) keeps it on frame 0, the idle pose. Absent when the clip has no action loop.
    */
-  action?: { sprite: Sprite; frame: number; playedMs: number };
+  action?: { sprite: Sprite; frame: number; playedMs: number; schedule: ActionSchedule; held: boolean };
 }
 
 /** The overlay sprites of a top animation, bottom to top: the ambient frame's, then the action frame's. */
@@ -5840,6 +5854,8 @@ export class HexMapRenderer {
       coord: AxialCoord;
       crop?: { nativeY: number; nativeH: number };
       anim?: TileAnimClip;
+      /** Hold the clip's action loop on its idle frame: the building stands outside its realm and does not work. */
+      actionHeld?: boolean;
     };
     const baseEntries = new Map<string, Entry>();
     const topEntries = new Map<string, Entry>();
@@ -5917,7 +5933,10 @@ export class HexMapRenderer {
         topEntries.set(key, { texture: plan.top, coord: c, crop: giantCrop(plan.top.height) });
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
-        if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
+        if (top) {
+          const anim = plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined;
+          topEntries.set(key, { texture: top, coord: c, anim, actionHeld: plan.tile.buildingOutsideRealm === true });
+        }
       }
       // A river hex has never counted as drawn here (its own top is the river's).
       if (plan.kind !== 'river') fogPerfStats.terrainDrawnCount++;
@@ -6265,12 +6284,12 @@ export class HexMapRenderer {
     // where the whole sprite would have.
     entries: Map<
       string,
-      { texture: Texture; coord: AxialCoord; crop?: { nativeY: number; nativeH: number }; anim?: TileAnimClip }
+      { texture: Texture; coord: AxialCoord; crop?: { nativeY: number; nativeH: number }; anim?: TileAnimClip; actionHeld?: boolean }
     >,
   ) {
     const isTopLayer = layer === this.terrainTop;
     const transition = this.pendingTransition;
-    for (const [key, { texture, coord, crop, anim }] of entries) {
+    for (const [key, { texture, coord, crop, anim, actionHeld }] of entries) {
       let sprite = layer.active.get(key);
       const isNew = !sprite;
       // Snapshot this hex's *previous* frame — texture, box, overlay — before
@@ -6292,7 +6311,7 @@ export class HexMapRenderer {
         layer.active.set(key, sprite);
       }
       if (isTopLayer) {
-        this.syncTopAnim(key, sprite, anim, texture, coord);
+        this.syncTopAnim(key, sprite, anim, texture, coord, actionHeld === true);
       } else {
         sprite.texture = texture;
       }
@@ -6501,7 +6520,7 @@ export class HexMapRenderer {
    * legacy, non-overlay clip needs no second sprite at all — `sprite` itself
    * still cycles through full frames exactly as before.
    */
-  private syncTopAnim(key: string, sprite: Sprite, anim: TileAnimClip | undefined, staticTexture: Texture, coord: AxialCoord) {
+  private syncTopAnim(key: string, sprite: Sprite, anim: TileAnimClip | undefined, staticTexture: Texture, coord: AxialCoord, actionHeld = false) {
     const existing = this.topAnimState.get(key);
     if (!anim) {
       if (existing) this.releaseTopAnim(key);
@@ -6511,6 +6530,7 @@ export class HexMapRenderer {
     if (existing && existing.clip === anim) {
       existing.sprite = sprite;
       if (anim.rest) sprite.texture = anim.rest;
+      if (existing.action) existing.action.held = actionHeld;
       return;
     }
     // A new clip replaces whatever this hex's top was showing before —
@@ -6540,13 +6560,17 @@ export class HexMapRenderer {
     // do not move in step.
     let action: TopAnimState['action'];
     if (anim.action && anim.rest !== undefined && anim.action.textures.length > 0) {
-      const actionStart = phasedStart(
-        clipTimingOf({ ...anim.action, frameRects: anim.action.textures }),
-        hash2(col, row, TILE_ACTION_PHASE_SALT),
+      const actionTiming = clipTimingOf({ ...anim.action, frameRects: anim.action.textures });
+      const schedule = actionScheduleFor(
+        actionTiming,
+        hash2(col, row, TILE_ACTION_IDLE_SALT),
+        Math.floor(hash2(col, row, TILE_ACTION_SEED_SALT) * 0x7fffffff),
       );
+      const begin = actionStart(actionTiming, schedule, hash2(col, row, TILE_ACTION_PHASE_SALT));
+      const frame = actionHeld ? 0 : begin.frame;
       const actionSprite = this.topOverlayPool.pop() ?? new Sprite();
-      actionSprite.texture = anim.action.textures[actionStart.frame]!;
-      action = { sprite: actionSprite, frame: actionStart.frame, playedMs: actionStart.playedMs };
+      actionSprite.texture = anim.action.textures[frame]!;
+      action = { sprite: actionSprite, frame, playedMs: begin.playedMs, schedule, held: actionHeld };
     }
     this.topAnimState.set(key, { clip: anim, sprite, frame: start.frame, playedMs: start.playedMs, overlay, action });
   }
@@ -6555,10 +6579,16 @@ export class HexMapRenderer {
   private advanceTopAnimations(deltaMs: number) {
     this.animClockMs += deltaMs;
     for (const state of this.topAnimState.values()) {
-      // The action loop runs on its own clock; its `pause` is held the same way as the ambient clip's.
+      // The action loop runs on its own clock and schedule (idle cycles, per-cycle delays), and stays on frame 0 while held.
       const action = state.clip.action;
       if (state.action && action) {
-        const actionFrame = advanceClipFrame(clipTimingOf({ ...action, frameRects: action.textures }), state.action, deltaMs);
+        const actionFrame = advanceActionFrame(
+          clipTimingOf({ ...action, frameRects: action.textures }),
+          state.action.schedule,
+          state.action,
+          deltaMs,
+          state.action.held,
+        );
         if (actionFrame !== undefined) state.action.sprite.texture = action.textures[actionFrame]!;
       }
       if (state.clip.textures.length === 0) continue;
