@@ -7,7 +7,7 @@
 // (leave price of the hex left + enter price of the hex entered) / 2. `rules` always comes from the backend
 // (`WorldResponse.movement`), never a hardcoded literal here, so this and the
 // server can't quietly drift apart — see hexPath.golden.test.ts.
-import { coordKey, hexDistance, hexLine, neighbors, type AxialCoord } from '../hex/coords';
+import { coordKey, hexDistance, hexLine, neighbors, NEIGHBOR_DIRS, type AxialCoord } from '../hex/coords';
 import type { Terrain } from './types';
 
 export interface MovementRules {
@@ -165,7 +165,9 @@ class MinHeap<T, P = number> {
     while (i > 0) {
       const parent = (i - 1) >> 1;
       if (!this.less(this.items[i].priority, this.items[parent].priority)) break;
-      [this.items[parent], this.items[i]] = [this.items[i], this.items[parent]];
+      const tmp = this.items[parent];
+      this.items[parent] = this.items[i];
+      this.items[i] = tmp;
       i = parent;
     }
   }
@@ -184,7 +186,9 @@ class MinHeap<T, P = number> {
         if (l < this.items.length && this.less(this.items[l].priority, this.items[smallest].priority)) smallest = l;
         if (r < this.items.length && this.less(this.items[r].priority, this.items[smallest].priority)) smallest = r;
         if (smallest === i) break;
-        [this.items[smallest], this.items[i]] = [this.items[i], this.items[smallest]];
+        const tmp = this.items[smallest];
+        this.items[smallest] = this.items[i];
+        this.items[i] = tmp;
         i = smallest;
       }
     }
@@ -377,21 +381,26 @@ function* aStar(
   const clock = stepClock();
   if (!(yield* reverseProbeMayReach(from, to, step, qMin, qMax, rMin, rMax, clock))) return null;
 
+  // Search-internal maps use numeric box-local keys (the search never leaves the box); a string key per hex cost ~20 µs a hex.
+  const H = rMax - rMin + 1;
   const open = new MinHeap<AxialCoord, OpenKey>(openKeyLess);
-  const g = new Map<string, number>([[coordKey(from), 0]]);
-  const cameFrom = new Map<string, AxialCoord>();
-  const closed = new Set<string>();
+  const fromIdx = (from.q - qMin) * H + (from.r - rMin);
+  const g = new Map<number, number>([[fromIdx, 0]]);
+  const cameFrom = new Map<number, number>();
+  const closed = new Set<number>();
   open.push(from, openKey(from, 0, from, to));
   let expanded = 0;
 
   for (let current = open.pop(); current; current = open.pop()) {
-    const currentKey = coordKey(current);
-    if (closed.has(currentKey)) continue;
-    closed.add(currentKey);
+    const currentIdx = (current.q - qMin) * H + (current.r - rMin);
+    if (closed.has(currentIdx)) continue;
+    closed.add(currentIdx);
 
     if (current.q === to.q && current.r === to.r) {
       const path = [current];
-      for (let k = cameFrom.get(currentKey); k; k = cameFrom.get(coordKey(k))) path.push(k);
+      for (let k = cameFrom.get(currentIdx); k !== undefined; k = cameFrom.get(k)) {
+        path.push({ q: Math.floor(k / H) + qMin, r: (k % H) + rMin });
+      }
       return yield* smooth(path.reverse(), step, clock);
     }
     if (++expanded > MAX_EXPANDED_NODES) return null;
@@ -400,17 +409,22 @@ function* aStar(
       clock.reset();
     }
 
-    for (const n of neighbors(current)) {
-      if (n.q < qMin || n.q > qMax || n.r < rMin || n.r > rMax) continue;
-      const nKey = coordKey(n);
-      if (closed.has(nKey)) continue;
+    const gCurrent = g.get(currentIdx)!;
+    for (let d = 0; d < NEIGHBOR_DIRS.length; d++) {
+      const dir = NEIGHBOR_DIRS[d]!;
+      const nq = current.q + dir.q;
+      const nr = current.r + dir.r;
+      if (nq < qMin || nq > qMax || nr < rMin || nr > rMax) continue;
+      const nIdx = (nq - qMin) * H + (nr - rMin);
+      if (closed.has(nIdx)) continue;
+      const n: AxialCoord = { q: nq, r: nr };
       const cost = step(current, n);
       if (cost === null) continue;
-      const tentative = g.get(currentKey)! + cost;
-      const existing = g.get(nKey);
+      const tentative = gCurrent + cost;
+      const existing = g.get(nIdx);
       if (existing !== undefined && tentative >= existing) continue;
-      g.set(nKey, tentative);
-      cameFrom.set(nKey, current);
+      g.set(nIdx, tentative);
+      cameFrom.set(nIdx, currentIdx);
       open.push(n, openKey(n, tentative, from, to));
     }
   }
@@ -477,7 +491,8 @@ function* reverseProbeMayReach(
   rMax: number,
   clock: StepClock,
 ): Generator<void, boolean, void> {
-  const seen = new Set<string>([coordKey(to)]);
+  const H = rMax - rMin + 1;
+  const seen = new Set<number>([(to.q - qMin) * H + (to.r - rMin)]);
   const queue: AxialCoord[] = [to];
   for (let i = 0; i < queue.length; i++) {
     if (clock.due()) {
@@ -485,11 +500,16 @@ function* reverseProbeMayReach(
       clock.reset();
     }
     const cur = queue[i]!;
-    for (const n of neighbors(cur)) {
-      if (n.q < qMin || n.q > qMax || n.r < rMin || n.r > rMax) continue;
-      const k = coordKey(n);
-      if (seen.has(k) || step(n, cur) === null) continue;
-      if (n.q === from.q && n.r === from.r) return true;
+    for (let d = 0; d < NEIGHBOR_DIRS.length; d++) {
+      const dir = NEIGHBOR_DIRS[d]!;
+      const nq = cur.q + dir.q;
+      const nr = cur.r + dir.r;
+      if (nq < qMin || nq > qMax || nr < rMin || nr > rMax) continue;
+      const k = (nq - qMin) * H + (nr - rMin);
+      if (seen.has(k)) continue;
+      const n: AxialCoord = { q: nq, r: nr };
+      if (step(n, cur) === null) continue;
+      if (nq === from.q && nr === from.r) return true;
       seen.add(k);
       if (seen.size >= REVERSE_PROBE_NODES) return true;
       queue.push(n);
