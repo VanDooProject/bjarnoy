@@ -159,6 +159,13 @@ const GOLD = 0xffc55c;
 /** The send picker (ArmyOverlayMarker.pick): how faded an army that cannot go is drawn, the radius of the ring round a marker and of its tap target. */
 const PICK_FADED_ALPHA = 0.35;
 const PICK_RING_RADIUS = 24;
+/**
+ * Fade on point (docs/design/ship-movement.md §4): how far the top of an occupied building or forest hex fades while its army is
+ * pointed at or selected, so the figures it hides show, and the ease's time constant (ms) both ways.
+ */
+const TROOP_TOP_FADE_ALPHA = 0.35;
+const TROOP_TOP_FADE_MS = 90;
+const NO_TROOP_TOP_FADES: ReadonlySet<string> = new Set();
 /** Time constant of the marker layer's fade under an open ring: the 0.25-per-frame ease it replaced, at 60 fps. */
 const MARKER_FADE_MS = 58;
 /** The furthest `frameHexes` zooms out, so the markers it frames stay tappable. */
@@ -2792,6 +2799,10 @@ export class HexMapRenderer {
   private hoveredArmyIds: string[] = [];
   /** Where the topmost hovered marker was when `onArmyHover` last reported it. */
   private hoveredArmyAt: { x: number; y: number } | null = null;
+  /** Touch and pen have no hover: the last tapped hex and the markers under that tap stand in for it in the fade on point. */
+  private tappedTroops: { key: string; armyIds: string[] } | null = null;
+  /** The tops faded for a troop figure (`syncTroopTopFades`), by hex key: their alpha now, until they are back at 1. */
+  private troopTopFades = new Map<string, number>();
   // Issue #94 "keep it poll-tolerant": per army, the world-space point its
   // marker is currently drawn at, plus which leg produced it. Interpolating a
   // frozen leg is already jump-free across polls (same inputs, same answer),
@@ -5072,6 +5083,7 @@ export class HexMapRenderer {
     const armyIds = this.armiesAt(screen, 'all');
     // A tap on an HTML marker (the building HUD's dial or box) means the hex it belongs to, not the one it is drawn over.
     const { coord } = this.hexAtPointer(screen);
+    if (e.pointerType !== 'mouse') this.tappedTroops = { key: coordKey(coord), armyIds };
     const tile = this.options.worldModel.getTile(coord.q, coord.r);
     // Issue #16 "ring menu on click of tile": the ring anchors on the
     // clicked hex's own screen centre (same point the hover tooltip anchors
@@ -6702,6 +6714,8 @@ export class HexMapRenderer {
       this.topOverlayPool.push(existing.overlay);
     }
     const overlay = anim.rest !== undefined ? (this.topOverlayPool.pop() ?? new Sprite()) : undefined;
+    // A pooled overlay may have been faded for a troop figure (`syncTroopTopFades`); a new clip starts opaque.
+    if (overlay) overlay.alpha = 1;
     // Every tile gets its own deterministic phase `h` so identical animated tiles (all sawmills' wheels) are visibly out of step.
     // A shared-clock clip (terrain wind sway) joins the global clock mid-cycle so neighbouring tiles stay in phase; it shifts by its map column
     // (the integer `col` isoGridPosition places the tile by) so the gust wave is continuous across tiles, plus whole sway periods (see
@@ -7906,6 +7920,38 @@ export class HexMapRenderer {
     };
   }
 
+  /**
+   * Whether `army`, drawn as figures on `hex`, fades that hex's top (fade on point): a building or forest hex, with the mouse on the hex
+   * or on the army's marker, the last tap there on a phone, or the army selected.
+   */
+  private troopPointedAt(army: ArmyOverlayMarker, hex: AxialCoord): boolean {
+    if (!this.troopGroundAt(hex).shaded) return false;
+    const key = coordKey(hex);
+    const tap = this.tappedTroops;
+    return (
+      army.selected || key === this.hoveredKey || this.hoveredArmyIds.includes(army.id) || (!!tap && (tap.key === key || tap.armyIds.includes(army.id)))
+    );
+  }
+
+  /**
+   * Eases the top of every hex in `faded` (its sprite and an overlay clip's parts) towards `TROOP_TOP_FADE_ALPHA`, and every top faded
+   * before back to 1, where it is dropped. A top still fading in from a rebuild's transition keeps that fade's alpha.
+   */
+  private syncTroopTopFades(faded: ReadonlySet<string>) {
+    for (const key of faded) if (!this.troopTopFades.has(key)) this.troopTopFades.set(key, 1);
+    if (this.troopTopFades.size === 0) return;
+    const deltaMs = clampAnimationDeltaMs(this.app?.ticker.deltaMS ?? 0);
+    for (const [key, current] of this.troopTopFades) {
+      const alpha = easeAlpha(current, faded.has(key) ? TROOP_TOP_FADE_ALPHA : 1, deltaMs, TROOP_TOP_FADE_MS);
+      const sprite = this.terrainTop.active.get(key);
+      if (sprite && !this.fadeIns.has(sprite)) sprite.alpha = alpha;
+      const overlay = this.topAnimState.get(key)?.overlay;
+      if (overlay) overlay.alpha = alpha;
+      if (alpha === 1) this.troopTopFades.delete(key);
+      else this.troopTopFades.set(key, alpha);
+    }
+  }
+
   /** A hex's part in a squad's look: a building stands it at the front spot, a building or a forest gives it the ground shade. */
   private troopGroundAt(c: AxialCoord): { shaded: boolean; frontSpot: boolean } {
     const tile = this.options.worldModel.getTile(c.q, c.r);
@@ -8123,6 +8169,7 @@ export class HexMapRenderer {
       this.clearArmyStatic();
       this.syncArmyCullSources([]);
       this.troops.clear();
+      this.syncTroopTopFades(NO_TROOP_TOP_FADES);
       return;
     }
 
@@ -8193,6 +8240,7 @@ export class HexMapRenderer {
     const armyVisionSources: ArmyVisionSource[] = [];
     const armyVisionLegs: { hexes: AxialCoord[]; visionRadiusHexes: number }[] = [];
     const troopDraws: TroopFigureDraw[] = [];
+    const fadedTops = new Set<string>();
     for (const army of overlay.armies) {
       const point = this.resolveArmyPoint(army, now);
       // §1c: only a travelling army grants live vision — one standing at
@@ -8208,7 +8256,10 @@ export class HexMapRenderer {
       // An army drawn as figures is placed where its squad stands (the front spot on a building hex), so its tap target and rings
       // are on the figures.
       const troop = this.troopFigureOf(army, point);
-      if (troop) troopDraws.push(troop);
+      if (troop) {
+        troopDraws.push(troop);
+        if (this.troopPointedAt(army, troop.hex)) fadedTops.add(coordKey(troop.hex));
+      }
       const p = this.toScreen(troop ?? point);
       frame.armies.push({ id: army.id, x: p.x, y: p.y, interpolated: point.interpolated });
       const color = armyMarkerColor(army);
@@ -8297,6 +8348,7 @@ export class HexMapRenderer {
     }
 
     this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => this.terrainTop.active.get(coordKey(c)));
+    this.syncTroopTopFades(fadedTops);
     this.syncArmyHover(frame);
 
     // §1c: pushed every tick, independent of any mask fetch — see
