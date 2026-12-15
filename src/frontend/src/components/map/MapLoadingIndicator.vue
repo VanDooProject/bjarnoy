@@ -74,15 +74,17 @@ onUnmounted(clearFadeTimer);
     aria-live="polite"
   >
     <!-- One loading message at a time: a MapStatusOverlay step ("Lifting the fog…") wins over this one. -->
-    <div v-if="lastPhase === 'terrain'" v-show="!mapStatusLoadingShown" class="overlay">
-      <svg class="hex hex--pulse" viewBox="0 0 100 100" aria-hidden="true">
-        <polygon points="50,4 93,27 93,73 50,96 7,73 7,27" />
-      </svg>
-      <p class="label">{{ t('hud.mapLoading.terrain') }}</p>
-      <div v-if="state.progress !== undefined" class="progress-track">
-        <div class="progress-fill" :style="{ width: `${Math.round(state.progress * 100)}%` }" />
+    <template v-if="lastPhase === 'terrain'">
+      <div v-if="!mapStatusLoadingShown" class="overlay">
+        <svg class="hex hex--pulse" viewBox="0 0 100 100" aria-hidden="true">
+          <polygon points="50,4 93,27 93,73 50,96 7,73 7,27" />
+        </svg>
+        <p class="label">{{ t('hud.mapLoading.terrain') }}</p>
+        <div v-if="state.progress !== undefined" class="progress-track">
+          <div class="progress-fill" :style="{ width: `${Math.round(state.progress * 100)}%` }" />
+        </div>
       </div>
-    </div>
+    </template>
     <div v-else class="top-bar">
       <div class="top-bar-sweep" aria-hidden="true" />
       <span class="visually-hidden">{{ t('hud.mapLoading.buildings') }}</span>
