@@ -1239,6 +1239,12 @@ export function sameTerrainEntries(a: ReadonlyMap<string, TerrainEntry>, b: Read
   return true;
 }
 
+function sameCoords(a: readonly AxialCoord[], b: readonly AxialCoord[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i].q !== b[i].q || a[i].r !== b[i].r) return false;
+  return true;
+}
+
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
   | { kind: 'giant'; tile: Tile }
@@ -2898,6 +2904,8 @@ export class HexMapRenderer {
   private drawnAnimUnits = new Set<string>();
   /** What the last settlement `rebuildTerrain` drew: `redrawChangedArt` plans the same hexes again to see whether newly merged art changes any of it. */
   private lastTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; baseEntries: Map<string, TerrainEntry>; topEntries: Map<string, TerrainEntry> } | null = null;
+  /** The plan `redrawChangedArt` just made, handed to the `rebuildTerrain` of the rebuild it starts so the same hexes are not planned twice. */
+  private freshTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; plan: TerrainPlan } | null = null;
   private animUnitsRequested = new Set<string>();
   private wastedAnimActive = false;
   /**
@@ -5506,7 +5514,12 @@ export class HexMapRenderer {
     }
     const plan = this.planTerrainEntries(last.coords, last.fogActive);
     if (sameTerrainEntries(plan.baseEntries, last.baseEntries) && sameTerrainEntries(plan.topEntries, last.topEntries)) return;
-    this.rebuildAll();
+    this.freshTerrainPlan = { coords: last.coords, fogActive: last.fogActive, plan };
+    try {
+      this.rebuildAll();
+    } finally {
+      this.freshTerrainPlan = null;
+    }
   }
 
   private rebuildAll() {
@@ -6156,7 +6169,9 @@ export class HexMapRenderer {
     }
 
     const { worldModel } = this.options;
-    const { baseEntries, topEntries, animUnits, drawn, culled } = this.planTerrainEntries(coords, fogActive);
+    const fresh = this.freshTerrainPlan;
+    const { baseEntries, topEntries, animUnits, drawn, culled } =
+      fresh && fresh.fogActive === fogActive && sameCoords(fresh.coords, coords) ? fresh.plan : this.planTerrainEntries(coords, fogActive);
     this.drawnAnimUnits.clear();
     for (const unit of animUnits) this.drawnAnimUnits.add(unit);
     fogPerfStats.terrainDrawnCount = drawn;
