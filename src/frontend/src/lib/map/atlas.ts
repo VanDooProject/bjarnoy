@@ -261,7 +261,8 @@ export function animUnit(family: string, orientation: string): string {
 
 /**
  * Which pages of `category` carry the clips of each unit (`animUnit`), built from the pages' `clips` blocks. Every unit's list also holds the
- * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are always on one page.
+ * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are on one page, except
+ * an action clip's shared rest image, which sits with its ambient clip on another page of the same unit (3D_assets README "Two loops").
  */
 export function animUnitPagesIn(index: AtlasPageIndex, category: string): Map<string, number[]> {
   const sets = new Map<string, Set<number>>();
