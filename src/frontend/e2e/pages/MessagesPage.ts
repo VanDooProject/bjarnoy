@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { chatMessage, conversationItem } from '../../src/test/messagesFixtures';
+import { waitForMapLoaded } from '../support/render';
 
 /** The other player of the mocked direct chat. */
 export const MESSAGES_PEER = { id: 'user-2', userName: 'astrid', displayName: 'Astrid Ironhand' };
@@ -83,15 +84,17 @@ export class MessagesPage {
     });
   }
 
-  /** Opens the Messages window on its list and waits for the conversations. */
+  /** Opens the Messages window on its list and waits for the conversations and the map behind it. */
   async openList(): Promise<void> {
     await this.page.goto('/?messages');
     await expect(this.conversations.first()).toBeVisible();
+    await waitForMapLoaded(this.page);
   }
 
-  /** Opens the Messages window on the conversation with the mocked peer and waits for its thread. */
+  /** Opens the Messages window on the conversation with the mocked peer and waits for its thread and the map behind it. */
   async openConversation(): Promise<void> {
     await this.page.goto(`/?messages=${MESSAGES_CONVERSATION_ID}`);
     await expect(this.bubbles.first()).toBeVisible();
+    await waitForMapLoaded(this.page);
   }
 }

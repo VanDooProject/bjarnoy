@@ -53,6 +53,15 @@ export async function waitForSettlementRoute(page: Page): Promise<void> {
 }
 
 /**
+ * The map is ready and its building art is in. Until then the "Loading buildings…" bar runs along the map's top
+ * edge, also through a see-through dialog over the map, so a screenshot of anything over the map waits for this.
+ */
+export async function waitForMapLoaded(page: Page): Promise<void> {
+  await waitForMapReady(page);
+  await waitForBuildingArt(page);
+}
+
+/**
  * Waits until the settlement renderer (`window.__settlementRenderer`) has run
  * `frames` more frames of its render loop than when this was called.
  *
