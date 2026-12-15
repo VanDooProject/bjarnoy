@@ -15,11 +15,11 @@ function opt(name: string, fallback: string): string {
 }
 
 const VARIANTS: { id: string; label: string; note: string; params: Partial<V3Params> }[] = [
-  { id: 'a', label: 'V3 A: proposal defaults', note: 'cells 22, meander 16 over 8–16 steps, shore cost from the beach', params: {} },
+  { id: 'a', label: 'V3 A: proposal defaults', note: 'cells 22, meander 16 over 8–16 steps, shore cost 12 from the beach', params: {} },
   { id: 'b', label: 'V3 B: stronger meanders', note: 'meander 28 over 5–10 steps, valley noise 9', params: { meanderSteer: 28, meanderMinStretch: 5, meanderMaxStretch: 10, valleyNoise: 9 } },
   { id: 'c', label: 'V3 C: denser bogs', note: 'cells 16, moss radius 3', params: { cellSpacing: 16, mossRadius: 3 } },
   { id: 'd', label: 'V3 D: sparse, big bogs', note: 'cells 30, moss radius 6', params: { cellSpacing: 30, mossRadius: 6 } },
-  { id: 'f', label: 'V3 F: strong beach cost', note: 'as A, shore cost 16 instead of 6', params: { shoreCost: 16 } },
+  { id: 'f', label: 'V3 F: weak beach cost', note: 'as A, shore cost 6 (v2 value) instead of 12', params: { shoreCost: 6 } },
   { id: 'e', label: 'V3 E: no meander (tree only)', note: 'meander off: what the bare tree gives', params: { meanderSteer: 0 } },
 ];
 
@@ -56,6 +56,29 @@ function stats(isl: IslandInput, w: IslandWater, beach: Int32Array, ms: number):
     if (d >= 4) sin.push(steps / d);
   }
   sin.sort((p, q) => p - q);
+  // longest run of river tiles 1-2 hexes behind the beach, not counting the last 4 tiles before the river's end
+  let longestRun = 0;
+  for (const s of w.springs) {
+    const path: number[] = [];
+    let x = s;
+    const seen = new Set<number>();
+    while (x >= 0 && !seen.has(x)) {
+      seen.add(x);
+      path.push(x);
+      const nx = w.riverNext.get(x);
+      if (nx === undefined) break;
+      x = nx;
+    }
+    let run = 0;
+    for (let k = 0; k < path.length - 4; k++) {
+      const t = path[k]!;
+      if (beach[t]! <= 2 && !w.bog.has(t)) run++;
+      else run = 0;
+      longestRun = Math.max(longestRun, run);
+    }
+  }
+  const mouths = new Set<number>();
+  for (const [t, nx] of w.riverNext) if (nx < 0 && isl.coastal[t]) mouths.add(t);
   let hug = 0;
   let river = 0;
   for (const t of w.riverNext.keys()) {
@@ -99,6 +122,10 @@ function stats(isl: IslandInput, w: IslandWater, beach: Int32Array, ms: number):
   return {
     'time ms': ms.toFixed(1),
     rivers: w.springs.length,
+    'rivers ending inland (must be 0)': [...w.riverNext].filter(([t, nx]) => nx < 0 && !isl.coastal[t] && !w.bog.has(t)).length,
+    'springs on the busiest delta': (() => { const per = new Map<number, number>(); for (const sp of w.springs) { let x = sp; const seen = new Set<number>(); while ((w.riverNext.get(x) ?? -1) >= 0 && !seen.has(x)) { seen.add(x); x = w.riverNext.get(x)!; } per.set(x, (per.get(x) ?? 0) + 1); } return Math.max(0, ...per.values()); })(),
+    'deltas (springs per delta)': `${mouths.size} (${mouths.size ? (w.springs.length / mouths.size).toFixed(1) : '–'})`,
+    'longest run behind the beach (tiles)': longestRun,
     'median sinuosity': sin.length ? pct(sin, 0.5).toFixed(2) : '–',
     'river tiles 1–2 hexes behind the beach': river ? `${((hug * 100) / river).toFixed(0)}%` : '–',
     'bog share of land': `${((bogTiles * 100) / land).toFixed(1)}%`,
