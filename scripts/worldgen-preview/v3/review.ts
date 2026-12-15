@@ -15,12 +15,12 @@ function opt(name: string, fallback: string): string {
 }
 
 const VARIANTS: { id: string; label: string; note: string; params: Partial<V3Params> }[] = [
-  { id: 'a', label: 'V3 A: proposal defaults', note: 'cells 22, meander 16 over 8–16 steps, shore cost 12 from the beach', params: {} },
-  { id: 'b', label: 'V3 B: stronger meanders', note: 'meander 28 over 5–10 steps, valley noise 9', params: { meanderSteer: 28, meanderMinStretch: 5, meanderMaxStretch: 10, valleyNoise: 9 } },
-  { id: 'c', label: 'V3 C: denser bogs', note: 'cells 16, moss radius 3', params: { cellSpacing: 16, mossRadius: 3 } },
-  { id: 'd', label: 'V3 D: sparse, big bogs', note: 'cells 30, moss radius 6', params: { cellSpacing: 30, mossRadius: 6 } },
-  { id: 'f', label: 'V3 F: weak beach cost', note: 'as A, shore cost 6 (v2 value) instead of 12', params: { shoreCost: 6 } },
-  { id: 'e', label: 'V3 E: no meander (tree only)', note: 'meander off: what the bare tree gives', params: { meanderSteer: 0 } },
+  { id: 'a', label: 'V3 A: lake pull 30', note: 'round 2 B meanders (28 over 5–10 steps, valley noise 9) plus lake pull 30, at most 4 springs per delta', params: {} },
+  { id: 'b', label: 'V3 B: lake pull 15', note: 'weak pull: rivers detour only to lakes right beside them', params: { lakePull: 15 } },
+  { id: 'c', label: 'V3 C: lake pull 60', note: 'strong pull: rivers detour far to reach a lake', params: { lakePull: 60 } },
+  { id: 'd', label: 'V3 D: pull 30, denser bogs', note: 'cells 16, moss radius 3', params: { cellSpacing: 16, mossRadius: 3 } },
+  { id: 'e', label: 'V3 E: pull 30, sparse big bogs', note: 'cells 30, moss radius 6', params: { cellSpacing: 30, mossRadius: 6 } },
+  { id: 'f', label: 'V3 F: no pull (round 2 B)', note: 'lake pull 0 for comparison', params: { lakePull: 0 } },
 ];
 
 interface PanelOut {

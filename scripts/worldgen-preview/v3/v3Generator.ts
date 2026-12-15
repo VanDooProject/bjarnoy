@@ -36,6 +36,8 @@ export interface V3Params {
   meanderSteer: number;
   meanderMinStretch: number;
   meanderMaxStretch: number;
+  /** how much cheaper the way to the sea gets through a lake: a river detours to a lake when that saves it more than this costs */
+  lakePull: number;
   /** share of river-less lakes that spawn a river, and of rivers that end (sink) in a lake they reach */
   spawnChance: number;
   sinkChance: number;
@@ -51,15 +53,16 @@ export const V3_DEFAULTS: V3Params = {
   mossRadius: 4,
   bogBeachMin: 3,
   drainageNoise: 1.5,
-  valleyNoise: 6,
+  valleyNoise: 9,
   valleyScale: 4,
   shoreCost: 12,
   mountainCost: 8,
   lakeCost: 0.3,
   mossCost: 0.6,
-  meanderSteer: 16,
-  meanderMinStretch: 8,
-  meanderMaxStretch: 16,
+  meanderSteer: 28,
+  meanderMinStretch: 5,
+  meanderMaxStretch: 10,
+  lakePull: 30,
   spawnChance: 0.1,
   sinkChance: 0.05,
   tilesPerSpring: 500,
@@ -355,7 +358,7 @@ export interface Field {
   outlets: number[];
 }
 
-export function drainageField(isl: IslandInput, beach: Int32Array, bog: Map<number, BogKind>, p: V3Params, springs: number[]): Field {
+export function drainageField(isl: IslandInput, beach: Int32Array, bog: Map<number, BogKind>, p: V3Params, springs: number[], extra: number[] = []): Field {
   const n = isl.tiles.length;
   const step = new Float64Array(n);
   for (let i = 0; i < n; i++) {
@@ -429,6 +432,7 @@ export function drainageField(isl: IslandInput, beach: Int32Array, bog: Map<numb
     if (best >= 0) outlets.push(best);
   }
   if (outlets.length === 0 && cand.length > 0) outlets.push(cand[0]!.i);
+  for (const e of extra) if (!outlets.includes(e)) outlets.push(e);
   const dist = new Float64Array(n).fill(Infinity);
   const heap = new MinHeap();
   for (const o of outlets) {
@@ -465,169 +469,255 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
     if (springs.length >= planned) break;
     if (springs.every((o) => hexDist(isl.tiles[s]!, isl.tiles[o]!) >= p.springSpacing)) springs.push(s);
   }
-  const field = drainageField(isl, beach, bog, p, springs);
-  const { dist, step } = field;
+  let riverNext = new Map<number, number>();
+  let flow = new Map<number, number>();
+  let riverStarts: number[] = [];
+  let outletsUsed: number[] = [];
   const lakeOf = new Map<number, V3Lake>();
   for (const l of lakes) for (const t of l.tiles) lakeOf.set(t, l);
-
-  const riverNext = new Map<number, number>();
-  const flow = new Map<number, number>();
-  const riverStarts: number[] = [];
-  const isRiver = (i: number) => riverNext.has(i);
-
-  const natural = (i: number): number => {
-    let best = -1;
-    let bestV = Infinity;
-    for (let d = 0; d < 6; d++) {
-      const j = isl.nb[i * 6 + d]!;
-      if (j < 0) continue;
-      const v = isl.coastal[j] ? (field.outlets.includes(j) ? step[j]! : Infinity) : dist[j]! + step[j]!;
-      if (v < bestV) {
-        bestV = v;
-        best = d;
+  // at most 4 springs per delta: a delta that drains more gets a new outlet next to its springs and the island is traced
+  // again (bounded; every round is one field build and the walks)
+  const extra: number[] = [];
+  for (let round = 0; round < 4; round++) {
+    for (const l of lakes) l.role = 'still';
+    const field = drainageField(isl, beach, bog, p, springs, extra);
+    const { dist, step } = field;
+    // lake pull: a second field seeded at the outlets (0) and at every lake (its sea cost minus lakePull, at least 0). All
+    // step costs stay positive, so a river still only goes downhill; after a lake it follows the plain sea field (dist),
+    // which has no lake bonus, so it can't be drawn back into the lake it left.
+    const pull = new Float64Array(dist.length).fill(Infinity);
+    {
+      const heap = new MinHeap();
+      for (const o of field.outlets) {
+        pull[o] = 0;
+        heap.push(0, o);
       }
-    }
-    return best;
-  };
-
-  const walk = (start: number, rng: number, steer: boolean): number[] | null => {
-    const path = [start];
-    const onPath = new Set([start]);
-    let side = hash2(isl.tiles[start]!.q, isl.tiles[start]!.r, rng + 113) < 0.5 ? 1 : -1;
-    let stretch = 0;
-    let at = 0;
-    let len = p.meanderMinStretch + Math.floor(hash2(start, stretch, rng + 127) * (p.meanderMaxStretch - p.meanderMinStretch + 1));
-    let cur = start;
-    const limit = isl.tiles.length;
-    for (let guard = 0; guard < limit; guard++) {
-      if (field.outlets.includes(cur) || (isl.coastal[cur] && path.length > 1)) return path;
-      const lake = lakeOf.get(cur);
-      if (lake) {
-        // through the lake: leave from its lowest tile's best neighbour
-        let low = cur;
-        for (const t of lake.tiles) if (dist[t]! < dist[low]!) low = t;
-        if (low !== cur && !onPath.has(low)) {
-          path.push(low);
-          onPath.add(low);
-          cur = low;
-          continue;
+      for (const l of lakes) {
+        let exit = Infinity;
+        for (const t of l.tiles) exit = Math.min(exit, dist[t]!);
+        if (!Number.isFinite(exit)) continue;
+        const v = Math.max(0, exit - p.lakePull);
+        for (const t of l.tiles) {
+          if (v < pull[t]!) {
+            pull[t] = v;
+            heap.push(v, t);
+          }
         }
       }
-      const nat = natural(cur);
-      if (nat < 0) return null;
-      // meander sideways only away from the beach: a turned target that heads within 3 of the beach is not taken
-      const turned = (nat + side + 6) % 6;
-      const turnedTile = isl.nb[cur * 6 + turned]!;
-      const target = steer && p.meanderSteer > 0 && at >= len * 0.25 && at < len * 0.75 && turnedTile >= 0 && beach[turnedTile]! > 3 ? turned : nat;
+      while (heap.size > 0) {
+        const i = heap.pop();
+        for (let d = 0; d < 6; d++) {
+          const j = isl.nb[i * 6 + d]!;
+          if (j < 0 || isl.coastal[j]) continue;
+          const nd = pull[i]! + step[i]!;
+          if (nd < pull[j]!) {
+            pull[j] = nd;
+            heap.push(nd, j);
+          }
+        }
+      }
+    }
+
+    riverNext = new Map<number, number>();
+    flow = new Map<number, number>();
+    riverStarts = [];
+    const isRiver = (i: number) => riverNext.has(i);
+
+    let D: Float64Array = pull;
+    const natural = (i: number): number => {
       let best = -1;
       let bestV = Infinity;
       for (let d = 0; d < 6; d++) {
-        const j = isl.nb[cur * 6 + d]!;
-        if (j < 0 || onPath.has(j)) continue;
-        if (isl.coastal[j] && !field.outlets.includes(j)) continue;
-        if (!Number.isFinite(dist[j]!) && !field.outlets.includes(j)) continue;
-        // never beside its own earlier course (except the last two tiles)
-        let selfTouch = false;
-        for (let e = 0; e < 6; e++) {
-          const k = isl.nb[j * 6 + e]!;
-          if (k >= 0 && onPath.has(k) && k !== cur && k !== path[path.length - 2]) selfTouch = true;
+        const j = isl.nb[i * 6 + d]!;
+        if (j < 0) continue;
+        const v = isl.coastal[j] ? (field.outlets.includes(j) ? step[j]! : Infinity) : D[j]! + step[j]!;
+        if (v < bestV) {
+          bestV = v;
+          best = d;
         }
-        if (selfTouch) continue;
-        // never beside another river without joining it (river-generation.md): a tile next to an earlier river is
-        // taken only if it is that river's own tile (a join)
-        if (!isRiver(j)) {
-          let besideOther = false;
-          for (let e = 0; e < 6; e++) {
-            const k = isl.nb[j * 6 + e]!;
-            if (k >= 0 && isRiver(k) && !onPath.has(k)) besideOther = true;
-          }
-          // beside an earlier river: allowed only as the approach to a join, which happens on the next step
-          if (besideOther) {
-            const v = (field.outlets.includes(j) ? 0 : dist[j]!) + step[j]! + 2;
-            if (v < bestV) {
-              bestV = v;
-              best = j;
-            }
+      }
+      return best;
+    };
+
+    const walk = (start: number, rng: number, steer: boolean): number[] | null => {
+      D = lakeOf.has(start) ? dist : pull;
+      const path = [start];
+      const onPath = new Set([start]);
+      let side = hash2(isl.tiles[start]!.q, isl.tiles[start]!.r, rng + 113) < 0.5 ? 1 : -1;
+      let stretch = 0;
+      let at = 0;
+      let len = p.meanderMinStretch + Math.floor(hash2(start, stretch, rng + 127) * (p.meanderMaxStretch - p.meanderMinStretch + 1));
+      let cur = start;
+      const limit = isl.tiles.length;
+      for (let guard = 0; guard < limit; guard++) {
+        if (field.outlets.includes(cur) || (isl.coastal[cur] && path.length > 1)) return path;
+        const lake = lakeOf.get(cur);
+        if (lake) {
+          D = dist; // past a lake: the plain sea field
+          // through the lake: leave from its lowest tile's best neighbour
+          let low = cur;
+          for (const t of lake.tiles) if (dist[t]! < dist[low]!) low = t;
+          if (low !== cur && !onPath.has(low)) {
+            path.push(low);
+            onPath.add(low);
+            cur = low;
             continue;
           }
         }
-        const turn = Math.min((d - target + 6) % 6, (target - d + 6) % 6);
-        const steerCost = turn === 0 ? 0 : turn === 1 ? p.meanderSteer * 0.5 : p.meanderSteer;
-        const v = (field.outlets.includes(j) ? 0 : dist[j]!) + step[j]! + (steer ? steerCost : 0);
-        if (v < bestV) {
-          bestV = v;
-          best = j;
+        const nat = natural(cur);
+        if (nat < 0) return null;
+        // meander sideways only away from the beach: a turned target that heads within 3 of the beach is not taken
+        const turned = (nat + side + 6) % 6;
+        const turnedTile = isl.nb[cur * 6 + turned]!;
+        const target = steer && p.meanderSteer > 0 && at >= len * 0.25 && at < len * 0.75 && turnedTile >= 0 && beach[turnedTile]! > 3 ? turned : nat;
+        let best = -1;
+        let bestV = Infinity;
+        for (let d = 0; d < 6; d++) {
+          const j = isl.nb[cur * 6 + d]!;
+          if (j < 0 || onPath.has(j)) continue;
+          if (isl.coastal[j] && !field.outlets.includes(j)) continue;
+          if (!Number.isFinite(D[j]!) && !field.outlets.includes(j)) continue;
+          // never beside its own earlier course (except the last two tiles)
+          let selfTouch = false;
+          for (let e = 0; e < 6; e++) {
+            const k = isl.nb[j * 6 + e]!;
+            if (k >= 0 && onPath.has(k) && k !== cur && k !== path[path.length - 2]) selfTouch = true;
+          }
+          if (selfTouch) continue;
+          // never beside another river without joining it (river-generation.md): a tile next to an earlier river is
+          // taken only if it is that river's own tile (a join)
+          if (!isRiver(j)) {
+            let besideOther = false;
+            for (let e = 0; e < 6; e++) {
+              const k = isl.nb[j * 6 + e]!;
+              if (k >= 0 && isRiver(k) && !onPath.has(k)) besideOther = true;
+            }
+            // beside an earlier river: allowed only as the approach to a join, which happens on the next step
+            if (besideOther) {
+              const v = (field.outlets.includes(j) ? 0 : D[j]!) + step[j]! + 2;
+              if (v < bestV) {
+                bestV = v;
+                best = j;
+              }
+              continue;
+            }
+          }
+          const turn = Math.min((d - target + 6) % 6, (target - d + 6) % 6);
+          const steerCost = turn === 0 ? 0 : turn === 1 ? p.meanderSteer * 0.5 : p.meanderSteer;
+          const v = (field.outlets.includes(j) ? 0 : D[j]!) + step[j]! + (steer ? steerCost : 0);
+          if (v < bestV) {
+            bestV = v;
+            best = j;
+          }
+        }
+        if (best < 0) return null;
+        path.push(best);
+        onPath.add(best);
+        cur = best;
+        if (isRiver(best)) return path; // joined another river
+        for (let e = 0; e < 6; e++) {
+          const k = isl.nb[best * 6 + e]!;
+          if (k >= 0 && isRiver(k) && !onPath.has(k)) {
+            path.push(k);
+            return path; // the approach tile joins the river beside it
+          }
+        }
+        at++;
+        if (at >= len) {
+          at = 0;
+          stretch++;
+          side = -side;
+          len = p.meanderMinStretch + Math.floor(hash2(start, stretch, rng + 127) * (p.meanderMaxStretch - p.meanderMinStretch + 1));
         }
       }
-      if (best < 0) return null;
-      path.push(best);
-      onPath.add(best);
-      cur = best;
-      if (isRiver(best)) return path; // joined another river
-      for (let e = 0; e < 6; e++) {
-        const k = isl.nb[best * 6 + e]!;
-        if (k >= 0 && isRiver(k) && !onPath.has(k)) {
-          path.push(k);
-          return path; // the approach tile joins the river beside it
-        }
-      }
-      at++;
-      if (at >= len) {
-        at = 0;
-        stretch++;
-        side = -side;
-        len = p.meanderMinStretch + Math.floor(hash2(start, stretch, rng + 127) * (p.meanderMaxStretch - p.meanderMinStretch + 1));
-      }
-    }
-    return null;
-  };
+      return null;
+    };
 
-  const commit = (path: number[], sinkAtLake: boolean) => {
-    riverStarts.push(path[0]!);
-    for (let k = 0; k < path.length; k++) {
-      const t = path[k]!;
-      const l = lakeOf.get(t);
-      if (l && l.role === 'still') l.role = sinkAtLake ? 'sink' : 'river';
-      if (sinkAtLake && l) {
-        if (!riverNext.has(t)) riverNext.set(t, -1);
+    const commit = (path: number[], sinkAtLake: boolean) => {
+      riverStarts.push(path[0]!);
+      for (let k = 0; k < path.length; k++) {
+        const t = path[k]!;
+        const l = lakeOf.get(t);
+        if (l && l.role === 'still') l.role = sinkAtLake ? 'sink' : 'river';
+        if (sinkAtLake && l) {
+          if (!riverNext.has(t)) riverNext.set(t, -1);
+          flow.set(t, (flow.get(t) ?? 0) + 1);
+          return;
+        }
+        if (riverNext.has(t) && k > 0) {
+          // joined: add flow downstream
+          let x = t;
+          for (let g = 0; g < isl.tiles.length && x >= 0; g++) {
+            flow.set(x, (flow.get(x) ?? 0) + 1);
+            x = riverNext.get(x)!;
+          }
+          riverNext.set(path[k - 1]!, t);
+          return;
+        }
+        riverNext.set(t, k + 1 < path.length ? path[k + 1]! : -1);
         flow.set(t, (flow.get(t) ?? 0) + 1);
-        return;
       }
-      if (riverNext.has(t) && k > 0) {
-        // joined: add flow downstream
-        let x = t;
-        for (let g = 0; g < isl.tiles.length && x >= 0; g++) {
-          flow.set(x, (flow.get(x) ?? 0) + 1);
-          x = riverNext.get(x)!;
-        }
-        riverNext.set(path[k - 1]!, t);
-        return;
-      }
-      riverNext.set(t, k + 1 < path.length ? path[k + 1]! : -1);
-      flow.set(t, (flow.get(t) ?? 0) + 1);
-    }
-  };
+    };
 
-  for (const s of springs) {
-    if (isRiver(s)) continue;
-    const path = walk(s, isl.seed, true) ?? walk(s, isl.seed, false);
-    if (!path || path.length < 3) continue;
-    const sink = hash2(isl.tiles[s]!.q, isl.tiles[s]!.r, isl.seed + 131) < p.sinkChance && path.some((t) => lakeOf.has(t));
-    commit(path, sink);
-  }
-  // spawns: lakes no river reached may start one
-  for (const l of lakes) {
-    if (l.role !== 'still') continue;
-    const t = isl.tiles[l.anchor]!;
-    if (hash2(t.q, t.r, isl.seed + 137) >= p.spawnChance) continue;
-    let low = l.tiles[0]!;
-    for (const x of l.tiles) if (dist[x]! < dist[low]!) low = x;
-    const path = walk(low, isl.seed + 1, true) ?? walk(low, isl.seed + 1, false);
-    if (!path || path.length < 3) continue;
-    l.role = 'spawn';
-    commit(path, false);
+    for (const s of springs) {
+      if (isRiver(s)) continue;
+      const path = walk(s, isl.seed, true) ?? walk(s, isl.seed, false);
+      if (!path || path.length < 3) continue;
+      const sink = hash2(isl.tiles[s]!.q, isl.tiles[s]!.r, isl.seed + 131) < p.sinkChance && path.some((t) => lakeOf.has(t));
+      commit(path, sink);
+    }
+    // spawns: lakes no river reached may start one
+    for (const l of lakes) {
+      if (l.role !== 'still') continue;
+      const t = isl.tiles[l.anchor]!;
+      if (hash2(t.q, t.r, isl.seed + 137) >= p.spawnChance) continue;
+      let low = l.tiles[0]!;
+      for (const x of l.tiles) if (dist[x]! < dist[low]!) low = x;
+      const path = walk(low, isl.seed + 1, true) ?? walk(low, isl.seed + 1, false);
+      if (!path || path.length < 3) continue;
+      l.role = 'spawn';
+      commit(path, false);
+    }
+
+    outletsUsed = field.outlets;
+    const per = new Map<number, number[]>();
+    for (const sp of riverStarts) {
+      let x = sp;
+      const seen = new Set<number>();
+      while ((riverNext.get(x) ?? -1) >= 0 && !seen.has(x)) {
+        seen.add(x);
+        x = riverNext.get(x)!;
+      }
+      if (!per.has(x)) per.set(x, []);
+      per.get(x)!.push(sp);
+    }
+    let added = false;
+    for (const [, sps] of per) {
+      if (sps.length <= 4) continue;
+      const cq = sps.reduce((v, x) => v + isl.tiles[x]!.q, 0) / sps.length;
+      const cr = sps.reduce((v, x) => v + isl.tiles[x]!.r, 0) / sps.length;
+      let best = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < isl.tiles.length; i++) {
+        if (!isl.coastal[i] || isl.terrain[i] === 'mountain' || field.outlets.includes(i)) continue;
+        if (field.outlets.some((o) => hexDist(isl.tiles[i]!, isl.tiles[o]!) < 6)) continue;
+        const t = isl.tiles[i]!;
+        const dq = t.q - cq;
+        const dr = t.r - cr;
+        const d = (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best >= 0) {
+        extra.push(best);
+        added = true;
+      }
+    }
+    if (!added) break;
   }
   const mouths = new Set<number>();
   for (const [t, nx] of riverNext) if (nx < 0 && isl.coastal[t]) mouths.add(t);
-  return { riverNext, springs: riverStarts, flow, bog, lakes, mossPatches, outlets: field.outlets, mouths: [...mouths] };
+  return { riverNext, springs: riverStarts, flow, bog, lakes, mossPatches, outlets: outletsUsed, mouths: [...mouths] };
 }
