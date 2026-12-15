@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Developer/agent benchmark of Bjarnoy.Domain's WorldGenerator: generates worlds per seed, generation version and radius
+    and prints where the time goes (WorldGenerationProfile). See docs/tech/performance.md, "World generation benchmark".
+    Not shipped: nothing references it.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bjarnoy.Domain\Bjarnoy.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
