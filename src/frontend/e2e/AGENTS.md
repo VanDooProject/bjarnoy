@@ -6,6 +6,9 @@ Applies to everything under `src/frontend/e2e/`. Read in addition to the root
 Run: `npm run test:e2e` from `src/frontend` (config: `../playwright.config.ts`,
 production build via `vite preview`, no backend — specs mock the API themselves).
 
+A spec that fails in some CI runs only: read `docs/ci/e2e-flakes.md` first (runner
+speed bands, a poll whose `Received` never changes, reproducing a slow runner locally).
+
 ## Before writing setup code, check what exists
 
 - `fixtures.ts` — **always** `import { expect, test } from './fixtures'`, never
