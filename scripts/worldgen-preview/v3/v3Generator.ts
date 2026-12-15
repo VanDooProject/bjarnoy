@@ -39,7 +39,9 @@ export interface V3Params {
   /** how much cheaper the way to the sea gets through a lake: a river detours to a lake when that saves it more than this costs */
   lakePull: number;
   /** add springs on inland ground where the peak plan has none */
-  lowlandSprings: boolean;
+  /** dry spots: inland spots far from every spring pull the nearest rivers through them (like a lake), so dry stretches
+   *  get a river that still starts on a mountain */
+  dryPull: number;
   /** share of river-less lakes that spawn a river, and of rivers that end (sink) in a lake they reach */
   spawnChance: number;
   sinkChance: number;
@@ -65,7 +67,7 @@ export const V3_DEFAULTS: V3Params = {
   meanderMinStretch: 5,
   meanderMaxStretch: 10,
   lakePull: 30,
-  lowlandSprings: true,
+  dryPull: 40,
   spawnChance: 0.1,
   sinkChance: 0.05,
   tilesPerSpring: 500,
@@ -529,34 +531,55 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
   const { bog, lakes, mossPatches } = placeBogCells(isl, beach, p);
   const land = isl.terrain.filter((t) => t !== 'sea').length;
   const planned = Math.max(1, Math.min(p.maxSprings, Math.round(land / p.tilesPerSpring)));
-  // springs: the peak plan's starts, most inland first, spaced
-  const starts = isl.springStarts.filter((s) => beach[s]! > 0).sort((a, b) => beach[b]! - beach[a]! || a - b);
-  const springs: number[] = [];
-  for (const s of starts) {
-    if (springs.length >= planned) break;
-    if (springs.every((o) => hexDist(isl.tiles[s]!, isl.tiles[o]!) >= p.springSpacing)) springs.push(s);
+  // springs (river-generation.md, step 3): range-edge mountain tiles of clusters of 2+, not touching the sea, most inland
+  // first, then farthest-point with the spacing. A spring is always a mountain: only mountains have spring art
+  const cand: number[] = [];
+  for (let i = 0; i < isl.tiles.length; i++) {
+    if (isl.terrain[i] !== 'mountain' || isl.coastal[i] || bog.has(i)) continue;
+    let mtn = false;
+    let open = false;
+    for (let d = 0; d < 6; d++) {
+      const j = isl.nb[i * 6 + d]!;
+      if (j < 0) continue;
+      if (isl.terrain[j] === 'mountain') mtn = true;
+      else open = true;
+    }
+    if (mtn && open) cand.push(i);
   }
-  // lowland springs: where the peak plan has no spring (no mountains), fill the rest of the planned count with springs on
-  // inland ground, each the tile farthest from every spring so far, so dry stretches get rivers too
-  if (p.lowlandSprings) {
-    const cand: number[] = [];
+  const springs: number[] = [];
+  {
+    const near = new Float64Array(isl.tiles.length).fill(Infinity);
+    while (springs.length < planned) {
+      let best = -1;
+      for (const c of cand) {
+        if (springs.length === 0 ? best < 0 || beach[c]! > beach[best]! : best < 0 || near[c]! > near[best]! || (near[c] === near[best] && beach[c]! > beach[best]!)) best = c;
+      }
+      if (best < 0 || (springs.length > 0 && near[best]! < p.springSpacing)) break;
+      springs.push(best);
+      for (const c of cand) near[c] = Math.min(near[c]!, hexDist(isl.tiles[c]!, isl.tiles[best]!));
+    }
+  }
+  // dry spots: inland ground more than 2 spacings from every spring; each pulls rivers through it like a lake does
+  const drySpots: number[] = [];
+  if (p.dryPull > 0) {
+    const ground: number[] = [];
     for (let i = 0; i < isl.tiles.length; i++) {
-      if (beach[i]! >= 5 && !bog.has(i) && isl.terrain[i] !== 'sand') cand.push(i);
+      if (beach[i]! >= 5 && !bog.has(i) && isl.terrain[i] !== 'sand' && isl.terrain[i] !== 'mountain') ground.push(i);
     }
     const near = new Float64Array(isl.tiles.length).fill(Infinity);
     const mark = (s: number) => {
-      for (const c of cand) near[c] = Math.min(near[c]!, hexDist(isl.tiles[c]!, isl.tiles[s]!));
+      for (const c of ground) near[c] = Math.min(near[c]!, hexDist(isl.tiles[c]!, isl.tiles[s]!));
     };
     for (const s of springs) mark(s);
-    // beyond the planned count too: any inland spot more than 2 spacings from every spring gets one, up to half as many again
-    while (springs.length < Math.max(planned, Math.ceil(planned * 1.5))) {
+    for (;;) {
       let best = -1;
-      for (const c of cand) if (best < 0 || near[c]! > near[best]! || (near[c] === near[best] && beach[c]! > beach[best]!)) best = c;
+      for (const c of ground) if (best < 0 || near[c]! > near[best]!) best = c;
       if (best < 0 || near[best]! < p.springSpacing * 2) break;
-      springs.push(best);
+      drySpots.push(best);
       mark(best);
     }
   }
+  const drySet = new Set(drySpots);
   let riverNext = new Map<number, number>();
   let flow = new Map<number, number>();
   let riverStarts: number[] = [];
@@ -590,6 +613,13 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
             pull[t] = v;
             heap.push(v, t);
           }
+        }
+      }
+      for (const w of drySpots) {
+        const v = Math.max(0, dist[w]! - p.dryPull);
+        if (v < pull[w]!) {
+          pull[w] = v;
+          heap.push(v, w);
         }
       }
       while (heap.size > 0) {
@@ -640,6 +670,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
       const limit = isl.tiles.length;
       for (let guard = 0; guard < limit; guard++) {
         if (field.outlets.includes(cur) || (isl.coastal[cur] && path.length > 1)) return path;
+        if (drySet.has(cur)) D = dist; // through a dry spot: on to the sea
         const lake = lakeOf.get(cur);
         if (lake) {
           D = dist; // past a lake: the plain sea field
@@ -817,5 +848,5 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
   }
   const mouths = new Set<number>();
   for (const [t, nx] of riverNext) if (nx < 0 && isl.coastal[t]) mouths.add(t);
-  return { riverNext, springs: riverStarts, flow, bog, lakes, mossPatches, outlets: outletsUsed, mouths: [...mouths] };
+  return { riverNext, springs: riverStarts, flow, bog, lakes, mossPatches, outlets: outletsUsed, mouths: [...mouths], drySpots };
 }

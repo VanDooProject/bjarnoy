@@ -16,12 +16,11 @@ function opt(name: string, fallback: string): string {
 
 const R4A = { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16 };
 const R4B = { ...R4A, cellSpacing: 12, mossRadius: 2 };
-const VARIANTS: { id: string; label: string; note: string; params: Partial<V3Params> }[] = [
-  { id: 'a', label: 'V3 A: round 4 A + fixes', note: '2× springs, cells 16; lake entered once, lowland springs, grown lakes and moss', params: { ...R4A } },
-  { id: 'b', label: 'V3 B: round 4 B + fixes', note: '2× springs, cells 12; same fixes', params: { ...R4B } },
-  { id: 'c', label: 'V3 C: B with bigger bogs', note: 'cells 14, moss reach 5', params: { ...R4B, cellSpacing: 14, mossRadius: 5 } },
-  { id: 'd', label: 'V3 D: A with bigger bogs', note: 'cells 18, moss reach 6', params: { ...R4A, cellSpacing: 18, mossRadius: 6 } },
-  { id: 'e', label: 'V3 E: B without lowland springs', note: 'for comparison: springs only from the peak plan', params: { ...R4B, lowlandSprings: false } },
+const VARIANTS: { id: string; label: string; note: string; params: V3Params }[] = [
+  { id: 'a', label: 'V3 A: mountain springs, dry pull 150', note: 'springs only on range-edge mountains; dry spots pull the nearest river through', params: { ...R4B, dryPull: 150 } },
+  { id: 'b', label: 'V3 B: dry pull 300', note: 'stronger pull, rivers travel further to reach a dry spot', params: { ...R4B, dryPull: 300 } },
+  { id: 'c', label: 'V3 C: dry pull 300, springs every 4', note: 'denser mountain springs (spacing 4) plus pull 300', params: { ...R4B, dryPull: 300, springSpacing: 4 } },
+  { id: 'd', label: 'V3 D: no dry pull', note: 'for comparison: mountain springs only', params: { ...R4B, dryPull: 0 } },
 ];
 
 interface PanelOut {
@@ -36,7 +35,7 @@ interface PanelOut {
   stats: Record<string, string | number>;
 }
 
-function stats(isl: IslandInput, w: IslandWater, beach: Int32Array, ms: number): Record<string, string | number> {
+function stats(isl: IslandInput, w: IslandWater & { drySpots?: number[] }, beach: Int32Array, ms: number): Record<string, string | number> {
   const land = isl.terrain.length;
   // sinuosity per river: walk from each spring until a mouth / join end
   const sin: number[] = [];
@@ -132,6 +131,7 @@ function stats(isl: IslandInput, w: IslandWater, beach: Int32Array, ms: number):
     'bog share of land': `${((bogTiles * 100) / land).toFixed(1)}%`,
     'lakes: river / still / spawn / sink': `${roles.river} / ${roles.still} / ${roles.spawn} / ${roles.sink}`,
     'moss patches (no water)': w.mossPatches,
+    ...(w.drySpots ? { 'dry spots with a river / all': `${w.drySpots.filter((x) => w.riverNext.has(x)).length} / ${w.drySpots.length}` } : {}),
     'distance to moss p50 / p95': greenLand ? `${pct(green, 0.5)} / ${unreached / greenLand > 0.05 ? '∞' : pct(green, 0.95)}` : '–',
     'green land > 12 from moss': greenLand ? `${((farFromMoss * 100) / greenLand).toFixed(0)}%` : '–',
   };
