@@ -56,10 +56,9 @@ export function useSendSources() {
       guild.friendlyUserIds,
     );
     function* routeJob(from: AxialCoord, to: AxialCoord, fleet: boolean): RouteJob {
-      const terrainAt = (c: AxialCoord) => world.model.getTile(c.q, c.r).terrain;
-      const path = yield* (fleet ? findSeaPathSteps(from, to, terrainAt, ctx.isRiver) : findPathSteps(from, to, ctx));
+      const path = yield* (fleet ? findSeaPathSteps(from, to, ctx.terrainAt, ctx.isRiver) : findPathSteps(from, to, ctx));
       if (!path) return null;
-      const cost = fleet ? seaPathCost(path, terrainAt, ctx.isRiver) : pathCost(path, ctx);
+      const cost = fleet ? seaPathCost(path, ctx.terrainAt, ctx.isRiver) : pathCost(path, ctx);
       return Number.isFinite(cost) ? { path, cost } : null;
     }
     return {
