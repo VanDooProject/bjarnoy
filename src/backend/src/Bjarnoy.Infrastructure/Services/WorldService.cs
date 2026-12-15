@@ -1158,7 +1158,7 @@ public sealed class WorldService(
     /// <summary>
     /// Starts the midgame of every world whose <see cref="WorldEntity.MidgameAt"/> has come and has not fired yet. Same scan as
     /// <see cref="TriggerDueEndbossesAsync"/> and run by the same hosted service loop; <see cref="WorldEntity.MidgameStartedAt"/>
-    /// is the idempotency marker. Firing only records the start: hörgr placement and the Bifröst follow in later changes.
+    /// is the idempotency marker. Firing records the start and places the world's hörgr (<see cref="MidgameHorgr"/>); the Bifröst follows in a later change.
     /// </summary>
     /// <returns>The worlds whose midgame just started.</returns>
     public async Task<IReadOnlyList<WorldEntity>> TriggerDueMidgamesAsync(
@@ -1180,6 +1180,10 @@ public sealed class WorldService(
         {
             world.MidgameStartedAt = now;
             world.MidgameStartedGameAt = world.ToClock().ToGameTime(now);
+
+            // The hörgr are placed with the start, saved in the same transaction as the marker: a world has them exactly once.
+            var states = await GetIslandSettlementStatesAsync(world.Id, cancellationToken).ConfigureAwait(false);
+            _dbContext.Horgrs.AddRange(await MidgameHorgr.PlaceAsync(_dbContext, world, states, now, cancellationToken).ConfigureAwait(false));
             _dbContext.Outbox.AddBroadcast(world.Id, PushKind.Resync);
         }
 
@@ -1194,6 +1198,13 @@ public sealed class WorldService(
 
         return due;
     }
+
+    /// <summary>The hörgr of a world by island; empty until its midgame has started.</summary>
+    public async Task<ILookup<Guid, HorgrEntity>> GetHorgrsByIslandAsync(Guid worldId, CancellationToken cancellationToken = default) =>
+        (await _dbContext.Horgrs.AsNoTracking()
+            .Where(h => h.WorldId == worldId)
+            .OrderBy(h => h.Q).ThenBy(h => h.R)
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToLookup(h => h.IslandId);
 
     /// <summary>
     /// The islands of a world in index order as summaries: the labels and what changes while the world runs, without the bog tiles,

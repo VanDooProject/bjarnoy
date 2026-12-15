@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.Palisades;
+using Bjarnoy.Domain.Runes;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Services;
@@ -272,11 +273,13 @@ public sealed record IslandResponse(
     bool Wasted,
     IReadOnlyList<CampResponse> Camps,
     IReadOnlyList<UtgardWallResponse> UtgardWalls,
-    IReadOnlyList<JotunTowerResponse> JotunTowers)
+    IReadOnlyList<JotunTowerResponse> JotunTowers,
+    IReadOnlyList<HorgrResponse> Horgrs)
 {
     /// <param name="island">The island summary (no terrain columns).</param>
-    /// <param name="includeCamps">Whether the island's camps ship; false answers an empty list (the island is not one the caller has seen).</param>
-    public static IslandResponse From(IslandSummary island, bool includeCamps = true)
+    /// <param name="includeCamps">Whether the island's camps and hörgr ship; false answers empty lists (the island is not one the caller has seen).</param>
+    /// <param name="horgrs">The island's hörgr; they ship under the same rule as the camps.</param>
+    public static IslandResponse From(IslandSummary island, bool includeCamps = true, IReadOnlyList<HorgrEntity>? horgrs = null)
     {
         ArgumentNullException.ThrowIfNull(island);
 
@@ -291,7 +294,22 @@ public sealed record IslandResponse(
             island.IsWasted,
             [.. (includeCamps ? island.Camps : []).Select(CampResponse.From)],
             [.. island.UtgardWalls.Select(UtgardWallResponse.From)],
-            [.. island.JotunTowers.Select(JotunTowerResponse.From)]);
+            [.. island.JotunTowers.Select(JotunTowerResponse.From)],
+            [.. (includeCamps ? horgrs ?? [] : []).Select(HorgrResponse.From)]);
+    }
+}
+
+/// <summary>
+/// A hörgr (stone circle) of the midgame — <c>docs/design/runes.md</c>, "Hörgr". Where it stands and whether it sleeps; the rune
+/// it holds is not sent.
+/// </summary>
+/// <param name="State">The state's wire name: <c>sleeping</c>, <c>awake</c> or <c>empty</c>.</param>
+public sealed record HorgrResponse(int Q, int R, string State)
+{
+    public static HorgrResponse From(HorgrEntity horgr)
+    {
+        ArgumentNullException.ThrowIfNull(horgr);
+        return new HorgrResponse(horgr.Q, horgr.R, HorgrStates.WireName(horgr.State));
     }
 }
 
