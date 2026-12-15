@@ -1,5 +1,5 @@
 import { watch, type Ref } from 'vue';
-import { atlasPageCount } from '../lib/map/atlasManifests';
+import { mapLoadCounts } from '../lib/map/mapLoadProgress';
 import { reportIntroLoad } from '../intro/introLoad';
 import { markIntroTilesLoaded } from '../intro/introSignal';
 import type { MapLoadState } from '../lib/map/HexMapRenderer';
@@ -29,26 +29,15 @@ export function useIntroTilesSignal({
   loadState,
   animLoad,
 }: IntroTilesSignalSources): void {
-  // Feeds the intro timeline's per-group page counts. The totals are known from the atlas manifests' file names, so
-  // they are reported up front: the timeline's denominator is the whole map from the start. A phase that has moved
-  // on counts as fully loaded.
-  const totals = {
-    terrain: atlasPageCount('terrain'),
-    buildings: atlasPageCount('buildings-level1') + atlasPageCount('buildings-static'),
-  };
-  reportIntroLoad('terrain', { loaded: 0, total: totals.terrain });
-  reportIntroLoad('buildings', { loaded: 0, total: totals.buildings });
+  // Feeds the intro timeline's per-group page counts, from the same mapping the loading screens use. The totals are
+  // known from the atlas manifests' file names, so they are reported up front (an unset state counts 0 of the total):
+  // the timeline's denominator is the whole map from the start. A phase that has moved on counts as fully loaded.
   watch(
     () => loadState.value,
     (state) => {
-      if (!state) return;
-      if (state.phase === 'terrain' || state.phase === 'buildings') {
-        if (state.pages) reportIntroLoad(state.phase, state.pages);
-        if (state.phase === 'buildings') reportIntroLoad('terrain', { loaded: totals.terrain, total: totals.terrain });
-      } else {
-        reportIntroLoad('terrain', { loaded: totals.terrain, total: totals.terrain });
-        reportIntroLoad('buildings', { loaded: totals.buildings, total: totals.buildings });
-      }
+      const counts = mapLoadCounts(state);
+      reportIntroLoad('terrain', counts.terrain);
+      reportIntroLoad('buildings', counts.buildings);
     },
     { immediate: true },
   );
