@@ -1715,6 +1715,24 @@ describe('placeGiantsForIsland (demo giant placement v2)', () => {
   });
 });
 
+describe('WorldModel hörgr', () => {
+  it('setHorgrs keeps the server list, overwrites on a repeat call and says whether anything changed', () => {
+    const model = new WorldModel();
+
+    expect(model.setHorgrs([{ q: 1, r: 2, state: 'sleeping' }, { q: 3, r: 4, state: 'sleeping' }])).toBe(true);
+    expect(model.horgrs()).toEqual([
+      { q: 1, r: 2, state: 'sleeping' },
+      { q: 3, r: 4, state: 'sleeping' },
+    ]);
+
+    expect(model.setHorgrs([{ q: 1, r: 2, state: 'sleeping' }, { q: 3, r: 4, state: 'sleeping' }])).toBe(false);
+    expect(model.setHorgrs([{ q: 1, r: 2, state: 'awake' }])).toBe(true);
+    expect(model.horgrs()).toEqual([{ q: 1, r: 2, state: 'awake' }]);
+    expect(model.setHorgrs([])).toBe(true);
+    expect(model.horgrs()).toEqual([]);
+  });
+});
+
 describe('WorldModel wildlife camps', () => {
   const DEMO_SEED = 20260824;
 

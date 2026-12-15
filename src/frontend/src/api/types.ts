@@ -271,8 +271,20 @@ export interface IslandResponse {
   utgardWalls?: UtgardWallResponse[];
   /** The Jötun watchtowers of a wasted island with Utgard (empty otherwise). */
   jotunTowers?: JotunTowerResponse[];
+  /** The island's hörgr (stone circles) of a started midgame; like `camps`, only for an island the player has seen part of. */
+  horgrs?: HorgrResponse[];
   /** True for a wasted island — only ever present once the world's endboss has triggered (hidden before that). */
   wasted: boolean;
+}
+
+/** Where a hörgr is in its life: it sleeps until the Bifröst wakes it, and is empty once its rune is taken. */
+export type HorgrState = 'sleeping' | 'awake' | 'empty';
+
+/** Mirrors `HorgrResponse` — a hörgr (stone circle, `docs/design/runes.md`). The rune it holds is not sent. */
+export interface HorgrResponse {
+  q: number;
+  r: number;
+  state: HorgrState;
 }
 
 /** Mirrors `IslandTerrainResponse`: one island's river, bog and inland-lake tiles (empty lists when it has none). */

@@ -55,6 +55,7 @@ import {
   worldGiantOutline,
   worldHexFill,
   worldCampMarkers,
+  worldHorgrMarkers,
   worldPawHalfSize,
   worldRiverColor,
   fittingWallGhostKeys,
@@ -1459,6 +1460,23 @@ describe('worldCampMarkers', () => {
   it('keeps the paw readable when zoomed far out and bounded when zoomed in', () => {
     expect(worldPawHalfSize(0.01)).toBeGreaterThanOrEqual(8);
     expect(worldPawHalfSize(100)).toBeLessThanOrEqual(14);
+  });
+});
+
+describe('worldHorgrMarkers', () => {
+  it('gives every hörgr the model knows one symbol on its own hex', () => {
+    const markers = worldHorgrMarkers([
+      { q: 5, r: -2 },
+      { q: -7, r: 9 },
+    ]);
+    expect(markers.map((m) => [m.q, m.r])).toEqual([
+      [5, -2],
+      [-7, 9],
+    ]);
+  });
+
+  it('draws nothing when no hörgr is known', () => {
+    expect(worldHorgrMarkers([])).toEqual([]);
   });
 });
 
