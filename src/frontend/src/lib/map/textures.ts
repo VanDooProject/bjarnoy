@@ -230,7 +230,8 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   // A skerry standing in coastal water — a water-only building.
   shrineofnjord: 'njordshrine',
   // Newer, on-palette scripted art — see buildingArt.ts's matching docs-page
-  // choice. Pumpkin Farm stays on the legacy `farm_pumpkin` family for now.
+  // choice. The Pumpkin Farm's scripted art (3D_assets hextile011, five stages)
+  // ships under the old `farm_pumpkin` family name.
   // The Reindeer Herder is the starting food building (LH 1), also scripted art.
   reindeerherder: 'reindeerherder',
   farm: 'farm',
@@ -623,10 +624,11 @@ const PLAIN_LEVEL_RE = /^(.+_level\d{3})((?:_base)?)$/;
  *   one; the lettered pass is a genuine alternate (cropmill's `004a` is a
  *   second-mill composition of the same level) that has no place in the
  *   single-frame-per-level array `classifyFamilyFrames` builds.
- * - A level that has *no* plain frame at all, only lettered ones — e.g.
- *   townsquare's `level000a`/`level000b` (its own build script's level000
- *   is authored as two construction sub-stages, with no combined
- *   "level000" render) — keeps the alphabetically last lettered pass
+ * - A level that has *no* plain frame at all, only lettered ones — as the
+ *   old town square's `level000a`/`level000b` were (its level000 was
+ *   authored as two construction sub-stages, with no combined "level000"
+ *   render; the new town square has a plain `level000`, which wins over the
+ *   old pair still in the pack) — keeps the alphabetically last lettered pass
  *   (`level000b`) standing in for the plain frame: letter order is
  *   construction order within that level, so the last pass is the closest
  *   to that level's finished look, the one every other level's plain frame
