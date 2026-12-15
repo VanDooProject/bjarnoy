@@ -61,8 +61,7 @@ export async function waitForSettlementRoute(page: Page): Promise<void> {
  * to about a frame a second on a busy software-rendered runner, so a fixed
  * `waitForTimeout` can end before the change was drawn at all, and a
  * `requestAnimationFrame` wait counts browser frames the paced loop skips.
- * Two frames by default: the one that may already be under way when the
- * change landed, and one that started after it.
+ * Two frames by default.
  *
  * Waits for the building art first (`waitForBuildingArt`): the art pages that stream in after `waitForMapReady` rebuild
  * the map, so frames counted before the art is in can belong to those rebuilds rather than to the spec's change.
