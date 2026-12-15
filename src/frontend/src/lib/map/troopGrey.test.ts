@@ -30,9 +30,9 @@ describe('groupMeta', () => {
 });
 
 describe('greyCircle', () => {
-  it('sits on the middle column, 55 % of the way from the top to the feet, sized from the taller half-extent of a lone figure', () => {
+  it('sits on the middle column, 70 % of the way from the top to the feet, sized from the taller half-extent of a lone figure', () => {
     // 17 px wide, 29 px from the top to the feet: the height wins.
-    expect(greyCircle(ONE_SPEARMAN)).toEqual({ cx: 103.5, cy: 152 + 29 * 0.55, r: 14.5 * GREY_CIRCLE_GROW + GREY_CIRCLE_PAD_PX });
+    expect(greyCircle(ONE_SPEARMAN)).toEqual({ cx: 103.5, cy: 152 + 29 * 0.7, r: 14.5 * GREY_CIRCLE_GROW + GREY_CIRCLE_PAD_PX });
   });
 
   it('is sized from the half-width of a wide squad', () => {

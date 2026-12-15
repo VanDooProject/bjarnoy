@@ -58,17 +58,42 @@ describe('TroopFigureLayer', () => {
     expect(greyTop.alpha).toBe(0.5);
   });
 
-  it("greys the hex's own ground in the ground layer, clipped to the hex's face", () => {
+  it("greys the grounds of the hex and its neighbours in the ground layer, back to front, clipped to their faces", () => {
     const layer = new TroopFigureLayer(168, 97);
     const top = new Container();
     const own = hexSprites();
-    layer.sync([draw(1)], top, () => 0, () => own);
-    const { ground } = parts(layer, top);
+    // Every hex has a ground at its own y; the hex (1, 0) has none (off the map).
+    const spritesAt = (hex: { q: number; r: number }): HexSprites => {
+      if (hex.q === 0 && hex.r === 0) return own;
+      if (hex.q === 1 && hex.r === 0) return {};
+      const base = new Sprite();
+      base.position.set(hex.q, 10 * hex.r);
+      return { top: new Sprite(), base };
+    };
+    // Depth grows with r, then q: the order the ground layer draws them in.
+    layer.sync([draw(1)], top, (h) => h.r * 10 + h.q, spritesAt);
+    const { ground, topCopy } = parts(layer, top);
     expect(ground?.visible).toBe(true);
-    expect(ground?.mask).toBeInstanceOf(Graphics);
+    const face = ground!.mask as Graphics;
+    expect(face).toBeInstanceOf(Graphics);
     const greyGround = ground!.children[0] as Container;
     expect(greyGround.filters).toHaveLength(1);
-    expect((greyGround.children[0] as Sprite).position.y).toBe(-118);
+    // Six grounds (the hex's own and five neighbours), then the circle that masks them.
+    const copies = greyGround.children.slice(0, -1) as Sprite[];
+    expect(copies.map((c) => [c.position.x, c.position.y])).toEqual([
+      [0, -10],
+      [1, -10],
+      [-1, 0],
+      [-84, -118],
+      [-1, 10],
+      [0, 10],
+    ]);
+    // Only the army's own top is greyed: the neighbours' tops keep their colour.
+    expect([topCopy.position.x, topCopy.position.y]).toEqual([-84, -120]);
+    // The faces are drawn once and kept while the hexes stay the same.
+    const clear = vi.spyOn(face, 'clear');
+    layer.sync([draw(1)], top, (h) => h.r * 10 + h.q, spritesAt);
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it('draws no grey on a hex that gives none, and asks for no sprites there', () => {

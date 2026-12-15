@@ -2,13 +2,13 @@
 // ring (troopRing.ts). Two parts, each placed by HexMapRenderer:
 //
 // - `groundGrey`: one container in the ground layer cache, right over the hex grounds (HexMapRenderer's `groundCache`): per army on a
-//   building or forest hex, that hex's ground sprite again, greyed to `GREY_GROUND_VALUE` inside the grey circle and clipped to the
-//   hex's top face;
+//   building or forest hex, the ground sprites of that hex and its six neighbours again, greyed to `GREY_GROUND_VALUE` inside the grey
+//   circle and clipped to their top faces (not down their cliffs), so the hex's edge does not cut the circle off;
 // - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): that hex's top again (with an overlay clip's parts),
 //   greyed to `GREY_TOP_VALUE` inside the grey circle and faded with the top, then the ground ring, then the figures. So a building or
 //   a tree in front of the squad covers all of it, as it covers any other part of the hex behind it.
 import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import type { AxialCoord } from '../hex/coords';
+import { neighbors, type AxialCoord } from '../hex/coords';
 import { loadAtlasCategory } from './atlas';
 import { isoGridPosition, isoTopPoints } from '../hex/geometry';
 import {
@@ -44,7 +44,7 @@ export interface TroopFigureDraw {
   alpha: number;
   /** 0-1: how strongly the grey spot is drawn (`legBlend`); 0 draws none. */
   grey: number;
-  /** The hex it is drawn with: its depth, and the top and ground its grey spot lies on. */
+  /** The hex it is drawn with: its depth, the top its grey spot lies on, and the centre of the grounds it greys. */
   hex: AxialCoord;
   /** The ground ring: the owner colour, dashed while the army marches. */
   ring: { color: number; dashed: boolean };
@@ -81,13 +81,16 @@ interface Entry {
   topCopy: Sprite;
   overlayCopy: Sprite;
   topCircle: Sprite;
-  /** In `groundGrey`: the hex's ground again, greyed, masked by `groundCircle`, clipped to the face by `face`. */
+  /**
+   * In `groundGrey`: the grounds of the hex and its neighbours again (back to front), greyed, masked by `groundCircle`, clipped to
+   * their top faces by `face`.
+   */
   ground: Container;
   greyGround: Container;
-  baseCopy: Sprite;
+  baseCopies: Sprite[];
   groundCircle: Sprite;
   face: Graphics;
-  /** The hex `face` was last drawn for. */
+  /** The hexes `face` was last drawn for. */
   faceKey: string;
   ring: Graphics;
   /** What `ring` was last drawn as (size, colour, dashes): it is redrawn only when that changes. */
@@ -181,7 +184,7 @@ export class TroopFigureLayer {
 
   /**
    * Draws `draws` this frame. `top` is the container the per-army parts go into (`terrainTop`, sorted by zIndex); `depthOf` the
-   * hex depth key; `spritesAt` the sprites currently drawing a hex.
+   * hex depth key; `spritesAt` the sprites currently drawing a hex (asked for the army's hex and, for the grounds, its neighbours).
    */
   sync(draws: readonly TroopFigureDraw[], top: Container, depthOf: (hex: AxialCoord) => number, spritesAt: (hex: AxialCoord) => HexSprites) {
     const { disc, filters } = this.resources();
@@ -230,17 +233,30 @@ export class TroopFigureLayer {
         // The grey copy fades with the top it lies on (the fade on point, a rebuild's fade-in).
         e.greyTop.alpha = d.grey * d.alpha * own.top.alpha;
       }
-      e.ground.visible = !!own.base;
-      if (own.base) {
+      // The grounds: the hex's own and its neighbours', back to front like the ground layer draws them.
+      const grounds =
+        d.grey > 0
+          ? [d.hex, ...neighbors(d.hex)]
+              .map((hex) => ({ hex, base: hex === d.hex ? own.base : spritesAt(hex).base }))
+              .filter((g): g is { hex: AxialCoord; base: Sprite } => !!g.base)
+              .sort((a, b) => depthOf(a.hex) - depthOf(b.hex))
+          : [];
+      e.ground.visible = grounds.length > 0;
+      if (grounds.length > 0) {
         if (e.ground.parent !== this.groundGrey) this.groundGrey.addChild(e.ground);
-        copySprite(e.baseCopy, own.base);
+        while (e.baseCopies.length < grounds.length) e.baseCopies.push(e.greyGround.addChildAt(new Sprite(), e.baseCopies.length));
+        while (e.baseCopies.length > grounds.length) e.baseCopies.pop()!.destroy();
+        grounds.forEach((g, i) => copySprite(e!.baseCopies[i]!, g.base));
         this.placeCircle(e.groundCircle, circle, d.x, d.y);
-        const faceKey = `${d.hex.q},${d.hex.r}`;
+        const faceKey = grounds.map((g) => `${g.hex.q},${g.hex.r}`).join(';');
         if (faceKey !== e.faceKey) {
           e.faceKey = faceKey;
-          const grid = isoGridPosition(d.hex, this.tileW, this.tileH);
           e.face.clear();
-          e.face.poly(isoTopPoints(this.tileW, this.tileH).flatMap((p) => [grid.x + p.x, grid.y + p.y])).fill({ color: 0xffffff });
+          for (const g of grounds) {
+            const grid = isoGridPosition(g.hex, this.tileW, this.tileH);
+            e.face.poly(isoTopPoints(this.tileW, this.tileH).flatMap((p) => [grid.x + p.x, grid.y + p.y]));
+          }
+          e.face.fill({ color: 0xffffff });
         }
         e.greyGround.alpha = d.grey * d.alpha;
       }
@@ -265,13 +281,12 @@ export class TroopFigureLayer {
     greyTop.setMask({ mask: topCircle, channel: 'alpha' });
     greyTop.filters = [filters.top];
 
-    const baseCopy = new Sprite();
     const groundCircle = new Sprite(disc);
     const greyGround = new Container();
-    greyGround.addChild(baseCopy, groundCircle);
+    greyGround.addChild(groundCircle);
     greyGround.setMask({ mask: groundCircle, channel: 'alpha' });
     greyGround.filters = [filters.ground];
-    // The ground sprite reaches below the face (the cliff a hex shows at the island's edge): the grey stays on the face itself.
+    // A ground sprite reaches below its face (the cliff a hex shows at the island's edge): the grey stays on the faces themselves.
     const face = new Graphics();
     const ground = new Container();
     ground.addChild(greyGround, face);
@@ -279,7 +294,7 @@ export class TroopFigureLayer {
 
     const ring = new Graphics();
     root.addChild(greyTop, ring);
-    return { root, greyTop, topCopy, overlayCopy, topCircle, ground, greyGround, baseCopy, groundCircle, face, faceKey: '', ring, ringKey: '', figures: [] };
+    return { root, greyTop, topCopy, overlayCopy, topCircle, ground, greyGround, baseCopies: [], groundCircle, face, faceKey: '', ring, ringKey: '', figures: [] };
   }
 
   private destroyEntry(e: Entry) {

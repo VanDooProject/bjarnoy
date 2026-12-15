@@ -1,7 +1,8 @@
 // The grey spot round the 3D troop figures (docs/design/ship-movement.md §4, "Troop figures"), from 3D_assets' unit study
-// (`scripts/review/unit_sheet.py`: `circle_mask`, `top_grey_circle`): on a building or forest hex, the hex's own top and its own
-// ground face lose their colour inside a soft circle round the army, so the figures keep the only colour there. The top is greyed
-// and darkened to `GREY_TOP_VALUE`, the ground face to `GREY_GROUND_VALUE` (troopFigureLayer.ts draws both).
+// (`scripts/review/unit_sheet.py`: `circle_mask`, `top_grey_circle`): on a building or forest hex, the hex's own top and the ground
+// faces lose their colour inside a soft circle round the army, so the figures keep the only colour there. The top is greyed and
+// darkened to `GREY_TOP_VALUE`, the ground faces to `GREY_GROUND_VALUE`: the hex's own and its neighbours', so the edge of the hex
+// does not cut the circle off (troopFigureLayer.ts draws both). The neighbours' tops keep their colour.
 //
 // All sizes here are pixels of the 200 x 300 tile frame the unit renders share with the tiles (TILE_ART_NATIVE_W wide); the renderer
 // scales them like the art.
@@ -12,6 +13,8 @@ export const GREY_GROUND_VALUE = 0.8;
 /** The grey circle's radius: the figures' larger half-extent (half their width, or half their height feet to top) times the grow, plus the pad. */
 export const GREY_CIRCLE_GROW = 1.2;
 export const GREY_CIRCLE_PAD_PX = 10;
+/** How far down the figures the circle's centre sits: this share of the way from their top to their feet. */
+export const GREY_CIRCLE_CENTRE = 0.7;
 /** The share of the circle's radius over which the grey fades out (smoothstep), the core inside it fully grey. */
 export const GREY_CIRCLE_FEATHER = 0.35;
 /** How far down a squad on a building hex stands, in front of the building: its front spot. */
@@ -61,13 +64,14 @@ export function groupMeta(parts: ReadonlyArray<{ meta: UnitFigureMeta; dx: numbe
 }
 
 /**
- * The grey circle round the figures, on screen (not squashed like the ground): centred on their box's middle column, 55 % of the
- * way down from their top to their feet, its radius their larger half-extent grown by `GREY_CIRCLE_GROW` and `GREY_CIRCLE_PAD_PX`.
+ * The grey circle round the figures, on screen (not squashed like the ground): centred on their box's middle column,
+ * `GREY_CIRCLE_CENTRE` of the way down from their top to their feet, its radius their larger half-extent grown by `GREY_CIRCLE_GROW`
+ * and `GREY_CIRCLE_PAD_PX`.
  */
 export function greyCircle(meta: UnitFigureMeta): { cx: number; cy: number; r: number } {
   const [x0, y0, x1] = meta.box;
   const h = meta.feet[1] - y0;
-  return { cx: (x0 + x1) / 2, cy: y0 + h * 0.55, r: Math.max((x1 - x0) / 2, h / 2) * GREY_CIRCLE_GROW + GREY_CIRCLE_PAD_PX };
+  return { cx: (x0 + x1) / 2, cy: y0 + h * GREY_CIRCLE_CENTRE, r: Math.max((x1 - x0) / 2, h / 2) * GREY_CIRCLE_GROW + GREY_CIRCLE_PAD_PX };
 }
 
 function smoothstep(t: number): number {
