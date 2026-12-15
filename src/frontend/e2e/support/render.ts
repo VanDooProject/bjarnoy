@@ -21,6 +21,24 @@ export async function waitForMapReady(page: Page): Promise<void> {
 }
 
 /**
+ * Waits until the map's background building-art load is done (`getLoadState()` reaches `'ready'`).
+ *
+ * `waitForMapReady` resolves on terrain alone; the building atlases keep streaming in after it, and every page that
+ * arrives rebuilds the map and draws it again. On a software-rendered runner each of those draws holds the page's main
+ * thread for about a second (the canvas read-back), so a spec that reads the page in short polls while the art is
+ * still arriving can see a whole poll window pass without one `page.evaluate` coming back. Specs that measure DOM
+ * geometry with tight timeouts wait for this first.
+ */
+export async function waitForBuildingArt(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.__settlementRenderer().getLoadState().phase), {
+      message: 'the building art never finished loading',
+      timeout: 60_000,
+    })
+    .toBe('ready');
+}
+
+/**
  * Waits until the app is on the settlement route, with or without the camera hash (world mode, `#world...`, does not count).
  *
  * MapView writes the camera into the URL (`/settlement#q=61&r=-2&z=0.22`, see
