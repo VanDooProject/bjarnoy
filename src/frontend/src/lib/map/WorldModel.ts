@@ -265,13 +265,13 @@ function decodeTerrainKey(key: number): { q: number; r: number } {
   return { q: ((u >>> 16) & 0xffff) - 0x8000, r: (u & 0xffff) - 0x8000 };
 }
 
-/** Which settlements share one realm for the chain rule: the same player's settlements on the same island. */
 /** A camp index entry (`campByHex`) as the `Tile.camp` it puts on its hex: the entry without its coordinate. */
 function campTagOf(entry: NonNullable<Tile['camp']> & { q: number; r: number }): NonNullable<Tile['camp']> {
   const { q, r, ...camp } = entry;
   return camp;
 }
 
+/** Which settlements share one realm for the chain rule: the same player's settlements on the same island. */
 function realmGroupKey(settlement: Settlement): string {
   return `${settlement.ownerId}|${settlement.islandId ?? ''}`;
 }
