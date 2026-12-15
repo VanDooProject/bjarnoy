@@ -45,7 +45,6 @@ declare global {
     lastArmyOverlayFrame(): ArmyOverlayFrameSnapshot;
     /** Structural copy of `MapLoadState`'s phase: `'ready'` once the building art has finished loading. */
     getLoadState(): { phase: 'terrain' | 'buildings' | 'ready' };
-    readonly renderedFrames: number;
     readonly drawnFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };

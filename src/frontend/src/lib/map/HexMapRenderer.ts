@@ -4633,9 +4633,9 @@ export class HexMapRenderer {
 
   /**
    * How many ticks the render loop has run since mount. A tick draws only when something visible changed (`renderIfChanged`), and
-   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for a test/debug
-   * script that has to wait for the map to actually draw a change rather than for wall-clock time: on a device whose frames are
-   * expensive the loop is paced (framePacing.ts) and can run at a frame a second, so a fixed sleep can end before a single tick ran.
+   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for debugging; a
+   * script that has to wait for the map to draw a change awaits `whenFrameRendered` instead of polling this, since on a device
+   * whose frames are expensive the loop is paced (framePacing.ts) and a wall-clock poll can end before a single tick ran.
    */
   get renderedFrames(): number {
     return this.frames;

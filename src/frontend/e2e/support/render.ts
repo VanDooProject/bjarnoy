@@ -61,23 +61,22 @@ export async function waitForSettlementRoute(page: Page): Promise<void> {
  * to about a frame a second on a busy software-rendered runner, so a fixed
  * `waitForTimeout` can end before the change was drawn at all, and a
  * `requestAnimationFrame` wait counts browser frames the paced loop skips.
- * Two frames by default: the one that may already be under way when the
- * change landed, and one that started after it.
+ * Two frames by default.
  *
- * Waits for the building art first (`waitForBuildingArt`). `waitForMapReady` resolves on terrain, and the art pages that
- * stream in after it rebuild the map (level 1, every page that changes drawn art, the final full set). Those rebuild
- * frames hold the page for seconds on a software-rendered runner, so a count started in that window can see a single
- * frame in the whole 5 s poll (water-shader.spec.ts, right after `SettlementPage.found`). Once the art is in, the
- * loop runs at its paced steady rate and two or three frames fit the poll.
+ * Waits for the building art first (`waitForBuildingArt`): the art pages that stream in after `waitForMapReady` rebuild
+ * the map, so frames counted before the art is in can belong to those rebuilds rather than to the spec's change.
+ *
+ * The frames are awaited in the page (`whenFrameRendered`, once per frame), not read in an `expect.poll`. Right after
+ * the art's final rebuild a frame can hold the page for seconds on a software-rendered runner, and the paced loop is
+ * still at its slowest then (framePacing.ts), so a 5 s poll could end with no new frame at all (water-shader.spec.ts
+ * on CI, twice: one frame, then none). The wait is in frames; the test's own timeout bounds it.
  */
 export async function waitForRenderedFrames(page: Page, frames = 2): Promise<void> {
   await waitForBuildingArt(page);
-  const read = () =>
-    page.evaluate(
-      () => window.__settlementRenderer().renderedFrames,
-    );
-  const start = await read();
-  await expect.poll(read, { message: `the map never drew ${frames} more frames`, intervals: [100] }).toBeGreaterThanOrEqual(start + frames);
+  await page.evaluate(async (count) => {
+    const renderer = window.__settlementRenderer();
+    for (let i = 0; i < count; i++) await renderer.whenFrameRendered();
+  }, frames);
 }
 
 /**
