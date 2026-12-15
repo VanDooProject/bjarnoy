@@ -382,6 +382,8 @@ export interface PlacedBuildingResponse {
   outsideRealmSince?: string | null;
   /** Seconds until the next level is lost while outside the realm; null while inside, with a frozen world clock, or in a rival's view. */
   nextLevelLossInSeconds?: number | null;
+  /** The linked-realm member the building belongs to (the oldest member's read lists every member's); absent in a rival's view. */
+  settlementId?: string | null;
 }
 
 /** Mirrors `OwnBuildOrdersResponse` (`GET /worlds/{id}/own-build-orders`): the build queue of one of the player's realms, named by its oldest member. */

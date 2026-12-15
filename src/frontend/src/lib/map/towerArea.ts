@@ -14,8 +14,8 @@ export interface TowerAreaContext {
   isOwn(ownerId: string | null | undefined): boolean;
   /** Whether the tower of `settlementId` on `at` is connected to a longhouse. */
   isConnected(settlementId: string, at: AxialCoord): boolean;
-  /** Odin's Ravens: the extra rings of vision of the settlement. */
-  ravensRings(settlementId: string): number;
+  /** Odin's Ravens: the extra rings of vision of the tower of `settlementId` on `at` (its own member's, in a linked realm). */
+  ravensRings(settlementId: string, at: AxialCoord): number;
 }
 
 /** What the next level changes: the numbers it reaches, and which of them grow. */
@@ -64,7 +64,7 @@ export function towerAreaFor(coord: AxialCoord, tile: Tile | null | undefined, c
   if (tile?.buildingType !== 'tower' || !tile.ownerId || !context.isOwn(tile.ownerId)) return null;
   const level = tile.buildingLevel ?? 0;
   if (level < 1) return null;
-  const ravens = context.ravensRings(tile.ownerId);
+  const ravens = context.ravensRings(tile.ownerId, coord);
   const connected = context.isConnected(tile.ownerId, coord);
   const now = numbersAt(level, ravens);
   const max = maxLevelFor('tower');
