@@ -12,6 +12,7 @@ import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
+import { useMapLoadOverlay } from '../composables/useMapLoadOverlay';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 import { useIntroTilesSignal } from '../composables/useIntroTilesSignal';
 import { useLoadFlow } from '../composables/useLoadFlow';
@@ -355,17 +356,25 @@ const revealingMap = computed(
     world.fogMaskBitmap === null &&
     !world.fogMaskError,
 );
-const overlayStep = computed(() => loadStep.value ?? (revealingMap.value ? t('hud.mapStatus.revealingMap') : null));
 // A first fog mask fetch that fails leaves nothing to draw; later failures
 // keep the previous bitmap and only reach the connection banner.
 const overlayError = computed(
   () => loadError.value ?? (world.selectedSettlementId && world.fogMaskBitmap === null ? world.fogMaskError : null),
 );
+const canvasShown = computed(() => !!world.selectedSettlementId);
+const canvasLoadState = computed(() => canvasRef.value?.loadState);
+// One loading screen: the load step, the fog, then the map art, with the intro's shared progress number.
+const { step: overlayStep, progress: overlayProgress } = useMapLoadOverlay({
+  loadStep,
+  revealing: revealingMap,
+  canvasShown,
+  loadState: canvasLoadState,
+});
 useIntroTilesSignal({
   settled: loadSettled,
   error: overlayError,
-  canvasShown: computed(() => !!world.selectedSettlementId),
-  loadState: computed(() => canvasRef.value?.loadState),
+  canvasShown,
+  loadState: canvasLoadState,
   animLoad: computed(() => canvasRef.value?.animLoad),
 });
 function retryLoad() {
@@ -2151,10 +2160,11 @@ useQuickUpgradeInput({
     }"
   >
     <!-- Outside the canvas v-if: shows while the settlement is still loading. -->
-    <MapStatusOverlay :step="overlayStep" :error="overlayError" @retry="retryLoad" />
+    <MapStatusOverlay :step="overlayStep" :progress="overlayProgress" :error="overlayError" @retry="retryLoad" />
     <SettlementCanvas
       v-if="world.selectedSettlementId"
       ref="canvasRef"
+      view-shows-load-step
       :mode="mode"
       :world-model="world.model"
       :player-id="player.id"

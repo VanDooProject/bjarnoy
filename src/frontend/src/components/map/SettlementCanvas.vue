@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import type { MessageSchema } from '../../i18n/schema';
+import { mapLoadStateFraction } from '../../lib/map/mapLoadProgress';
 import { useHexMapRenderer } from '../../composables/useHexMapRenderer';
 import MapLoadingIndicator from './MapLoadingIndicator.vue';
 import MapStatusOverlay from './MapStatusOverlay.vue';
@@ -16,6 +19,10 @@ const props = defineProps<{
   // later mode change goes through the exposed renderer's own setMode(),
   // not a prop update.
   mode?: RenderMode;
+  // The view around the canvas shows the map art step ("Loading map…") in its own loading screen (see
+  // useMapLoadOverlay), so the canvas's overlay leaves it out (errors still show). Without it (ShowcaseView) the canvas
+  // shows the step itself.
+  viewShowsLoadStep?: boolean;
   worldModel: WorldModel;
   playerId: string;
   // Unset before the player has founded anything yet (zip 6a: the landing
@@ -125,6 +132,12 @@ const { renderer, loadState, animLoad, mountError, retry: retryMount } = useHexM
 // change visible until the next real camera pan/zoom.
 // `mountError`/`retryMount` let a parent view see (and re-trigger) a failed
 // renderer mount, e.g. to gate its own e2e-visible ready state.
+const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
+const canvasStep = computed(() =>
+  !props.viewShowsLoadStep && loadState.value.phase === 'terrain' ? t('hud.mapLoading.terrain') : null,
+);
+const canvasProgress = computed(() => (canvasStep.value ? mapLoadStateFraction(loadState.value) : undefined));
+
 defineExpose({ renderer, loadState, animLoad, mountError, retryMount });
 </script>
 
@@ -132,7 +145,7 @@ defineExpose({ renderer, loadState, animLoad, mountError, retryMount });
   <div ref="container" class="map-container" :style="background ? { background } : undefined">
     <canvas ref="canvas" />
     <MapLoadingIndicator :state="loadState" />
-    <MapStatusOverlay :step="null" :error="mountError" @retry="retryMount" />
+    <MapStatusOverlay :step="canvasStep" :progress="canvasProgress" :error="mountError" @retry="retryMount" />
   </div>
 </template>
 
