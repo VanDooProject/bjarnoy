@@ -72,7 +72,7 @@ async function dragHero(page: import('@playwright/test').Page, dx: number, dy: n
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 }
 
-test.describe('showcase page', { tag: '@g2' }, () => {
+test.describe('showcase page', { tag: '@g1' }, () => {
   test('renders the hero and both map frames become ready', async ({ page }) => {
     await page.goto('/showcase');
 
@@ -99,8 +99,20 @@ test.describe('showcase page', { tag: '@g2' }, () => {
     const seedText = page.locator('.seed');
     const before = await seedText.textContent();
 
+    // The button rolls the seed with Math.random, and the click blocks the page while the new island is built: from a fraction
+    // of a second to several seconds depending on the seed (many times that on a loaded CI runner), so an unpinned roll made this
+    // test's run time a dice roll. Pin the next roll to a fixed seed whose island builds fast.
+    const nextSeed = 7;
+    await page.evaluate((seed) => {
+      const random = Math.random;
+      Math.random = () => {
+        Math.random = random;
+        return seed / 2 ** 31;
+      };
+    }, nextSeed);
     await page.getByRole('button', { name: 'New world' }).click();
     await expect(seedText).not.toHaveText(before ?? '');
+    await expect(seedText).toHaveText(new RegExp(`\\b${nextSeed}$`));
     await waitForBothMapsReady(page);
   });
 

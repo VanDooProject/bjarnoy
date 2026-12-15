@@ -18,6 +18,13 @@ public sealed record LinkedMemberOutcome(
     IReadOnlyList<UnitStack> GuestDeaths);
 
 /// <summary>
+/// What a <see cref="LinkedStore"/> needs to resolve its realm against the rest of the world (<see cref="RealmClaims"/>): the key of
+/// its own realm, the world's other realms as stored (every island), and the stored coverage rows of the whole world, and the ground the discs cover (<see cref="IClaimGround"/>: land and the coastal ring).
+/// </summary>
+public sealed record RealmClaimContext(
+    RealmKey Key, IReadOnlyList<ClaimRealm> OtherRealms, IReadOnlyCollection<ClaimCoverage> Coverage, IClaimGround Ground);
+
+/// <summary>
 /// The settlements of one player on one island, settled together (<c>docs/design/economy.md</c> section 5, "Linked realms share
 /// their stores"). Settlements whose realms touch form a component; a component shares one pool of stock, production and
 /// capacity, one construction queue (slots add up, FIFO) and one food upkeep.
@@ -45,33 +52,80 @@ public sealed class LinkedStore
     private readonly List<Slot> _slots;
     private readonly IGiantIndex _giants;
     private readonly Func<HexCoord, Terrain>? _terrainAt;
+    private readonly RealmClaimContext? _claimContext;
+    private IReadOnlyCollection<ClaimCoverage> _coverage;
     private double _speedFactor;
+    private bool _readOnlyRelink;
+
+    // What the latest resolve was computed from (the realm's claim input), and whether its coverage can be kept as it is: true after a
+    // resolve that wrote its coverage, or after the read-only first resolve when the stored rows already are its result. Then a relink
+    // with the same claim input gives the same claims, and Relink skips the resolve (docs/tech/realm-claims.md, "When it resolves").
+    private List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)>? _resolvedInput;
+    private bool _resolvedSettled;
 
     // Latest relink: the structural components (every member) and the mechanical groups (members already in force).
     private IReadOnlyList<IReadOnlyList<Guid>> _components = [];
     private List<List<Slot>> _groups = [];
     private Dictionary<Guid, List<Slot>> _groupOf = [];
 
-    private LinkedStore(List<Slot> slots, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants)
+    private LinkedStore(
+        List<Slot> slots, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants, RealmClaimContext? claimContext)
     {
         _slots = slots;
         _speedFactor = speedFactor;
         _terrainAt = terrainAt;
         _giants = giants;
+        _claimContext = claimContext;
+        _coverage = claimContext?.Coverage ?? [];
         Realm = ConnectedRealm.Resolve([]);
     }
 
     /// <summary>The instant every member has been settled to.</summary>
     public DateTimeOffset Cursor { get; private set; }
 
-    /// <summary>The chain rule resolved over all members' current buildings.</summary>
+    /// <summary>
+    /// The realm of all members' current buildings: the first-claim rule against the island's other realms when the store was
+    /// created with a <see cref="RealmClaimContext"/>, else the chain rule alone (<see cref="ConnectedRealm.Resolve"/>).
+    /// </summary>
     public ConnectedRealm Realm { get; private set; }
+
+    /// <summary>
+    /// The coverage rows of the whole world as of the latest settle step (the stored ones when nothing was settled yet); empty without a
+    /// <see cref="RealmClaimContext"/>. What the caller stores.
+    /// </summary>
+    public IReadOnlyCollection<ClaimCoverage> Coverage => _coverage;
+
+    /// <summary>
+    /// The claims of the world as the latest relink resolved them (the realm of this store against the other realms of its
+    /// <see cref="RealmClaimContext"/>); <see langword="null"/> without a context.
+    /// </summary>
+    public RealmClaims? Claims { get; private set; }
+
+    /// <summary>
+    /// The claims of the world as stored: the resolve <see cref="Create"/> did before anything was settled, which never writes
+    /// coverage rows. <see langword="null"/> without a context.
+    /// </summary>
+    public RealmClaims? InitialClaims { get; private set; }
+
+    /// <summary>The realm this store resolves and the other realms it resolved against; <see langword="null"/> without a context.</summary>
+    public RealmClaimContext? ClaimContext => _claimContext;
+
+    /// <summary>The realm as the store was created with it (before anything was settled); <see langword="null"/> without a context.</summary>
+    public ClaimRealm? InitialRealm { get; private set; }
+
+    /// <summary>The giants the claims were resolved with.</summary>
+    public IGiantIndex Giants => _giants;
 
     /// <summary>All member ids, oldest first (<c>FoundedAt</c>, then <c>Id</c>).</summary>
     public IReadOnlyList<Guid> MemberIds => [.. _slots.Select(s => s.Id)];
 
+    /// <param name="claimContext">
+    /// The island's other realms and stored coverage: every relink resolves the realm against them with the instant being stepped as
+    /// <c>now</c> (<c>docs/tech/realm-claims.md</c>, "Time of a coverage row"). <see langword="null"/>: no other realm is known.
+    /// </param>
     public static LinkedStore Create(
-        IReadOnlyList<LinkedMember> members, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants)
+        IReadOnlyList<LinkedMember> members, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants,
+        RealmClaimContext? claimContext = null)
     {
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(giants);
@@ -85,11 +139,20 @@ public sealed class LinkedStore
             .ThenBy(m => m.Settlement.Id)
             .Select(m => new Slot(m.Settlement with { Linked = null }, m.GuestStacks.ToList()))
             .ToList();
-        var store = new LinkedStore(slots, speedFactor, terrainAt, giants)
+        var store = new LinkedStore(slots, speedFactor, terrainAt, giants, claimContext)
         {
             Cursor = slots.Min(s => s.JoinedAt),
+            InitialRealm = claimContext is null
+                ? null
+                : new ClaimRealm(claimContext.Key, [.. slots.Select(s => s.Settlement.AsRealmSettlement())]),
         };
+
+        // The first resolve only reads: rows are written by the settle that makes the claim change, at the instant of the event
+        // (docs/tech/realm-claims.md, "Time of a coverage row").
+        store._readOnlyRelink = true;
         store.Normalize(store.Cursor);
+        store._readOnlyRelink = false;
+        store.InitialClaims = store.Claims;
         return store;
     }
 
@@ -100,6 +163,41 @@ public sealed class LinkedStore
     /// <summary>The id of the oldest member of the component — what the world lists show as the realm.</summary>
     public Guid RealmIdOf(Guid id) => ComponentOf(id)[0];
 
+    /// <summary>
+    /// The earliest instant at which the store's own timeline has something to do: a member's build order or the next unit of a
+    /// training batch completing, a member whose join into the shared pool is still ahead, or a linked component's pooled food
+    /// running out at the current pooled rate. <see langword="null"/> when nothing is scheduled. Not bounded by any target and
+    /// possibly before <see cref="Cursor"/> (something already due). The one rule <see cref="SettleTo"/> steps by and the due
+    /// scheduler predicts with. Feast ends, realm decay and a lone settlement's own starvation are not part of it: those are
+    /// settled inside <see cref="Settlement.SettleTo"/>.
+    /// </summary>
+    public DateTimeOffset? NextEventAt()
+    {
+        DateTimeOffset? next = null;
+        foreach (var slot in _slots)
+        {
+            if (slot.Settlement.NextCompletionAt is { } at && (next is null || at < next))
+            {
+                next = at;
+            }
+
+            if (!slot.Active && slot.JoinedAt > Cursor && (next is null || slot.JoinedAt < next))
+            {
+                next = slot.JoinedAt;
+            }
+        }
+
+        foreach (var group in _groups.Where(g => g.Count > 1))
+        {
+            if (FoodCrossing(group) is { } crossing && (next is null || crossing < next))
+            {
+                next = crossing;
+            }
+        }
+
+        return next;
+    }
+
     /// <summary>Settles every member to <paramref name="target"/> as one event-ordered timeline.</summary>
     public void SettleTo(DateTimeOffset target)
     {
@@ -108,28 +206,9 @@ public sealed class LinkedStore
         {
             var next = target;
             var razeRefunds = new List<(Slot Slot, BuildOrder Order)>();
-            if (++iterations <= MaxIterations)
+            if (++iterations <= MaxIterations && NextEventAt() is { } nextEvent && nextEvent < next)
             {
-                foreach (var slot in _slots)
-                {
-                    if (slot.Settlement.NextCompletionAt is { } at && at < next)
-                    {
-                        next = at;
-                    }
-
-                    if (!slot.Active && slot.JoinedAt > Cursor && slot.JoinedAt < next)
-                    {
-                        next = slot.JoinedAt;
-                    }
-                }
-
-                foreach (var group in _groups.Where(g => g.Count > 1))
-                {
-                    if (FoodCrossing(group) is { } crossing && crossing < next)
-                    {
-                        next = crossing;
-                    }
-                }
+                next = nextEvent;
             }
 
             if (next < Cursor)
@@ -180,7 +259,7 @@ public sealed class LinkedStore
 
     /// <summary>
     /// Takes back a view from <see cref="PooledView"/> after the caller changed it (a build planned, a spend, a deposit): its
-    /// buildings, queue, garrison, training, feast, quests and runes replace the member's, its pooled stock replaces the
+    /// buildings, queue, garrison, training, feast and quests replace the member's, its pooled stock replaces the
     /// component's total, and the pool is re-split. Its rate and capacity are ignored.
     /// </summary>
     public void Apply(Guid id, Settlement updatedView)
@@ -193,8 +272,8 @@ public sealed class LinkedStore
 
     /// <summary>
     /// The member a build on <paramref name="coord"/> is booked on: the member of <paramref name="requestedId"/>'s component
-    /// that already has a building or queued order there; otherwise the oldest member whose own realm claims the hex; otherwise
-    /// the requested member.
+    /// that already has a building or queued order there; otherwise the oldest member that holds the hex (the realm holds it and the
+    /// member's own connected claim covers it); otherwise the requested member.
     /// </summary>
     public Guid BookingMemberFor(Guid requestedId, HexCoord coord)
     {
@@ -207,7 +286,9 @@ public sealed class LinkedStore
             return holder.Id;
         }
 
-        var claimant = component.FirstOrDefault(s => Territory.Claims(Realm.DiscsOf(s.Id), coord, _giants));
+        var claimant = Realm.Holds(coord)
+            ? component.FirstOrDefault(s => Territory.Claims(Realm.DiscsOf(s.Id), coord, _giants))
+            : null;
         return claimant?.Id ?? requestedId;
     }
 
@@ -284,6 +365,23 @@ public sealed class LinkedStore
         }
     }
 
+    /// <summary>What <see cref="RealmClaims.Resolve"/> reads of this realm: each member's centre and claiming buildings.</summary>
+    private static List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> ClaimInput(IReadOnlyList<RealmSettlement> settlements) =>
+        [.. settlements.Select(s => (
+            s.Id,
+            s.Centre,
+            s.Buildings.Where(b => RealmClaims.ClaimingTypes.Contains(b.Type))
+                .Select(b => (b.Coord, b.Type, b.Level))
+                .OrderBy(b => b.Coord.Q).ThenBy(b => b.Coord.R).ThenBy(b => b.Type).ToArray()))];
+
+    private static bool SameClaimInput(
+        List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> a, List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> b) =>
+        a.Count == b.Count
+        && a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.Centre == p.Second.Centre && p.First.Claiming.SequenceEqual(p.Second.Claiming));
+
+    private static bool SameCoverage(IReadOnlyCollection<ClaimCoverage> a, IReadOnlyCollection<ClaimCoverage> b) =>
+        a.Count == b.Count && a.ToHashSet().SetEquals(b);
+
     private void Relink(DateTimeOffset t)
     {
         foreach (var slot in _slots)
@@ -291,7 +389,35 @@ public sealed class LinkedStore
             slot.Active = t >= slot.JoinedAt;
         }
 
-        Realm = ConnectedRealm.Resolve(_slots.Select(s => s.Settlement.AsRealmSettlement()));
+        var settlements = _slots.Select(s => s.Settlement.AsRealmSettlement()).ToList();
+        if (_claimContext is { } context)
+        {
+            var input = ClaimInput(settlements);
+            if (!(_resolvedSettled && _resolvedInput is { } last && SameClaimInput(last, input)))
+            {
+                // t is the completion instant of the event being stepped (or the cursor): a hex this realm starts to cover at t is
+                // covered since t, and the stored rows of the other realms keep theirs.
+                var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants, context.Ground);
+                Claims = claims;
+                if (_readOnlyRelink)
+                {
+                    _resolvedSettled = SameCoverage(claims.Coverage, _coverage);
+                }
+                else
+                {
+                    _coverage = claims.Coverage;
+                    _resolvedSettled = true;
+                }
+
+                _resolvedInput = input;
+                Realm = ConnectedRealm.FromClaims(claims, context.Key, settlements);
+            }
+        }
+        else
+        {
+            Realm = ConnectedRealm.Resolve(settlements);
+        }
+
         var ids = _slots.Select(s => s.Id).ToList();
         _components = LinkedGroups.Components(Realm, ids, _giants);
 

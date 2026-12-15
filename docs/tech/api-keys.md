@@ -93,7 +93,7 @@ count as the owner's activity (`UserActivityEndpointFilter` skips them).
 | Feature | Endpoints | World-scoped |
 |---|---|---|
 | `worlds` | world map, membership, fog, plot suggestion, renown, own settlements | yes |
-| `settlements` | founding, settlement reads, builds, units, feast, quests, runes | yes |
+| `settlements` | founding, settlement reads, builds, units, feast, quests | yes |
 | `armies` | armies, orders, battle/field/camp reports | yes |
 | `guilds` | guilds, boards, treaties | yes |
 | `trade` | trade offers, shipments, trade reports | yes |

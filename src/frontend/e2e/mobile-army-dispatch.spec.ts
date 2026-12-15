@@ -1,9 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HEAVY_MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { SettlementPage } from './pages';
+import { SettlementPage, WorldMapPage } from './pages';
 import { RingMenuComponent } from './pages/RingMenuComponent';
-import { gotoWorldMap } from './helpers';
 import { layoutOverflow } from './support/geometry';
 import { hexCenterScreen } from './support/renderer';
 import { loginTestUser } from './support/session';
@@ -88,7 +87,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     await SettlementPage.found(page);
     await expect(page.locator('.army-panel')).toHaveCount(0);
 
-    await gotoWorldMap(page);
+    await WorldMapPage.enter(page);
     await expect(page.locator('.army-panel')).toHaveCount(0);
   });
 
@@ -239,7 +238,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     const ring = new RingMenuComponent(page);
     const centre = await settlement.canvasCentre();
 
-    await gotoWorldMap(page);
+    await WorldMapPage.enter(page);
     await page.mouse.click(centre.x, centre.y);
 
     await expect(page).toHaveURL(/\/settlement#world(&.*)?$/);
@@ -271,6 +270,22 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     const overflow = await layoutOverflow(page);
     expect(overflow.pageScrollsSideways).toBe(false);
     expect(overflow.offscreen).toEqual([]);
+  });
+
+  test('the sheet is opaque: the map and its labels (the realm badge) never read through it', async ({ page }) => {
+    test.setTimeout(HEAVY_MAP_SPEC_TIMEOUT_MS);
+    const settlement = await SettlementPage.found(page);
+    await seedGarrison(page);
+    const ring = new RingMenuComponent(page);
+
+    await settlement.clickHex(await settlement.findHex());
+    await ring.action('Send army here').click();
+
+    // The dispatch sheet is a PhoneSheet like the Reports sheet; the demo has no reports to open that one with.
+    const sheet = page.locator('.dispatch-sheet');
+    await expect(sheet).toBeVisible();
+    // A see-through colour computes to rgba(...); an opaque one to rgb(...).
+    expect(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
   });
 
   test('QueueDrawer lists a seeded army with its ETA; a row tap selects it and opens its detail; Show on map closes the drawer and centres the camera', async ({ page }) => {

@@ -120,11 +120,50 @@ public sealed partial record Army
     /// </summary>
     public required Guid? SettlementId { get; init; }
 
+    /// <summary>
+    /// The hexes this army's routes run between (<see cref="HexArea.ForRoutesAmong"/>): its home spot, the hexes of its current movement
+    /// (both legs), the spot it guests at and the building or camp it was sent at.
+    /// </summary>
+    public IEnumerable<HexCoord> RoutePoints()
+    {
+        yield return HomeSpot;
+        switch (Location)
+        {
+            case ArmyLocation.InTransit { Movement: var movement }:
+                foreach (var hex in movement.Path.Concat(movement.ReturnPath))
+                {
+                    yield return hex;
+                }
+
+                break;
+            case ArmyLocation.Supporting { Spot: var spot }:
+                yield return spot;
+                break;
+        }
+
+        if (TargetBuildingCoord is { } building)
+        {
+            yield return building;
+        }
+
+        if (TargetCampCoord is { } camp)
+        {
+            yield return camp;
+        }
+    }
+
     /// <summary>Whether this army has a home settlement to return to (<see cref="SettlementId"/> is set).</summary>
     public bool HasHome => SettlementId is not null;
 
     /// <summary>The hex this army returns to: its <see cref="HomeSpot"/>, or <see langword="null"/> for an army without a home.</summary>
     public HexCoord? Home => HasHome ? HomeSpot : null;
+
+    /// <summary>
+    /// The hex an attack on the settlement centred on <paramref name="defenderCentre"/> is fought on: a land army fights at the
+    /// target's centre, a fleet at the building it was sent at (<see cref="TargetBuildingCoord"/>).
+    /// </summary>
+    public HexCoord FightHex(HexCoord defenderCentre) =>
+        IsFleet && TargetBuildingCoord is { } buildingHex ? buildingHex : defenderCentre;
 
     /// <summary>
     /// The garrison spot of <see cref="SettlementId"/> this army leaves from and returns to (and folds into when it arrives):
@@ -348,17 +387,13 @@ public sealed partial record Army
     /// singleton map — while still letting the caller (<c>ArmyService</c>)
     /// supply a real <c>TerrainSampler.TerrainAt</c>.
     /// </remarks>
-    /// <param name="targetClaimDiscs">
-    /// The target settlement's full claimed territory, as the same
-    /// (centre, radius) discs <see cref="Settlement.ClaimDiscs"/> yields —
-    /// the centre disc plus one satellite disc per placed Tower, each
-    /// centred on that tower's own hex, not the settlement's centre. Only
-    /// consulted when <paramref name="mission"/> is <see cref="ArmyMission.Attack"/>
-    /// or <see cref="ArmyMission.Raid"/> and the requested units are a fleet
-    /// (design doc §8): the fleet's <paramref name="targetBuildingCoord"/> must lie inside
-    /// this territory (a tower can extend it to the coast even when the centre disc alone never reaches it,
-    /// so every disc counts) and be on its shore. <see langword="null"/> or empty is treated as a single
-    /// zero-radius disc at <paramref name="destination"/>. Ignored for land
+    /// <param name="targetHolds">
+    /// Whether the target's realm holds a hex (<see cref="ConnectedRealm.Holds"/>: its connected claim, minus ground another
+    /// realm claimed first, giant rule included). Only consulted when <paramref name="mission"/> is
+    /// <see cref="ArmyMission.Attack"/> or <see cref="ArmyMission.Raid"/> and the requested units are a fleet
+    /// (design doc §8): the fleet's <paramref name="targetBuildingCoord"/> must lie inside the target's held territory
+    /// (a tower can extend it to the coast even when the centre disc alone never reaches it) and be on its shore.
+    /// <see langword="null"/> is treated as a single hex, <paramref name="destination"/>. Ignored for land
     /// armies and for every other mission.
     /// </param>
     /// <param name="isHexFoundable">
@@ -431,7 +466,7 @@ public sealed partial record Army
         ArmyMission mission = ArmyMission.Move,
         Guid? targetSettlementId = null,
         HexCoord? targetBuildingCoord = null,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs = null,
+        Func<HexCoord, bool>? targetHolds = null,
         Func<HexCoord, bool>? isHexFoundable = null,
         bool renownAndSlotAllowed = true,
         double speedFactor = 1.0,
@@ -466,7 +501,7 @@ public sealed partial record Army
         var isFleet = HoldsShips(normalisedRequest);
 
         var check = ValidateDispatchRequest(
-            mission, normalisedRequest, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
+            mission, normalisedRequest, settlement.Id, targetSettlementId, targetBuildingCoord, targetHolds, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
             renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)
@@ -605,7 +640,7 @@ public sealed partial record Army
         Guid homeSettlementId,
         Guid? targetSettlementId,
         HexCoord? targetBuildingCoord,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs,
+        Func<HexCoord, bool>? targetHolds,
         HexCoord destination,
         HexCoord? targetCampCoord,
         bool targetCampIsWater,
@@ -621,7 +656,7 @@ public sealed partial record Army
         // Ship slots, hunt camp, target settlement, target building and fleet shore rules: shared with
         // PlanFieldOrder, which holds a field order to exactly the same targets.
         var target = ValidateMissionTarget(
-            mission, units, homeSettlementId, targetSettlementId, targetBuildingCoord, targetClaimDiscs,
+            mission, units, homeSettlementId, targetSettlementId, targetBuildingCoord, targetHolds,
             destination, targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots);
         if (target.Rejection != DispatchRejection.None)
         {
@@ -784,7 +819,7 @@ public sealed partial record Army
         Guid? homeSettlementId,
         Guid? targetSettlementId,
         HexCoord? targetBuildingCoord,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs,
+        Func<HexCoord, bool>? targetHolds,
         HexCoord destination,
         HexCoord? targetCampCoord,
         bool targetCampIsWater,
@@ -884,11 +919,9 @@ public sealed partial record Army
                 return (DispatchRejection.FleetTargetBuildingRequired, destination);
             }
 
-            IReadOnlyList<(HexCoord Centre, int Radius)> discs =
-                targetClaimDiscs is { Count: > 0 } ? targetClaimDiscs : [(destination, 0)];
-            // The territory rule, not the raw disc union: a giant hex only geometrically inside a disc but not
-            // actually claimed must not count as the defender's shore either.
-            var onShore = Territory.Claims(discs, shoreBuilding, giants ?? GiantIndex.Empty)
+            // The hexes the target's realm holds (first-claim rule and giant rule included): ground only geometrically inside a
+            // disc but held by another realm, or a giant's hex not fully claimed, is not the defender's shore either.
+            var onShore = (targetHolds is null ? shoreBuilding == destination : targetHolds(shoreBuilding))
                 && (terrainAt(shoreBuilding) == Terrain.Sea || Shoreline.IsShoreline(shoreBuilding, terrainAt));
             if (!onShore)
             {
@@ -1014,7 +1047,7 @@ public sealed partial record Army
         // Who holds the fight hex decides which stat each side fights with (docs/design/combat.md): a land army fights at the target's
         // centre, a fleet at the building it was sent at. Without a territory lookup (the simulator) the defender holds its own centre,
         // and only a tower connected to a longhouse (ConnectedRealm) adds its defence bonus; a cut-off one claims and defends nothing.
-        var fightHex = army.IsFleet && army.TargetBuildingCoord is { } buildingHex ? buildingHex : settledDefender.Centre;
+        var fightHex = army.FightHex(settledDefender.Centre);
         var ground = groundAt?.Invoke(fightHex) ?? new FightGround(
             FightHolder.Defender,
             BuildingCatalogue.TowerDefenseBonusPercent(
@@ -1387,8 +1420,8 @@ public sealed partial record Army
             .FirstOrDefault() ?? camp;
     }
 
-    /// <summary>Merges two stack lists into one, aggregated by type.</summary>
-    internal static IReadOnlyList<UnitStack> MergeStacksByType(
+    /// <summary>Merges two stack lists into one, aggregated by type, in the order each type first appears.</summary>
+    public static IReadOnlyList<UnitStack> MergeStacksByType(
         IReadOnlyList<UnitStack> a, IReadOnlyList<UnitStack> b) =>
         a.Concat(b)
             .GroupBy(s => s.Type)
@@ -2473,7 +2506,7 @@ public sealed partial record Army
     /// <param name="isCampSiteOccupied">Only consulted for <see cref="ArmyMission.SetUpCamp"/>: whether the site holds anything, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="targetSettlementId">The settlement to fight/support; required for Attack/Support/Raid.</param>
     /// <param name="targetBuildingCoord">Attack/Raid only; always required for a fleet (see <see cref="PlanDispatch"/>).</param>
-    /// <param name="targetClaimDiscs">The target's claim discs, for the fleet shore rule — see <see cref="PlanDispatch"/>.</param>
+    /// <param name="targetHolds">Whether the target's realm holds a hex, for the fleet shore rule — see <see cref="PlanDispatch"/>.</param>
     /// <param name="targetCampCoord">The camp's hex for a Hunt, or <see langword="null"/> when no camp stands there.</param>
     /// <param name="targetCampIsWater">Whether that camp stands on the sea.</param>
     /// <param name="targetCampIsSand">Whether that camp is a sand camp (a haul-out), the one land camp a fleet hunts, with the land troops aboard.</param>
@@ -2498,7 +2531,7 @@ public sealed partial record Army
         ArmyMission mission = ArmyMission.Move,
         Guid? targetSettlementId = null,
         HexCoord? targetBuildingCoord = null,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs = null,
+        Func<HexCoord, bool>? targetHolds = null,
         HexCoord? targetCampCoord = null,
         bool targetCampIsWater = false,
         bool targetCampIsSand = false,
@@ -2575,7 +2608,7 @@ public sealed partial record Army
         var isLandUnit = !isFleet;
 
         var target = ValidateMissionTarget(
-            mission, leavingStacks, army.SettlementId, targetSettlementId, targetBuildingCoord, targetClaimDiscs,
+            mission, leavingStacks, army.SettlementId, targetSettlementId, targetBuildingCoord, targetHolds,
             destination, targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots);
         if (target.Rejection != DispatchRejection.None)
         {
@@ -2938,6 +2971,7 @@ public sealed partial record Army
         DispatchRejection.TargetSettlementRequired => FieldOrderRejection.TargetSettlementRequired,
         DispatchRejection.CannotAttackOwnSettlement => FieldOrderRejection.CannotAttackOwnSettlement,
         DispatchRejection.CannotAttackFriendlySettlement => FieldOrderRejection.CannotAttackFriendlySettlement,
+        DispatchRejection.TargetProtectedBySizeGap => FieldOrderRejection.TargetProtectedBySizeGap,
         DispatchRejection.CannotSupportOwnSettlement => FieldOrderRejection.CannotSupportOwnSettlement,
         DispatchRejection.NoCampAtDestination => FieldOrderRejection.NoCampAtDestination,
         DispatchRejection.HuntRequiresLandUnits => FieldOrderRejection.HuntRequiresLandUnits,
@@ -3285,6 +3319,9 @@ public enum FieldOrderRejection
     /// <summary>An Attack or Raid cannot target a settlement of a friend: one of the army's own owner, a guildmate or a guild at peace.</summary>
     CannotAttackFriendlySettlement,
 
+    /// <summary>An Attack or Raid cannot target a settlement protected by the size gap (<see cref="Combat.SizeGapProtection"/>).</summary>
+    TargetProtectedBySizeGap,
+
     /// <summary>An army cannot support its own home settlement.</summary>
     CannotSupportOwnSettlement,
 
@@ -3416,6 +3453,9 @@ public enum DispatchRejection
 
     /// <summary>An Attack or Raid cannot target a settlement of a friend: one of the sender's own, a guildmate's or a peace partner's.</summary>
     CannotAttackFriendlySettlement,
+
+    /// <summary>An Attack or Raid cannot target a settlement protected by the size gap (<see cref="Combat.SizeGapProtection"/>).</summary>
+    TargetProtectedBySizeGap,
 
     /// <summary>A <see cref="ArmyMission.Move"/> dispatch named no destination.</summary>
     DestinationRequired,

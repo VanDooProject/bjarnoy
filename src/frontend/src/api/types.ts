@@ -467,15 +467,6 @@ export interface WorldClockResponse {
   gameTime: string;
 }
 
-/** A rune a settlement holds — slotted into the shrine on (slottedAtQ, slottedAtR), or unslotted in storage when both are null (issue #53). */
-export interface RuneInstanceResponse {
-  id: string;
-  type: string;
-  rarity: string;
-  slottedAtQ: number | null;
-  slottedAtR: number | null;
-}
-
 /** A Town Square feast in progress (economy.md section 6). */
 export interface FeastResponse {
   startedAtGameTime: string;
@@ -521,6 +512,28 @@ export interface ClaimDiscResponse {
 export interface RealmMemberResponse {
   settlementId: string;
   discs: ClaimDiscResponse[];
+  /** The hexes this member holds (docs/tech/realm-claims.md): the part of its discs the realm owns under the first-claim rule. */
+  held: HexRunResponse[];
+}
+
+/** Hexes `(q .. q + length - 1, r)`: a horizontal run, the compact way the server sends a set of hexes. */
+export interface HexRunResponse {
+  q: number;
+  r: number;
+  length: number;
+}
+
+/** The hexes one settlement holds and the realm it belongs to (`GET /worlds/{id}/claim-holders`). */
+export interface HexHolderResponse {
+  settlementId: string;
+  /** The oldest member of the settlement's linked group: the key a rival's border is drawn by. */
+  realmId: string;
+  runs: HexRunResponse[];
+}
+
+/** Who holds the hexes the caller sees: one entry per holder settlement, a hex nobody holds is in no entry. */
+export interface ClaimHoldersResponse {
+  holders: HexHolderResponse[];
 }
 
 export interface SettlementResponse {
@@ -546,7 +559,6 @@ export interface SettlementResponse {
   /** The garrison split by the spot it stands at (longhouse first); `garrison` is the total over all of them. */
   garrisonSpots: GarrisonSpotResponse[];
   trainingQueue: TrainingOrderResponse[];
-  runes: RuneInstanceResponse[];
   /** The running feast, if any. */
   feast: FeastResponse | null;
   /** Cost and gain of the next feast; null without a Town Square. */
@@ -602,7 +614,7 @@ export interface RivalBuilding {
 /**
  * Mirrors `SettlementViewResponse` — the fog-gated read of any settlement
  * whose ground the caller has explored (`GET /settlements/{id}/view`):
- * identity, position and buildings only, no stock/rates/queue/garrison/runes.
+ * identity, position and buildings only, no stock/rates/queue/garrison.
  * `buildings` is already filtered server-side to hexes the caller has
  * actually explored.
  */
@@ -745,18 +757,6 @@ export interface QueueBuildRequest {
   building: string;
   q: number;
   r: number;
-}
-
-/** The shrine hex to slot a rune into. */
-export interface SlotRuneRequest {
-  q: number;
-  r: number;
-}
-
-/** Admin/dev god-mode grant (issue #53) — stands in for a real acquisition source that doesn't exist yet. */
-export interface GrantRuneRequest {
-  type: string;
-  rarity: string;
 }
 
 export interface TrainUnitsRequest {
@@ -1161,7 +1161,6 @@ export interface AdminUserResponse {
   createdAt: string;
   lastLoginAt: string | null;
   isPremium: boolean;
-  renown: number;
   twoFactorEnabled: boolean;
   /** Admin-granted places in the waiting build queue of every settlement the account owns (with or without premium). */
   extraQueueSlots: number;
@@ -1211,6 +1210,13 @@ export interface SetUserPremiumRequest {
 }
 
 export interface SetUserRenownRequest {
+  worldId: string;
+  renown: number;
+}
+
+/** One player's stored renown total in a world; players without a row have 0. */
+export interface AdminWorldRenownEntry {
+  userId: string;
   renown: number;
 }
 
@@ -1330,42 +1336,124 @@ export interface AdminArmyResponse {
   loot: ResourceLine;
 }
 
-// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ChatContracts.cs.
+// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ConversationContracts.cs.
 
-export interface SendMessageRequest {
-  recipientUserId: string;
-  body: string;
+export type ConversationKind = 'direct' | 'group' | 'guild';
+
+export interface UserBriefResponse {
+  id: string;
+  userName: string;
+  displayName: string | null;
 }
 
-export interface MessageResponse {
+export interface GuildBriefResponse {
+  id: string;
+  name: string;
+  tag: string;
+}
+
+export interface ConversationLastMessageResponse {
   id: string;
   senderUserId: string;
-  recipientUserId: string;
-  body: string;
+  senderName: string;
+  bodyPreview: string;
+  attachmentCount: number;
   sentAt: string;
-  /** Only ever populated when `readReceiptVisible` is true. */
-  readAt: string | null;
-  /** Whether the sender is allowed to see `readAt` (sender and recipient in the same guild). */
-  readReceiptVisible: boolean;
 }
 
-export interface ConversationResponse {
-  otherUserId: string;
-  otherUserName: string;
-  otherDisplayName: string | null;
-  lastMessage: MessageResponse;
+export interface ConversationItemResponse {
+  id: string;
+  kind: ConversationKind;
+  /** The group's name; null for the other kinds. */
+  name: string | null;
+  guild: GuildBriefResponse | null;
+  /** A direct chat's other player. */
+  otherUser: UserBriefResponse | null;
+  /** The first two members besides the caller. */
+  membersPreview: UserBriefResponse[];
+  memberCount: number;
+  lastMessage: ConversationLastMessageResponse | null;
   unreadCount: number;
+  createdAt: string;
+  /** Every member; only on the single-conversation read. */
+  members?: UserBriefResponse[] | null;
 }
 
-export interface PagedMessagesResponse {
-  items: MessageResponse[];
-  totalCount: number;
+export interface PagedConversationItemsResponse {
+  items: ConversationItemResponse[];
   page: number;
   pageSize: number;
 }
 
-export interface PagedConversationsResponse {
-  items: ConversationResponse[];
+export interface UnreadCountResponse {
+  unread: number;
+}
+
+/** A player a group may be started with, and the tag of the guild that makes them eligible. */
+export interface GroupCandidateResponse {
+  id: string;
+  userName: string;
+  displayName: string | null;
+  guildTag: string;
+}
+
+export interface CreateGroupRequest {
+  name: string;
+  memberUserIds: string[];
+}
+
+export interface ShareReportRequest {
+  worldId: string;
+  kind: string;
+  reportId: string;
+}
+
+export interface SendConversationMessageRequest {
+  body?: string;
+  reports?: ShareReportRequest[];
+}
+
+/** The report card a message attachment carries; PR C renders it. Every field the report kind lacks is null. */
+export interface ReportAttachmentSummary {
+  attachmentId: string;
+  kind: string;
+  reportId: string;
+  worldId: string;
+  occurredAt: string | null;
+  /** `victory`, `defeat`, `tie` (a field battle nobody won) or `other`. */
+  outcome: string | null;
+  mission: string | null;
+  route: { from: string | null; to: string | null } | null;
+  troops: { type: string; sent: number | null; lost: number }[] | null;
+  loot: ResourceLine | null;
+}
+
+export interface ConversationMessageResponse {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  senderUserName: string;
+  senderDisplayName: string | null;
+  body: string;
+  sentAt: string;
+  attachments: ReportAttachmentSummary[];
+  /** Only on the caller's own direct-chat messages, when the other player read it and the caller may see that. */
+  readAt: string | null;
+  readReceiptVisible: boolean;
+}
+
+/** `kind` is `battle`, `field`, `camp`, `army` or `trade`; `report` is that kind's own response, as the sharer's side sees it; `worldId` the world it is from; `sharerUserId`/`sharerName` who shared it. */
+export type SharedReportResponse = { worldId: string; sharerUserId: string; sharerName: string } & (
+  | { kind: 'battle'; report: BattleReportResponse }
+  | { kind: 'field'; report: FieldBattleReportResponse }
+  | { kind: 'camp'; report: CampReportResponse }
+  | { kind: 'army'; report: ArmyReportResponse }
+  | { kind: 'trade'; report: TradeReportResponse }
+);
+
+export interface PagedConversationMessagesResponse {
+  items: ConversationMessageResponse[];
+  totalCount: number;
   page: number;
   pageSize: number;
 }

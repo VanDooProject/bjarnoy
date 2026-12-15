@@ -70,12 +70,13 @@ public static class SettlerEndpoints
         SettlementService settlements,
         WorldDbContext db,
         ClaimsPrincipal principal,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-        var entities = await settlements.GetForWorldAsync(worldId, cancellationToken);
-        var labels = await LinkedRealmNames.ForAsync(db, worldId, entities, cancellationToken);
+        var entities = await settlements.GetOwnForWorldAsync(worldId, realmOwnerId: null, userId, cancellationToken);
+        var labels = await LinkedRealmNames.ForAsync(db, entities, cancellationToken);
 
         IReadOnlyList<SettlementSummary> response =
         [

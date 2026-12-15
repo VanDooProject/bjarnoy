@@ -508,4 +508,159 @@ public sealed class LinkedStoreTests
         var rate = store.Outcome(a.Id).Settlement.Resources.RatePerHour + store.Outcome(b.Id).Settlement.Resources.RatePerHour;
         AssertNear((Rate(a) + Rate(b)) * 2, rate);
     }
+
+    [Fact]
+    public void A_store_with_a_claim_context_resolves_its_realm_against_the_other_realms_at_the_instant_it_steps()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var theirs = new RealmKey("them", island);
+
+        // The other realm's longhouse (older settlement) is eight hexes away: its radius-2 disc stops at x = 6, mine at x = 2.
+        var other = new ClaimRealm(
+            theirs,
+            [new RealmSettlement(Guid.Parse("00000000-0000-0000-0000-000000000001"), new HexCoord(8, 0), [new PlacedBuilding(new HexCoord(8, 0), BuildingType.Longhouse, 1)])]);
+        var tower = new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 4);
+        var done = T0.AddMinutes(10);
+        var member = Member(
+            CentreA, ResourceAmounts.Zero, extra: [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)],
+            queue: [Order(BuildingType.Tower, new HexCoord(2, 0), level: 4, minutes: 10)]);
+        var store = LinkedStore.Create(
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [other], [], ClaimGround.Everywhere));
+
+        Assert.False(store.Realm.Holds(new HexCoord(6, 0)));
+
+        store.SettleTo(T0.AddMinutes(30));
+
+        // The tower completed at T0 + 10 min: the rows it created carry that time, not the settle target.
+        var reached = store.Realm.Holds(new HexCoord(6, 0));
+        Assert.Contains(store.Coverage, c => c.Realm == mine && c.Hex == new HexCoord(5, 0) && c.Since == done);
+        Assert.True(store.Realm.IsTowerConnected(member.Id, tower.Coord));
+        Assert.False(reached, "the other realm's longhouse hex stays the other realm's");
+        Assert.True(store.Realm.Holds(new HexCoord(4, 0)));
+    }
+
+    [Fact]
+    public void Creating_a_store_writes_no_coverage_rows_and_a_settle_without_an_event_keeps_the_stored_ones()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var member = Member(CentreA, ResourceAmounts.Zero);
+        var context = new RealmClaimContext(mine, [], [], ClaimGround.Everywhere);
+
+        var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, context);
+
+        // The resolve at creation only reads: the store has resolved its realm but holds no rows to store.
+        Assert.Empty(store.Coverage);
+        Assert.NotNull(store.InitialClaims);
+        Assert.True(store.InitialClaims!.Holds(mine, CentreA));
+
+        // The first settle step writes the rows, at the instant of the step.
+        store.SettleTo(T0.AddMinutes(5));
+        Assert.NotEmpty(store.Coverage);
+        Assert.All(store.Coverage, c => Assert.Equal(T0.AddMinutes(5), c.Since));
+
+        // Stored rows with an earlier time are kept by a later step.
+        var again = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty,
+            new RealmClaimContext(mine, [], [.. store.Coverage], ClaimGround.Everywhere));
+        again.SettleTo(T0.AddMinutes(30));
+        Assert.All(again.Coverage, c => Assert.Equal(T0.AddMinutes(5), c.Since));
+    }
+
+    [Fact]
+    public void A_settle_step_that_changes_no_claiming_building_keeps_the_claims_and_one_that_does_resolves_again()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var member = Member(
+            CentreA, ResourceAmounts.Uniform(1000), extra: [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)],
+            queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 10), Order(BuildingType.Tower, new HexCoord(2, 0), level: 1, minutes: 20)]);
+        var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [], ClaimGround.Everywhere));
+
+        // The first step writes the rows (nothing was stored), so it resolves.
+        store.SettleTo(T0.AddMinutes(5));
+        var written = store.Claims;
+
+        // The farm completes: no disc changed, the claims are the same object and the rows stay as they are.
+        store.SettleTo(T0.AddMinutes(15));
+        Assert.Single(store.Outcome(member.Id).Completed);
+        Assert.Same(written, store.Claims);
+
+        // The tower completes: its disc is new, so the step resolves and the tower's rows carry its completion instant.
+        store.SettleTo(T0.AddMinutes(25));
+        Assert.NotSame(written, store.Claims);
+        Assert.True(store.Realm.IsTowerConnected(member.Id, new HexCoord(2, 0)));
+        Assert.Contains(store.Coverage, c => c.Hex == new HexCoord(3, 0) && c.Since == T0.AddMinutes(20));
+    }
+
+    [Fact]
+    public void A_store_created_from_rows_that_already_are_its_claims_does_not_resolve_again_on_a_step_without_a_disc_change()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var member = Member(CentreA, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 10)]);
+        var first = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [], ClaimGround.Everywhere));
+        first.SettleTo(T0.AddMinutes(1));
+
+        var store = LinkedStore.Create(
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [], [.. first.Coverage], ClaimGround.Everywhere));
+        var created = store.Claims;
+        store.SettleTo(T0.AddMinutes(30));
+
+        Assert.Single(store.Outcome(member.Id).Completed);
+        Assert.Same(created, store.Claims);
+        Assert.Equal(first.Coverage.ToHashSet(), store.Coverage.ToHashSet());
+    }
+
+    // ------------------------------------------------------------------ next event
+
+    [Fact]
+    public void Next_event_is_null_when_nothing_is_scheduled()
+    {
+        var store = Store(Member(CentreA, ResourceAmounts.Uniform(100)), Member(CentreB, ResourceAmounts.Uniform(100)));
+
+        Assert.Null(store.NextEventAt());
+    }
+
+    [Fact]
+    public void Next_event_is_the_first_completion_and_settling_one_tick_short_changes_nothing()
+    {
+        var a = Member(CentreA, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 20)]);
+        var b = Member(CentreB, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(5, 0), minutes: 10)]);
+
+        var early = Store(a, b);
+        var at = early.NextEventAt();
+        Assert.Equal(T0.AddMinutes(10), at);
+
+        early.SettleTo(at!.Value.AddTicks(-1));
+        Assert.Empty(early.Outcome(a.Id).Completed);
+        Assert.Empty(early.Outcome(b.Id).Completed);
+
+        var onTime = Store(a, b);
+        onTime.SettleTo(at.Value);
+        Assert.Single(onTime.Outcome(b.Id).Completed);
+        Assert.Empty(onTime.Outcome(a.Id).Completed);
+    }
+
+    [Fact]
+    public void Next_event_of_a_linked_realm_is_the_pooled_food_crossing_and_nobody_starves_before_it()
+    {
+        var a = Member(CentreA, new ResourceAmounts(0, 0, 10, 0), garrison: [new UnitStack(UnitType.Thrall, 80)]);
+        var b = Member(CentreB, new ResourceAmounts(0, 0, 10, 0), garrison: [new UnitStack(UnitType.Catapult, 20)]);
+
+        var probe = Store(a, b);
+        var crossing = probe.NextEventAt();
+        Assert.NotNull(crossing);
+        Assert.True(crossing > T0);
+
+        var before = Store(a, b);
+        // A second short, not a tick: the store treats a pooled stock within 1e-4 of zero as already empty.
+        before.SettleTo(crossing!.Value.AddSeconds(-1));
+        Assert.Empty(before.Outcome(a.Id).Deaths);
+        Assert.Empty(before.Outcome(b.Id).Deaths);
+
+        var atCrossing = Store(a, b);
+        atCrossing.SettleTo(crossing.Value);
+        Assert.NotEmpty(atCrossing.Outcome(a.Id).Deaths.Concat(atCrossing.Outcome(b.Id).Deaths));
+    }
 }

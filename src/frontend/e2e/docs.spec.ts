@@ -46,7 +46,7 @@ async function asAdminWithNotes(
   });
 }
 
-test.describe("docs pages scrolling", { tag: "@g2" }, () => {
+test.describe("docs pages scrolling", { tag: "@g1" }, () => {
   test("tech tree page scrolls to reveal content below the fold", async ({
     page,
   }) => {
@@ -763,7 +763,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
     });
   });
 
-  test("shrines page lists the five gods, hides the runes from players and its building links preview and lead to the tech tree", async ({
+  test("shrines page lists the five gods, its building links preview and lead to the tech tree", async ({
     page,
   }) => {
     await page.goto("/docs/shrines");
@@ -776,11 +776,6 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
     await expect(rows.nth(0)).toContainText("Shrine of Thor");
     await expect(rows.nth(0)).toContainText("+22%");
     await expect(rows.nth(4)).toContainText("Odin Statue");
-
-    // Players see neither the runes nor the toggle that would reveal them.
-    await expect(page.getByTestId("admin-note")).toHaveCount(0);
-    await expect(page.getByTestId("docs-admin-toggle")).toHaveCount(0);
-    await expect(page.getByText("Work in progress")).toHaveCount(0);
 
     // Keyboard focus opens the preview card; Escape closes it.
     const link = rows.nth(0).locator("th.god a.link");
@@ -1066,7 +1061,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
  */
 test.describe(
   "docs island maps hover under the docs zoom",
-  { tag: "@g2" },
+  { tag: "@g1" },
   () => {
     const islands = [
       {
@@ -1120,7 +1115,7 @@ test.describe(
   },
 );
 
-test.describe("docs map zoom controls", { tag: "@g2" }, () => {
+test.describe("docs map zoom controls", { tag: "@g1" }, () => {
   test("the zoom button redraws the realm map and a plain wheel shows the ctrl hint", async ({
     page,
   }) => {

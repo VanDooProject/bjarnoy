@@ -70,6 +70,9 @@ public sealed record UserBrief(Guid Id, string UserName, string? DisplayName)
     public static UserBrief Of(PlayerInfo player) => new(player.UserId, player.UserName, player.DisplayName);
 }
 
+/// <summary>A player the caller may start a group with, and the tag of the guild that makes them eligible.</summary>
+public sealed record GroupCandidate(UserBrief User, string GuildTag);
+
 public sealed record GuildBrief(Guid Id, string Name, string Tag);
 
 /// <summary>A report to attach to a message, already checked: the sender is a party to it.</summary>
@@ -168,7 +171,7 @@ public sealed class ConversationService(WorldDbContext dbContext, TimeProvider t
             // Both sides opened the chat at once; the unique key decided, so return the winner's. This re-reads on the same
             // connection, so it must never run inside an explicit transaction: PostgreSQL aborts the transaction on the
             // unique violation and the re-read would fail.
-            _db.ChangeTracker.Clear();
+            _db.ClearTracking();
             var winner = await _db.Conversations
                 .FirstOrDefaultAsync(c => c.DirectKey == key, cancellationToken).ConfigureAwait(false);
             if (winner is null)
@@ -228,28 +231,13 @@ public sealed class ConversationService(WorldDbContext dbContext, TimeProvider t
 
         var wanted = new HashSet<Guid>(others) { creatorId };
 
-        var creatorGuild = await _db.GuildMemberships.AsNoTracking()
-            .Where(m => m.UserId == creatorId)
-            .Select(m => (Guid?)m.GuildId)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (creatorGuild is not { } guildId)
+        var allowed = await AllowedGroupMembersAsync(creatorId, cancellationToken).ConfigureAwait(false);
+        if (allowed is null)
         {
             return new GroupResult(GroupOutcome.NotInAGuild);
         }
 
-        var allowedGuilds = (await _db.GuildPeaceTreaties.AsNoTracking()
-                .Where(t => t.Status == PeaceTreatyStatus.Active && (t.ProposerGuildId == guildId || t.TargetGuildId == guildId))
-                .Select(t => t.ProposerGuildId == guildId ? t.TargetGuildId : t.ProposerGuildId)
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .ToHashSet();
-        allowedGuilds.Add(guildId);
-
-        var allowedUsers = (await _db.GuildMemberships.AsNoTracking()
-                .Where(m => others.Contains(m.UserId) && allowedGuilds.Contains(m.GuildId))
-                .Select(m => m.UserId)
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .ToHashSet();
-        var notAllowed = others.Where(id => !allowedUsers.Contains(id)).ToList();
+        var notAllowed = others.Where(id => !allowed.Contains(id)).ToList();
         if (notAllowed.Count > 0)
         {
             return new GroupResult(GroupOutcome.MembersNotAllowed, NotAllowedUserIds: notAllowed);
@@ -313,6 +301,53 @@ public sealed class ConversationService(WorldDbContext dbContext, TimeProvider t
         return LeaveOutcome.Success;
     }
 
+    /// <summary>
+    /// The players <paramref name="creatorId"/> may start a group with: the members of their guild and of every guild with an
+    /// active peace treaty with it, the creator not included. Null when they are in no guild. The one rule behind both
+    /// <see cref="CreateGroupAsync"/> and <see cref="GroupCandidatesAsync"/>.
+    /// </summary>
+    private async Task<HashSet<Guid>?> AllowedGroupMembersAsync(Guid creatorId, CancellationToken cancellationToken)
+    {
+        var candidates = await GroupCandidatesAsync(creatorId, cancellationToken).ConfigureAwait(false);
+        return candidates?.Select(c => c.User.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// The players the caller may start a group with, with their guild's tag, by name. Null when the caller is in no guild.
+    /// </summary>
+    public async Task<IReadOnlyList<GroupCandidate>?> GroupCandidatesAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var guildId = await _db.GuildMemberships.AsNoTracking()
+            .Where(m => m.UserId == userId)
+            .Select(m => (Guid?)m.GuildId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (guildId is not { } mine)
+        {
+            return null;
+        }
+
+        var allowedGuilds = (await _db.GuildPeaceTreaties.AsNoTracking()
+                .Where(t => t.Status == PeaceTreatyStatus.Active && (t.ProposerGuildId == mine || t.TargetGuildId == mine))
+                .Select(t => t.ProposerGuildId == mine ? t.TargetGuildId : t.ProposerGuildId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .ToHashSet();
+        allowedGuilds.Add(mine);
+
+        var rows = await _db.GuildMemberships.AsNoTracking()
+            .Where(m => allowedGuilds.Contains(m.GuildId) && m.UserId != userId)
+            .Select(m => new { m.UserId, m.Guild!.Tag })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        // Accounts live elsewhere than the world's rows: the names come from the player directory, in one batch.
+        var players = await _players.GetAsync([.. rows.Select(r => r.UserId).Distinct()], cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. rows
+                .Where(r => players.ContainsKey(r.UserId))
+                .Select(r => new GroupCandidate(new UserBrief(r.UserId, players[r.UserId].UserName, players[r.UserId].DisplayName), r.Tag))
+                .OrderBy(c => c.User.DisplayName ?? c.User.UserName, StringComparer.CurrentCultureIgnoreCase),
+        ];
+    }
+
     // ── Reading ───────────────────────────────────────────────────────────────
 
     /// <summary>The caller's conversations, newest activity first. <paramref name="kind"/> and <paramref name="onlyWithMessages"/> narrow the list.</summary>
@@ -326,7 +361,9 @@ public sealed class ConversationService(WorldDbContext dbContext, TimeProvider t
             .Include(m => m.Conversation)
             .Where(m => m.UserId == userId
                 && (kind == null || m.Conversation!.Kind == kind)
-                && (!onlyWithMessages || m.Conversation!.LastMessageId != null))
+                && (!onlyWithMessages || m.Conversation!.LastMessageId != null)
+                // A direct chat nobody has written in yet is its creator's alone: the other player sees it with the first message.
+                && !(m.Conversation!.Kind == ConversationKind.Direct && m.Conversation.LastMessageId == null && m.Conversation.CreatedByUserId != userId))
             .OrderByDescending(m => m.Conversation!.LastMessageId ?? m.Conversation.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { buildingName } from '../../i18n/catalogueNames';
 import type { HudRequirement, HudRow } from '../../lib/hud/buildingHud';
-import { coarseDuration, formatCountdown } from '../../lib/hud/countdown';
+import { coarseDuration, formatCountdown, formatCountdownShort } from '../../lib/hud/countdown';
 import { formatFullNumber } from '../../lib/hud/compactNumber';
 import { RING_RESOURCE_KEYS } from '../../lib/map/ringAvailability';
 import { formatBuildTime } from '../../lib/map/ringCatalogue';
@@ -26,6 +26,11 @@ function eta(seconds: number | null | undefined): string {
   return hours > 0
     ? t('hud.buildingHud.duration.hoursMinutes', { hours, minutes: String(minutes).padStart(2, '0') })
     : t('hud.buildingHud.duration.minutes', { minutes });
+}
+
+/** "starts in 0:21": the estimated start of a waiting upgrade, as exact as the dials' countdowns. */
+function startsIn(seconds: number): string {
+  return t('hud.buildingHud.startsIn', { time: formatCountdownShort(seconds) });
 }
 
 function requirementText(req: HudRequirement): string {
@@ -86,7 +91,10 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
             <span v-else class="hud-num">{{ eta(row.affordableInSeconds) }}</span>
           </span>
           <span v-else-if="row.state === 'storage'" class="hud-chip hud-chip--blocked"><BuildingHudIcon name="lock" />{{ t('hud.buildingHud.storage') }}</span>
-          <span v-else-if="row.state === 'upgrading' || row.state === 'queued'" class="hud-chip hud-chip--work">{{ `→${row.targetLevel}` }}</span>
+          <template v-else-if="row.state === 'upgrading' || row.state === 'queued'">
+            <span class="hud-chip hud-chip--work">{{ `→${row.targetLevel}` }}</span>
+            <span v-if="typeof row.startsInSeconds === 'number'" class="hud-muted">{{ startsIn(row.startsInSeconds) }}</span>
+          </template>
           <span v-else-if="row.state === 'max'" class="hud-chip hud-chip--max"><BuildingHudIcon v-if="row.crown" name="crown" />{{ t('hud.buildingHud.max') }}</span>
         </div>
       </template>

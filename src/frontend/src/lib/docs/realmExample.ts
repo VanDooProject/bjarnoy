@@ -3,8 +3,8 @@
 // `StaticWorldModel`, like the other docs examples.
 //
 // The realm is not drawn by hand: each step registers a settlement on the model and feeds it the same snapshot a live world gets
-// (`WorldModel.applyServerSnapshot`), which derives the claim from the longhouse level and the towers (`claimDiscs`, shoreline.ts),
-// the hex enumeration and the giants rule (`claimsWithGiants`, territory.ts) and writes `ownerId` on every claimed hex. The renderer
+// (`WorldModel.applyServerSnapshot`). With no server, the model resolves who holds each hex with the client port of the first-claim
+// rule (`realmClaims.ts`: longhouse disc, connected towers, giants) and writes `ownerId` on every held hex. The renderer
 // draws the gold border of the player's own realm from that, exactly as in a world.
 import { coordKey, hexesInRadius, type AxialCoord } from '../hex/coords';
 import type { StaticWorldModel } from '../map/StaticWorldModel';
@@ -173,7 +173,7 @@ export function applyRealmExampleBuildings(world: StaticWorldModel, buildings: r
   });
 }
 
-/** Every hex of the example (water included: a claim does not care about terrain) the model currently marks as the realm's. */
+/** Every hex of the example (land and coastal water; a claim never reaches open sea) the model currently marks as the realm's. */
 export function realmExampleClaimed(world: StaticWorldModel): AxialCoord[] {
   return buildRealmExampleGround()
     .filter((t) => world.getTile(t.q, t.r).ownerId === REALM_EXAMPLE_SETTLEMENT)

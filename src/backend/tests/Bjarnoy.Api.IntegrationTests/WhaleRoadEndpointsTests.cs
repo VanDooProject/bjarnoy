@@ -7,6 +7,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
@@ -146,6 +147,9 @@ public sealed partial class WhaleRoadEndpointsTests : IAsyncLifetime
         var island = await db.Islands.SingleAsync(i => i.Id == (islandId ?? setup.IslandId), Ct);
         island.Camps = [.. island.Camps, new CampRecord(hex.Q, hex.R, family, level, 0)];
         await db.SaveChangesAsync(Ct);
+
+        // Camps are cached per world and only change on reseed, which invalidates; planting one straight in the DB must do the same.
+        WorldIslandCaches.Invalidate(setup.WorldId);
     }
 
     private async Task<HttpResponseMessage> DispatchAsync(

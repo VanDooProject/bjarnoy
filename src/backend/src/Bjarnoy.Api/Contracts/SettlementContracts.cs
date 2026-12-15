@@ -40,9 +40,6 @@ public sealed record QueueBuildRequest(
     int Q,
     int R);
 
-/// <param name="Q">The hex a shrine stands on, to slot this rune into.</param>
-public sealed record SlotRuneRequest(int Q, int R);
-
 /// <param name="Q">The building the order is placed from (the one whose window the player is in).</param>
 /// <param name="R">See <paramref name="Q"/>.</param>
 /// <param name="Split">"here" (default), "evenly" or "fastest" (premium).</param>
@@ -173,14 +170,6 @@ public sealed record BuildOrderResponse(
     string Kind);
 
 public sealed record UnitStackResponse(string Unit, int Count);
-
-/// <param name="SlottedAtQ">
-/// The shrine hex this rune is slotted into, or <see langword="null"/> if it
-/// is sitting unslotted in storage (issue #53). <see cref="SlottedAtR"/> is
-/// always set alongside it.
-/// </param>
-public sealed record RuneInstanceResponse(
-    Guid Id, string Type, string Rarity, int? SlottedAtQ, int? SlottedAtR);
 
 /// <param name="CompletedCount">
 /// How many units of the batch are done so far. Each finished unit has
@@ -313,7 +302,6 @@ public sealed record SettlementResponse(
     IReadOnlyList<UnitStackResponse> Garrison,
     IReadOnlyList<GarrisonSpotResponse> GarrisonSpots,
     IReadOnlyList<TrainingOrderResponse> TrainingQueue,
-    IReadOnlyList<RuneInstanceResponse> Runes,
     FeastResponse? Feast,
     FeastOfferResponse? NextFeast,
     IReadOnlyList<QuestResponse> Quests,
@@ -333,7 +321,7 @@ public sealed record SettlementResponse(
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entity);
 
-        var session = await new LinkedGroupLoader(db, TimeProvider.System, players).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
+        var session = await new LinkedGroupLoader(db, TimeProvider.System, players, new WorldClaims(db)).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Settlement {entity.Id} no longer exists.");
         return Build(session, entity.Id, clock, gameNow);
     }
@@ -353,7 +341,7 @@ public sealed record SettlementResponse(
         var component = store.ComponentOf(id);
         var domain = session.View(id);
 
-        // Garrison, training, feast, quests and runes stay the member's own; the group view only widens buildings and queue.
+        // Garrison, training, feast and quests stay the member's own; the group view only widens buildings and queue.
         var shown = realmId == id ? component : [id];
         var members = shown.Select(m => (Entity: session.EntityOf(m), Domain: store.Outcome(m).Settlement)).ToList();
 
@@ -421,8 +409,6 @@ public sealed record SettlementResponse(
                 spot.HoldsLand,
                 spot.HoldsShips))],
             [.. domain.TrainingQueue.Select(o => TrainingOrderResponse.From(o, clock, gameNow))],
-            [.. domain.Runes.Select(r => new RuneInstanceResponse(
-                r.Id, r.Type.ToWireName(), r.Rarity.ToWireName(), r.SlottedAt?.Q, r.SlottedAt?.R))],
             domain.Feast is { } feast && !feast.IsComplete(gameNow) ? FeastResponse.From(feast, clock, gameNow) : null,
             domain.TownSquareLevel > 0
                 ? new FeastOfferResponse(
@@ -440,7 +426,9 @@ public sealed record SettlementResponse(
             [.. store.Realm.SettlementIds
                 .OrderBy(other => other == entity.Id ? 0 : 1)
                 .Select(other => new RealmMemberResponse(
-                    other, [.. store.Realm.DiscsOf(other).Select(d => new ClaimDiscResponse(d.Centre.Q, d.Centre.R, d.Radius))]))],
+                    other,
+                    [.. store.Realm.DiscsOf(other).Select(d => new ClaimDiscResponse(d.Centre.Q, d.Centre.R, d.Radius))],
+                    HexRunResponse.From(store.Realm.HeldHexesOf(other))))],
             realmId,
             [.. component]);
     }
@@ -461,7 +449,10 @@ public sealed record GarrisonSpotResponse(
 public sealed record ClaimDiscResponse(int Q, int R, int Radius);
 
 /// <summary>One settlement of the owner's realm and the connected claim discs it contributes (longhouse disc first).</summary>
-public sealed record RealmMemberResponse(Guid SettlementId, IReadOnlyList<ClaimDiscResponse> Discs);
+/// <param name="SettlementId">The settlement.</param>
+/// <param name="Discs">Its connected claim discs (vision and previews), longhouse disc first.</param>
+/// <param name="Held">The hexes it holds (<c>docs/tech/realm-claims.md</c>): the part of its discs the realm owns under the first-claim rule.</param>
+public sealed record RealmMemberResponse(Guid SettlementId, IReadOnlyList<ClaimDiscResponse> Discs, IReadOnlyList<HexRunResponse> Held);
 
 /// <param name="Running">Whether game time is advancing.</param>
 /// <param name="AcceptsCommands">Whether new actions are being taken.</param>
@@ -637,7 +628,7 @@ public static class SettlementRelations
         WorldDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
     {
         var guildRelation = callerUserId is not null
-            ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)
+            ? await GuildRelations.LoadForAsync(db, worldId, [callerUserId.Value], cancellationToken)
             : null;
 
         return userId =>
@@ -660,7 +651,7 @@ public static class SettlementRelations
 /// <paramref name="Buildings"/> only (the ones standing on a hex they see, plus the towers and Longhouse whose claim disc reaches
 /// ground they see; the read exists once the centre, a standing building's hex or a hex of a claim disc is visible). Deliberately missing everything
 /// <see cref="SettlementResponse"/> carries beyond that: no stock, rates,
-/// construction queue, garrison, training queue or runes — none of that is
+/// construction queue, garrison, training queue — none of that is
 /// something a rival's own map view could ever have told them, so none of it
 /// belongs in a read that answers for anyone but the owner.
 /// </summary>

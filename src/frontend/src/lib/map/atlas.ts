@@ -17,7 +17,7 @@
 // `buildings-anim` page's manifest additionally carries a `clips` block
 // (playback/fps/pause per clip) alongside the frames Spritesheet already
 // understands — read directly off the raw manifest, not through Spritesheet.
-import { Assets, Spritesheet, Texture } from 'pixi.js';
+import { Assets, Spritesheet, Texture, type TextureSource } from 'pixi.js';
 import type { UnitFigureMeta } from './troopShade';
 import {
   MANIFESTS,
@@ -227,7 +227,7 @@ const REAL_INDEX: AtlasPageIndex = { json: MANIFESTS, webp: ATLAS_WEBP };
 export function pagesForIndex(
   index: AtlasPageIndex,
   category: string,
-): { manifest: AtlasManifest; webpUrl: string }[] {
+): { page: number; manifest: AtlasManifest; webpUrl: string }[] {
   const pages: { page: number; manifest: AtlasManifest; webpUrl: string }[] = [];
   for (const [path, manifest] of Object.entries(index.json)) {
     const match = PAGE_NAME_RE.exec(path);
@@ -241,6 +241,51 @@ export function pagesForIndex(
   }
   pages.sort((a, b) => a.page - b.page);
   return pages;
+}
+
+/**
+ * The load unit of the animation atlases: one family in one orientation (`forest_taiga/SE`). A billboard clip (one clip for every
+ * camera rotation, `orientation: "*"`) is the unit `family/*`; its pages belong to every unit of that family.
+ */
+export function animUnit(family: string, orientation: string): string {
+  return `${family}/${orientation}`;
+}
+
+/**
+ * Which pages of `category` carry the clips of each unit (`animUnit`), built from the pages' `clips` blocks. Every unit's list also holds the
+ * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are always on one page.
+ */
+export function animUnitPagesIn(index: AtlasPageIndex, category: string): Map<string, number[]> {
+  const sets = new Map<string, Set<number>>();
+  for (const { page, manifest } of pagesForIndex(index, category)) {
+    for (const clip of Object.values(manifest.clips ?? {})) {
+      const key = animUnit(clip.family, clip.orientation);
+      let set = sets.get(key);
+      if (!set) sets.set(key, (set = new Set()));
+      set.add(page);
+    }
+  }
+  const out = new Map<string, number[]>();
+  for (const [key, set] of sets) {
+    const star = sets.get(animUnit(key.slice(0, key.lastIndexOf('/')), '*'));
+    out.set(key, [...new Set([...set, ...(star ?? [])])].sort((a, b) => a - b));
+  }
+  return out;
+}
+
+/** The pages a unit needs: its own entry, else (a unit with no clip of its own) its family's `family/*` entry, else none. */
+export function pagesOfAnimUnit(units: ReadonlyMap<string, number[]>, unit: string): number[] {
+  return units.get(unit) ?? units.get(animUnit(unit.slice(0, unit.lastIndexOf('/')), '*')) ?? [];
+}
+
+const animUnitPagesCache = new Map<string, Map<string, number[]>>();
+
+/** `animUnitPagesIn` over the real atlas, built once per category after its manifests are in. */
+export async function animUnitPages(category: string): Promise<Map<string, number[]>> {
+  await loadAtlasManifests(category);
+  let units = animUnitPagesCache.get(category);
+  if (!units) animUnitPagesCache.set(category, (units = animUnitPagesIn(REAL_INDEX, category)));
+  return units;
 }
 
 /**
@@ -506,7 +551,47 @@ function evictOnReject(key: string, promise: Promise<LoadedAtlas>): void {
  */
 export type AtlasPageProgress = (loaded: number, total: number) => void;
 
-type PageInput = { manifest: AtlasManifest; webpUrl: string };
+type PageInput = { page: number; manifest: AtlasManifest; webpUrl: string };
+
+/** One page, loaded and parsed: what `parsePage` caches. */
+interface ParsedPage {
+  textures: Record<string, Texture>;
+  frameMeta: Record<string, AtlasFrameMeta>;
+  clips: Record<string, AtlasClip>;
+  aliases: Record<string, AtlasAliasEntry>;
+}
+
+/**
+ * Every page loaded so far, by its webp URL, so a page requested on its own (`loadAtlasPages`) and later as part of its whole category
+ * (`loadAtlasCategory`) is downloaded, decoded and parsed once. Dropped by `unloadAtlasCategory`.
+ */
+const pageCache = new Map<string, Promise<ParsedPage>>();
+
+function parsePage({ manifest, webpUrl }: PageInput): Promise<ParsedPage> {
+  const cached = pageCache.get(webpUrl);
+  if (cached) return cached;
+  const promise = (async (): Promise<ParsedPage> => {
+    const pageTexture = await Assets.load<Texture>(webpUrl);
+    enableAtlasMipmaps(pageTexture.source);
+    const sheet = new Spritesheet(pageTexture, manifest);
+    await sheet.parse();
+    const frameMeta: Record<string, AtlasFrameMeta> = {};
+    for (const [name, frame] of Object.entries(manifest.frames)) {
+      if (frame.bjarnoy) frameMeta[name] = frame.bjarnoy;
+    }
+    return {
+      textures: sheet.textures,
+      frameMeta,
+      clips: manifest.clips ?? {},
+      aliases: manifest.meta.bjarnoy?.aliases ?? {},
+    };
+  })();
+  pageCache.set(webpUrl, promise);
+  promise.catch(() => {
+    if (pageCache.get(webpUrl) === promise) pageCache.delete(webpUrl);
+  });
+  return promise;
+}
 
 /**
  * Copies each alias's target texture (from its own category, loading it if
@@ -574,14 +659,14 @@ async function loadPages(
   // Each early start gets a no-op catch so a page that fails while an earlier
   // one is still awaited is not reported as an unhandled rejection; the
   // failure still surfaces when the loop reaches that page.
-  // In the parallel case progress is counted as each download resolves
+  // In the parallel case progress is counted as each page finishes loading
   // (completion order), so a page that finished early is not held back by an
   // earlier, slower one; in the sequential case it is counted per parsed page.
   let loaded = 0;
   const prefetched = onPartial
     ? null
-    : pages.map(({ webpUrl }) => {
-        const load = Assets.load<Texture>(webpUrl);
+    : pages.map((page) => {
+        const load = parsePage(page);
         load.then(
           () => onPage?.(++loaded, pages.length),
           () => {},
@@ -589,16 +674,12 @@ async function loadPages(
         return load;
       });
 
-  for (const [i, { manifest, webpUrl }] of pages.entries()) {
-    const pageTexture = await (prefetched ? prefetched[i] : Assets.load<Texture>(webpUrl));
-    const sheet = new Spritesheet(pageTexture, manifest);
-    await sheet.parse();
-    Object.assign(textures, sheet.textures);
-    for (const [name, frame] of Object.entries(manifest.frames)) {
-      if (frame.bjarnoy) frameMeta[name] = frame.bjarnoy;
-    }
-    Object.assign(clips, manifest.clips ?? {});
-    Object.assign(aliases, manifest.meta.bjarnoy?.aliases ?? {});
+  for (const [i, page] of pages.entries()) {
+    const parsed = await (prefetched ? prefetched[i] : parsePage(page));
+    Object.assign(textures, parsed.textures);
+    Object.assign(frameMeta, parsed.frameMeta);
+    Object.assign(clips, parsed.clips);
+    Object.assign(aliases, parsed.aliases);
     if (!prefetched) onPage?.(++loaded, pages.length);
 
     if (onPartial && loaded < pages.length) {
@@ -614,6 +695,18 @@ async function loadPages(
 
   await resolveAliases(aliases, textures, frameMeta);
   return { textures, frameMeta, clips };
+}
+
+/**
+ * Turns on GPU mipmaps for an atlas page, before its first upload. Zoomed out, a tile is drawn at a third of its art size
+ * or less: without mipmaps every screen pixel samples a sparse grid of texels (aliasing, and a fill cost of reading the
+ * full-size page — 20 ms against 8.5 ms GPU per frame at zoom 0.38 on the 2026-12-12 test machine). The atlas build leaves
+ * an 8 px gutter between cells and grows base cells by 4 px, so mip levels down to 2–3 neither leak a neighbour cell
+ * nor open seams between tiles (`3D_assets` `build_atlas.py`). Costs a third more GPU memory per page.
+ */
+export function enableAtlasMipmaps(source: Pick<TextureSource, 'autoGenerateMipmaps' | 'mipmapFilter'>): void {
+  source.autoGenerateMipmaps = true;
+  source.mipmapFilter = 'linear';
 }
 
 /** The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). */
@@ -685,6 +778,17 @@ export function loadAtlasCategory(
 }
 
 /**
+ * Loads just the given pages (by number) of one category, for the animation atlases that load page by page as the map needs their
+ * clips (`animUnitPages`). Not cached as a category: a page is cached on its own (`pageCache`), so a later `loadAtlasCategory`
+ * reuses it and `unloadAtlasCategory` releases it. Pages the category doesn't have are skipped.
+ */
+export async function loadAtlasPages(category: string, pages: readonly number[]): Promise<LoadedAtlas> {
+  await loadAtlasManifests(category);
+  const wanted = new Set(pages);
+  return loadPages(pagesFor(category).filter((p) => wanted.has(p.page)));
+}
+
+/**
  * Loads `${pack}-${category}` (e.g. `wasted-terrain`), for a category that
  * is only needed once its pack is revealed (see `ATLAS_PACKS`'s own doc
  * comment). Unlike `loadAtlasCategory`, no pages at all is not an error: the
@@ -733,16 +837,20 @@ export function loadOptionalAtlasCategory(category: string, onPage?: AtlasPagePr
 export async function unloadAtlasCategory(category: string): Promise<void> {
   const cached = cache.get(category);
   cache.delete(category);
-  if (!cached) return;
-
-  try {
-    await cached;
-  } catch {
-    return; // Never resolved — nothing was actually loaded onto the GPU.
+  if (cached) {
+    try {
+      await cached;
+    } catch {
+      // Never resolved - nothing of the category's own load is on the GPU.
+    }
   }
 
-  const urls = pagesFor(category).map((p) => p.webpUrl);
-  if (urls.length === 0) return;
+  // Only what is actually loaded: a category loaded page by page (`loadAtlasPages`) holds just some of its pages.
+  const loaded = pagesFor(category).filter((p) => pageCache.has(p.webpUrl));
+  if (loaded.length === 0) return;
+  await Promise.allSettled(loaded.map((p) => pageCache.get(p.webpUrl)));
+  const urls = loaded.map((p) => p.webpUrl);
+  for (const url of urls) pageCache.delete(url);
   try {
     await Assets.unload(urls);
   } catch (err) {
@@ -775,7 +883,7 @@ function manifestPriority(category: string): number {
   return CORE_PRELOAD_ORDER.length + 2;
 }
 
-/** Page-byte order: buildings-anim, then the packs, then the showcase pages (docs art, CSS-loaded on demand anyway). */
+/** Page-byte order: the packs, then the showcase pages (docs art, CSS-loaded on demand anyway). */
 /**
  * Packs only some worlds ever draw, so the background warm-up leaves them alone: the `peak` pack belongs to worlds whose
  * `mountainStyle` is `peak` and is fetched by `HexMapRenderer.maybeLoadPeakPack` there, never on another world.
@@ -784,11 +892,16 @@ const WORLD_STYLE_PACKS: readonly AtlasPack[] = ['peak'];
 
 // Exported (only) so atlas.test.ts can check it.
 export function isPrefetchedCategory(category: string): boolean {
+  if (isAnimCategory(category)) return false;
   return !WORLD_STYLE_PACKS.some((pack) => category.startsWith(`${pack}-`));
 }
 
+/** `buildings-anim` and every `<pack>-buildings-anim`: loaded page by page for the clips the map draws (`loadAtlasPages`), never prefetched. */
+function isAnimCategory(category: string): boolean {
+  return category === 'buildings-anim' || category.endsWith('-buildings-anim');
+}
+
 function prefetchPriority(category: string): number {
-  if (category === 'buildings-anim') return 0;
   return isShowcaseCategory(category) ? 2 : 1;
 }
 
@@ -873,8 +986,9 @@ let backgroundLoad: Promise<void> | null = null;
  * Once the map's own art is in (`buildings-static` loaded via
  * `loadAtlasCategory`; terrain and level-1 come before it), warms the network
  * for everything else so no later load has to wait on it: all manifests
- * first (priority order), then the page bytes of buildings-anim, the pack
- * categories, and the showcase categories. Called once from main.ts;
+ * first (priority order), then the page bytes of the pack categories and the
+ * showcase categories. The animation pages are left out: they are loaded on
+ * demand, for the clips the map draws (`loadAtlasPages`). Called once from main.ts;
  * repeated calls return the same promise. Decoding is deliberately not part
  * of this — animations can be switched off to save GPU memory, packs load on
  * reveal — it only removes the network wait.

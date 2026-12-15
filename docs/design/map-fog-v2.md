@@ -230,9 +230,10 @@ table `player_explored_chunks`) + `ExploredAreaService` OR-ing in each
 settlement's explored ring, each tower's, and each in-transit army's
 walked-over ground (§1c's radius, but only ever *appended*, never the live
 per-frame bonus itself) on every fog-chunks request, saved back only for the
-chunks that actually grew. Guild-wide merging (§1a) isn't implemented — the
-persisted set today is exactly the requesting player's own history, same
-single-player scope as everything else in this file's §1a note.
+chunks that actually grew. The guildmates' sources and live discs are merged
+in on every read (`RealmSight.For` for each member's sources and live discs: the visible sight and the explored
+ground of the group), but the persisted set is the requesting player's own
+history.
 
 - **Key and layout.** One row per touched 64 x 64-texel chunk, primary key
   `(WorldId, OwnerId, ChunkU, ChunkV)`; the grid is `FogChunkLayout`
@@ -690,6 +691,11 @@ world-anchored render texture, and the quads only sample it.
   jumping ~5 px eight times a second. Every other render (first, input change, camera, army sources, reveal fade) is
   shown alone (weight 1 on the newest snapshot), so it neither lags nor ghosts; the first drift render after such a
   render covers two intervals of drift over one interval, i.e. the clouds move at up to twice their speed for 125 ms.
+- **Skipped out of view**: while the visible rect plus one hex has no fog (`FogCoverage.allFogFreeIn`: R and G are 0 on
+  every hex texel and its neighbours within 2 hex steps, all inside the mask window; no reveal cross-fade; no raw/effective
+  mask view), the renderer hides the mist quad, removes the desaturation filter and does not call `FogField.update`. The
+  field is invalidated when fog returns, so the first frame with fog re-renders in full. Flag `skipOutOfView`
+  (`docs/tech/performance.md`, "Fog out of view").
 - **Debug views**: `showRawMask` / `showEffectiveMask` are written into the field's RGB by the field pass and shown as-is by
   the mist quad (field resolution, linear filtered; the desaturation filter is off while one is on); `warp` zeroes the noise amplitudes in the field pass.
 - **Unchanged**: the CPU-side lookups (`fogCoverage`, `pickerFogShare`, `fogPerfStats`) do not touch the field.
@@ -953,7 +959,7 @@ and sprite overhang). Outside the window the mask reads unknown, so only the
 vision discs count there; before the first mask arrives the cull is vision-only.
 No extra request or response field: the fog-chunks read already carries it.
 
-**Not done here** (still the plans above): guild-shared sources (§1a), the
+**Not done here** (still the plans above): the
 per-player raw-distance-buffer tier of the cache (only the final PNG is cached),
 eager prefetch of a player's own history on session start, and the §2.8 debug
 panel rewrite.

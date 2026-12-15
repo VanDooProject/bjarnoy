@@ -47,7 +47,7 @@ public class FleetShoreAttackTests
         TestArmy.PlanDispatch(
             attacker ?? Attacker(), [new UnitStack(UnitType.Karve, 5)], 100, [], TargetCentre, T0,
             Guid.CreateVersion7(), Strait, mission, Guid.CreateVersion7(),
-            targetBuildingCoord: targetBuilding, targetClaimDiscs: [(TargetCentre, ClaimRadius)]);
+            targetBuildingCoord: targetBuilding, targetHolds: h => h.DistanceTo(TargetCentre) <= ClaimRadius);
 
     [Fact]
     public void An_inland_lake_inside_the_claim_is_no_shore_target()
@@ -57,7 +57,7 @@ public class FleetShoreAttackTests
         DispatchDecision SendOn(HexCoord target) => TestArmy.PlanDispatch(
             Attacker(), [new UnitStack(UnitType.Karve, 5)], 100, [], TargetCentre, T0,
             Guid.CreateVersion7(), Lake, ArmyMission.Attack, Guid.CreateVersion7(),
-            targetBuildingCoord: target, targetClaimDiscs: [(TargetCentre, ClaimRadius)]);
+            targetBuildingCoord: target, targetHolds: h => h.DistanceTo(TargetCentre) <= ClaimRadius);
 
         Assert.Equal(DispatchRejection.FleetTargetBuildingNotOnShore, SendOn(new HexCoord(13, 0)).Rejection);
         Assert.Equal(DispatchRejection.FleetTargetBuildingNotOnShore, SendOn(new HexCoord(12, 0)).Rejection);
@@ -126,7 +126,7 @@ public class FleetShoreAttackTests
         var decision = TestArmy.PlanDispatch(
             attacker, army, 400, [], TargetCentre, T0,
             Guid.CreateVersion7(), _ => Terrain.Grass, ArmyMission.Attack, Guid.CreateVersion7(),
-            targetClaimDiscs: [(TargetCentre, ClaimRadius)]);
+            targetHolds: h => h.DistanceTo(TargetCentre) <= ClaimRadius);
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
         Assert.Equal(TargetCentre, MovementOf(decision.Army!).Path[^1]);
@@ -211,7 +211,7 @@ public class FleetShoreAttackTests
         var decision = TestArmy.PlanDispatch(
             attacker, requested, Math.Min(150, requested.Sum(u => UnitCatalogue.Get(u.Type).FoodCarryCapacity * u.Count)), [], TargetCentre, T0,
             Guid.CreateVersion7(), Strait, mission, Guid.CreateVersion7(),
-            targetBuildingCoord: ShoreHex, targetClaimDiscs: [(TargetCentre, ClaimRadius)], fromSpot: Dock);
+            targetBuildingCoord: ShoreHex, targetHolds: h => h.DistanceTo(TargetCentre) <= ClaimRadius, fromSpot: Dock);
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
         return decision.Army!;
     }
@@ -262,7 +262,7 @@ public class FleetShoreAttackTests
         var attacker = Found(Home, requested, new PlacedBuilding(Dock, BuildingType.Harbour, 1));
         var decision = TestArmy.PlanDispatch(
             attacker, requested, 100, [], centre, T0, Guid.CreateVersion7(), Strait, ArmyMission.Attack, Guid.CreateVersion7(),
-            targetBuildingCoord: centre, targetClaimDiscs: [(centre, ClaimRadius)]);
+            targetBuildingCoord: centre, targetHolds: h => h.DistanceTo(centre) <= ClaimRadius);
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
         return decision.Army!;
     }
@@ -410,7 +410,7 @@ public class FleetShoreAttackTests
         var decision = TestArmy.PlanDispatch(
             attacker, force, 400, [], TargetCentre, T0,
             Guid.CreateVersion7(), _ => Terrain.Grass, ArmyMission.Attack, Guid.CreateVersion7(),
-            targetClaimDiscs: [(TargetCentre, ClaimRadius)]);
+            targetHolds: h => h.DistanceTo(TargetCentre) <= ClaimRadius);
         var defender = Found(TargetCentre, [new UnitStack(UnitType.Spearman, 10), new UnitStack(UnitType.Snekkja, 1)]);
 
         var arrival = Army.SettleArrival(decision.Army!, defender, 1.0, MovementOf(decision.Army!).ArrivesAt, seed: 1);

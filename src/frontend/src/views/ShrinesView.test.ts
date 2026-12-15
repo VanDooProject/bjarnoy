@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The shrines page: one table row per god with figures read off the catalogue and the shrine formulas, links
-// into the tech tree, and the unfinished runes section kept out of players' sight.
+// into the tech tree.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -71,27 +71,6 @@ describe('ShrinesView', () => {
     const hrefs = wrapper.findAll('[data-testid=gods-table] a.link').map((a) => a.attributes('href'));
     expect(hrefs).toContain('/docs/tech-tree#shrineofthor');
     expect(hrefs).toContain('/docs/tech-tree#odinstatue');
-    wrapper.unmount();
-  });
-
-  it('keeps the runes section from players, even with the stored admin toggle on', async () => {
-    useDocsAdminNotes().setEnabled(true);
-    const wrapper = await mountPage();
-
-    expect(wrapper.find('[data-testid=admin-note]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('Work in progress');
-    wrapper.unmount();
-  });
-
-  it('shows the runes section, labelled work in progress, to an admin with the notes switched on', async () => {
-    useAuthStore().user = { role: 'admin' } as unknown as UserResponse;
-    useDocsAdminNotes().setEnabled(true);
-    const wrapper = await mountPage();
-
-    const note = wrapper.get('[data-testid=admin-note]');
-    expect(note.text()).toContain('Work in progress');
-    expect(note.text()).toContain('Fehu');
-    expect(note.text()).toContain('+50%');
     wrapper.unmount();
   });
 });

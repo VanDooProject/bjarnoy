@@ -295,12 +295,6 @@
     "outsideRealm": "Dieses Gebäude liegt außerhalb deines Reichs und arbeitet nicht mehr. Es verliert Stufen, bis dein Reich es wieder erreicht.",
     "outsideRealmLosesIn": "Dieses Gebäude liegt außerhalb deines Reichs und arbeitet nicht mehr. In {time} verliert es eine Stufe.",
     "descBuildEmpty": "Leerer Boden innerhalb deiner Grenze. Tippe auf das Feld, um ein Gebäude zu platzieren.",
-    "runesSlotted": "Runen: {slotted} / {total} eingesetzt",
-    "inStorage": "Im Lager",
-    "unslot": "Entfernen",
-    "slotHere": "Hier einsetzen",
-    "slotRuneError": "Die Rune konnte nicht eingesetzt werden — sie ist möglicherweise bereits eingesetzt, oder dieser Schrein hat keinen freien Platz.",
-    "unslotRuneError": "Die Rune konnte nicht entfernt werden.",
     "notEnoughResources": "Nicht genügend Rohstoffe verfügbar (einige sind eventuell für laufende Bauaufträge reserviert).",
     "feastTitle": "Fest",
     "feastDesc": "Verwandle überschüssiges Holz, Ziegel und Essen in Ruhm. Die Kosten werden sofort bezahlt, der Ruhm kommt, wenn das Fest endet.",
@@ -710,13 +704,16 @@
     "cleared": "{camp} ist geräumt.",
     "towerBurned": "Der Turm bei {location} brannte nieder.",
     "towerHeld": "Der Turm bei {location} hielt stand.",
-    "summary": "{title}: {lost} Einheiten verloren, {beasts} Tiere erlegt, {loot} Beute"
+    "summary": "{title}: {lost} Einheiten verloren, {beasts} Tiere erlegt, {loot} Beute",
+    "sharerUnits": "Einheiten von {name}",
+    "sharerTower": "{camp} griff den Turm von {name} an"
   },
   "buildingHud": {
     "upgrade": "Ausbauen",
     "needsLonghouse": "Langhaus {level}",
     "needsBuilding": "{building} {level}",
     "storage": "Lager zu klein",
+    "startsIn": "Start in {time}",
     "max": "Max",
     "more": "+{n} weitere",
     "moreShort": "+{n}",
@@ -831,5 +828,30 @@
   },
   "millReach": {
     "boost": "+{percent}%"
+  },
+  "towerCard": {
+    "level": "Stufe {level}",
+    "claim": "Anspruch",
+    "vision": "Sicht",
+    "explored": "Erkundet",
+    "defence": "Verteidigung",
+    "rings": "{count} Ring | {count} Ringe",
+    "defenceValue": "+{percent} %",
+    "next": "Stufe {level}: {changes}",
+    "nextClaim": "Anspruch {count} Ring | Anspruch {count} Ringe",
+    "nextVision": "Sicht {count} Ring | Sicht {count} Ringe",
+    "nextDefence": "Verteidigung +{percent} %",
+    "cutOff": "Dieser Turm ist von deinen Langhäusern abgeschnitten. Er beansprucht nichts und sieht nichts."
+  },
+  "millBoost": {
+    "title": "Mühlenbonus",
+    "millLevel": "{mill} · Stufe {level}",
+    "share": "+{percent} %",
+    "resourceInline": {
+      "wood": "Holz",
+      "food": "Nahrung",
+      "iron": "Eisen"
+    },
+    "shareResource": "+{percent} % {resource}"
   }
 }

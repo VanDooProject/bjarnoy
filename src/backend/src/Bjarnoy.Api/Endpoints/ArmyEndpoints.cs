@@ -335,7 +335,7 @@ public static class ArmyEndpoints
             return TypedResults.Ok(new VisibleArmiesResponse([], [], []));
         }
 
-        // Settling every own army is what advances them (battles, arrivals, fold-home) — this read is the poll that does it.
+        // Settling every own army is what advances them (battles, arrivals, fold-home) — a push event or a request for this read triggers it.
         var settled = await armies.GetSettledForOwnerAsync(worldId, realm.OwnerId!, cancellationToken);
         if (settled is null)
         {
@@ -672,6 +672,10 @@ public static class ArmyEndpoints
     private const string FriendlyTargetMessage =
         "An army cannot attack or raid a settlement of its own owner, a guildmate or a guild at peace with its guild.";
 
+    /// <summary>Why an attack or raid on a size-gap protected settlement is refused.</summary>
+    private const string SizeGapTargetMessage =
+        "That settlement is protected: its Longhouse is more than 5 levels below the highest Longhouse of the sender.";
+
     /// <summary>Why a land army has no route: mountains and wide rivers stop it (streams and open land do not).</summary>
     private const string NoLandRoute = "No land route: mountains and wide rivers can't be crossed.";
 
@@ -702,6 +706,7 @@ public static class ArmyEndpoints
                 FieldOrderRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 FieldOrderRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
                 FieldOrderRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
+                FieldOrderRejection.TargetProtectedBySizeGap => SizeGapTargetMessage,
                 FieldOrderRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 FieldOrderRejection.NoCampAtDestination => "No wildlife camp stands on the destination hex.",
                 FieldOrderRejection.HuntRequiresLandUnits => "A fleet needs land troops aboard to hunt a camp on land.",
@@ -974,6 +979,7 @@ public static class ArmyEndpoints
                 DispatchRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 DispatchRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
                 DispatchRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
+                DispatchRejection.TargetProtectedBySizeGap => SizeGapTargetMessage,
                 DispatchRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 DispatchRejection.DestinationRequired => "A move mission requires a destination.",
                 DispatchRejection.TargetBuildingRequiresAttackMission =>

@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -58,12 +59,12 @@ public sealed class CampAggressionService(
             }
             catch (Exception ex) when (ex is DbUpdateConcurrencyException or ConcurrentUpdateException)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogInformation(ex, "Camp aggression in world {WorldId} lost a write race; will retry next scan.", world.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogError(ex, "Camp aggression in world {WorldId} failed; will retry next scan.", world.Id);
             }
         }
@@ -75,20 +76,22 @@ public sealed class CampAggressionService(
     /// <returns>How many attacks were fought.</returns>
     public async Task<int> ProcessWorldAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var towers = await LoadTowersAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var (towers, towerIslands) = await LoadTowersAsync(worldId, cancellationToken).ConfigureAwait(false);
         if (towers.Count == 0)
         {
             return 0;
         }
 
-        var camps = await _campService.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Only the islands a tower stands on matter: a camp attacks the towers it can reach, never one on another island.
+        var camps = await _campService.LoadCampsAsync(
+            worldId, now, cancellationToken: cancellationToken, trackStates: true, islandIds: towerIslands).ConfigureAwait(false);
         var strong = camps.Where(c => c.Camp.Strong).ToList();
         if (strong.Count == 0)
         {
             return 0;
         }
 
-        var realm = await _campService.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken, towerIslands).ConfigureAwait(false);
 
         // A camp a building stands on is off the map and attacks nobody.
         var active = strong.Where(c => !realm.HasBuilding(c.Camp.Coord)).Select(c => (c.Camp, c.State)).ToList();
@@ -120,7 +123,7 @@ public sealed class CampAggressionService(
             }
             finally
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
             }
         }
 
@@ -132,14 +135,17 @@ public sealed class CampAggressionService(
     /// upgrade order on it; a level-0 stub with a started order is under construction since that start. A waiting
     /// order (not started) is not attacked.
     /// </summary>
-    private async Task<List<CampTowerTarget>> LoadTowersAsync(Guid worldId, CancellationToken cancellationToken)
+    private async Task<(List<CampTowerTarget> Towers, List<Guid> Islands)> LoadTowersAsync(Guid worldId, CancellationToken cancellationToken)
     {
         var settlements = await _dbContext.Settlements
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
+            .Where(s => s.WorldId == worldId
+                && (s.Buildings.Any(b => b.Type == BuildingType.Tower && b.Level >= 1)
+                    || s.Queue.Any(o => o.Type == BuildingType.Tower && o.StartedAt != null)))
             .Select(s => new
             {
                 s.Id,
+                s.IslandId,
                 Standing = s.Buildings
                     .Where(b => b.Type == BuildingType.Tower && b.Level >= 1)
                     .Select(b => new { b.Q, b.R })
@@ -152,6 +158,7 @@ public sealed class CampAggressionService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var targets = new List<CampTowerTarget>();
+        var islands = settlements.Select(s => s.IslandId).Distinct().ToList();
         foreach (var settlement in settlements)
         {
             var standing = settlement.Standing.Select(b => new HexCoord(b.Q, b.R)).ToHashSet();
@@ -164,7 +171,7 @@ public sealed class CampAggressionService(
                     settlement.Id, g.Key, CampTowerKind.UnderConstruction, g.Min(o => o.StartedAt))));
         }
 
-        return targets;
+        return (targets, islands);
     }
 
     private async Task FightAsync(
@@ -220,6 +227,7 @@ public sealed class CampAggressionService(
         reportEntity.OwnerId = (await ReportOwners.OfAsync(_dbContext, tower.SettlementId, cancellationToken).ConfigureAwait(false)).OwnerId;
         _dbContext.CampReports.Add(reportEntity);
 
+        await PushCapture.ArmyAndSettlementChangesAsync(_dbContext, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // The burnt tower no longer claims its ground: buildings it chained into the realm stop working at once, in every

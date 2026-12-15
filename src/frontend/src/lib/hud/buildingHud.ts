@@ -9,12 +9,14 @@ import {
   RING_RESOURCE_KEYS,
   computeAvailability,
   slotsNeeded,
+  waitingOrderStartsInSeconds,
   type RingConstruction,
   type RingResourceKey,
   type RingStock,
 } from '../map/ringAvailability';
 import { isWallBuilding, scaledBuildSeconds } from '../map/ringCatalogue';
 import { MAX_TRAINING_ORDERS_PER_BUILDING } from '../units/trainingEconomy';
+import { isPendingOrder } from './pendingBuild';
 import { upgradeVerdict } from './upgradeRules';
 
 // ---- zoom tiers -------------------------------------------------------------------------------------------------------
@@ -150,6 +152,8 @@ export interface BuildingHudViewModel {
     cost?: Readonly<Record<RingResourceKey, number>>;
     /** The next level's build time in seconds as this settlement runs it (`scaledBuildSeconds`); undefined without a catalogue entry. */
     buildSeconds?: number;
+    /** State 'queued' with an order of this hex waiting: estimated seconds until it starts (`waitingOrderStartsInSeconds`); null: unknown. */
+    startsInSeconds?: number | null;
     /** Only a maxed Longhouse wears the crown. */
     crown: boolean;
   };
@@ -257,15 +261,17 @@ export function buildingHudViewModel(input: BuildingHudInput): BuildingHudViewMo
 
 /**
  * The view model with its countdowns moved on by the seconds since the data they came from was fetched. Only a running upgrade
- * or raze, the training order in progress and a feast tick; every other view model comes back as the same object, so the
+ * or raze, the estimated start of a waiting upgrade, the training order in progress and a feast tick; every other view model comes back as the same object, so the
  * caller keeps what it worked out from it (the rows).
  */
 export function ageViewModel(vm: BuildingHudViewModel, since: { queue: number; training: number; feast: number }): BuildingHudViewModel {
   const left = (seconds: number, elapsed: number) => Math.max(0, seconds - elapsed);
   const d = vm.dial;
   const ticksDial = (d.kind === 'upgrading' || d.kind === 'razing') && d.secondsLeft !== undefined;
-  if (!ticksDial && !vm.training?.current && !vm.feast) return vm;
+  const ticksStart = typeof vm.upgrade.startsInSeconds === 'number';
+  if (!ticksDial && !ticksStart && !vm.training?.current && !vm.feast) return vm;
   const aged: BuildingHudViewModel = { ...vm };
+  if (ticksStart) aged.upgrade = { ...vm.upgrade, startsInSeconds: left(vm.upgrade.startsInSeconds!, since.queue) };
   if (ticksDial) {
     const secondsLeft = left(d.secondsLeft!, since.queue);
     const next = { ...d, secondsLeft, progress: d.totalSeconds && d.totalSeconds > 0 ? clamp01(1 - secondsLeft / d.totalSeconds) : 0 };
@@ -343,6 +349,21 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
       progress: left !== undefined && running.totalSeconds > 0 ? clamp01(1 - left / running.totalSeconds) : 0,
     };
     vm.dial = left !== undefined && left <= 0 ? settlingDial(upgrading) : upgrading;
+    return vm;
+  }
+
+  // An upgrade of this building waiting for slots: the marker is about that order, not the level after it.
+  // A just-clicked order (not accepted yet) has no place in the server's queue: no estimate for it, and it delays nothing.
+  const waiting = input.queue.find((o) => sameHex(o, coord) && (o.kind ?? 'build') === 'build' && o.state === 'waiting' && o.targetLevel > level);
+  const accepted = input.queue.filter((o) => !isPendingOrder(o));
+  if (waiting) {
+    vm.upgrade = {
+      state: 'queued',
+      targetLevel: waiting.targetLevel,
+      startsInSeconds: isPendingOrder(waiting) ? null : waitingOrderStartsInSeconds(accepted, input.construction.slots, input.construction.slotsUsed, waiting.id),
+      crown,
+    };
+    vm.dial = { kind: 'state', ring: 'upgrading' };
     return vm;
   }
 
@@ -439,6 +460,8 @@ export type HudRow =
       missing?: { resource: RingResourceKey; amount: number }[];
       /** Premium only: time until production covers the missing resources (null: never). */
       affordableInSeconds?: number | null;
+      /** State 'queued' with a waiting order: estimated seconds until it starts (null: unknown). */
+      startsInSeconds?: number | null;
       /** Free account short of resources: the dimmed premium marker instead of a time. */
       premiumHint: boolean;
       /**
@@ -484,6 +507,7 @@ function upgradeRow(vm: BuildingHudViewModel, tier: 'near' | 'mid', premium: boo
     moreCount: more,
     missing: u.missing,
     affordableInSeconds: u.state === 'short' && premium ? (u.affordableInSeconds ?? null) : undefined,
+    startsInSeconds: u.state === 'queued' ? u.startsInSeconds : undefined,
     premiumHint: u.state === 'short' && !premium,
     quick:
       quick === 'locked'

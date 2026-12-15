@@ -2,6 +2,7 @@ using System.Net;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -52,6 +53,7 @@ public sealed class AuthRefreshActivityTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<UserActivityFlusher>().FlushAsync(Ct);
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
 
         var activity = await db.UserActivities.AsNoTracking()
@@ -76,6 +78,7 @@ public sealed class AuthRefreshActivityTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<UserActivityFlusher>().FlushAsync(Ct);
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         Assert.False(await db.UserActivities.AsNoTracking().AnyAsync(a => a.UserId == registered.User.Id, Ct));
         Assert.False(await db.UserActivitySessions.AsNoTracking().AnyAsync(s => s.UserId == registered.User.Id, Ct));

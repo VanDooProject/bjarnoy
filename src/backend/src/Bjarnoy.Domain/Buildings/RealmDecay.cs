@@ -39,14 +39,14 @@ public readonly record struct RealmStep(RealmStepKind Kind, int LevelsLost = 0)
 public static class RealmDecay
 {
     /// <summary>
-    /// Whether <paramref name="building"/>'s hex is inside <paramref name="realm"/>: claimed by its connected discs
-    /// (<see cref="Territory.Claims"/>, the test <see cref="Settlement.PlanBuild"/> uses). The Longhouse is always inside.
+    /// Whether <paramref name="building"/>'s hex is inside <paramref name="realm"/>: held by it (<see cref="ConnectedRealm.Holds"/>,
+    /// the test <see cref="Settlement.PlanBuild"/> uses). The Longhouse is always inside.
     /// </summary>
     public static bool IsInside(PlacedBuilding building, ConnectedRealm realm, IGiantIndex giants)
     {
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(giants);
-        return !BuildingCatalogue.Decays(building.Type) || Territory.Claims(realm.AllDiscs, building.Coord, giants);
+        return !BuildingCatalogue.Decays(building.Type) || realm.Holds(building.Coord, giants);
     }
 
     /// <summary>

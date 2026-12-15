@@ -51,13 +51,13 @@ public enum BuildingType
     PumpkinFarm = 8,
 
     /// <summary>
-    /// Raised to Thor. Its favour, plus any slotted runes, boosts Wood and
+    /// Raised to Thor. Its favour boosts Wood and
     /// Stone production (issue #53).
     /// </summary>
     ShrineOfThor = 9,
 
     /// <summary>
-    /// Raised to Freyja. Its favour, plus any slotted runes, boosts Food
+    /// Raised to Freyja. Its favour boosts Food
     /// production (issue #53).
     /// </summary>
     ShrineOfFreyja = 10,
@@ -114,14 +114,14 @@ public enum BuildingType
     Sawmill = 16,
 
     /// <summary>
-    /// Raised to Ullr. Its favour, plus any slotted runes, boosts Wood
+    /// Raised to Ullr. Its favour boosts Wood
     /// production — the wood/hunting line's own capstone, alongside
     /// <see cref="ShrineOfThor"/> and <see cref="ShrineOfFreyja"/>.
     /// </summary>
     ShrineOfUllr = 17,
 
     /// <summary>
-    /// Raised to Njörd. Its favour, plus any slotted runes, boosts storage
+    /// Raised to Njörd. Its favour boosts storage
     /// capacity rather than any resource's production — sea-trade wealth
     /// rather than a harvest — so it never overlaps with
     /// <see cref="ShrineOfThor"/> or <see cref="ShrineOfFreyja"/>. The

@@ -48,6 +48,8 @@ declare global {
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };
     readonly cameraAnimating: boolean;
+    /** An arrow key is down, or a released one still owes part of its press step: the camera is still panning. */
+    readonly keyPanning: boolean;
     readonly previewCenter: AxialCoord | undefined;
     /** `coordKey` of the hex the mouse hovers (over a HUD marker: the marker's own hex), null for none. */
     readonly hoveredHexKey: string | null;

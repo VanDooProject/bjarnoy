@@ -199,12 +199,13 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
         var now = _timeProvider.GetUtcNow();
         var gameNow = world.ToClock().ToGameTime(now);
 
-        // A tower that is cut off from every longhouse of the player's realm on its island (ConnectedRealm) sees nothing: only
-        // connected towers add vision and explored rings, the way only they claim ground. Realms are per player, so resolving
-        // the guildmates' settlements in the same pass keeps each one's tower connectivity its own.
-        var realms = PlayerRealms.Resolve(allSettlements.Select(s => new PlayerRealms.Row(
-            s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
-            [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])));
+        // A tower that is cut off from every longhouse of the player's realm on its island sees nothing: only connected towers add
+        // vision and explored rings, the way only they claim ground. The connection is the stored claims' (RealmClaims, read-only):
+        // a tower connects through hexes its realm holds, so the other realms of those islands are resolved with them. Realms are per player
+        // and island: only the islands of the settlements the sight is read for (the viewer's and their guildmates') are resolved.
+        var realms = (await PlayerRealms.ResolveIslandsAsync(
+            _dbContext, worldId, allSettlements.Select(s => s.IslandId).Distinct().ToList(), gameNow, cancellationToken: cancellationToken)
+            .ConfigureAwait(false)).Realms;
 
         var sources = new List<FogVisionSource>();
         var ownDiscs = new List<ExploredDisc>();
@@ -212,14 +213,14 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
         var liveArmyDiscs = new List<ExploredDisc>();
         foreach (var member in memberOwnerIds)
         {
-            AddVision(
+            var vision = RealmSight.For(
                 allSettlements.Where(s => s.OwnerId == member).ToList(),
                 allTravellingArmies.Where(a => a.OwnerId == member).ToList(),
                 realms,
-                gameNow,
-                sources,
-                member == ownerId ? ownDiscs : guildmateDiscs,
-                liveArmyDiscs);
+                gameNow);
+            sources.AddRange(vision.Sources);
+            (member == ownerId ? ownDiscs : guildmateDiscs).AddRange(vision.Discs);
+            liveArmyDiscs.AddRange(vision.LiveArmyDiscs);
         }
 
         // Only the viewer's own discs are ever written: what a guildmate shows them stays the guildmate's history.
@@ -281,72 +282,7 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
             .Distinct()
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return [ownerId, .. fromSettlements.Concat(fromArmies).Where(o => o != ownerId).Distinct().Order(StringComparer.Ordinal)];
-    }
-
-    /// <summary>
-    /// Adds one owner's vision sources, explored discs and live army discs. The one place a realm's sight is derived, for the viewer
-    /// and for each guildmate alike.
-    /// </summary>
-    private static void AddVision(
-        IReadOnlyList<SettlementEntity> settlements,
-        IReadOnlyList<ArmyEntity> travellingArmies,
-        IReadOnlyDictionary<Guid, ConnectedRealm> realms,
-        DateTimeOffset gameNow,
-        List<FogVisionSource> sources,
-        List<ExploredDisc> discs,
-        List<ExploredDisc> liveArmyDiscs)
-    {
-        var ravensBySettlement = new Dictionary<Guid, int>();
-        foreach (var settlement in settlements)
-        {
-            var domain = settlement.ToDomain();
-            var level = domain.LonghouseLevel;
-            // Odin's Ravens: extra rings on the claim's own disc and on every tower's.
-            var ravens = domain.VisionBonusRings;
-            ravensBySettlement[settlement.Id] = ravens;
-            var centre = new HexCoord(settlement.CentreQ, settlement.CentreR);
-            // A settlement whose Longhouse is destroyed sees nothing around its centre (no source, no explored disc).
-            if (FogVisionRadii.ToVisionSource(centre, level, ravens, domain.IsBeachCamp) is { } centreSource)
-            {
-                sources.Add(centreSource);
-                discs.Add(new ExploredDisc(centre, centreSource.ExploredRadius));
-            }
-
-            foreach (var tower in settlement.Buildings.Where(b => b.Type == BuildingType.Tower))
-            {
-                var towerCoord = new HexCoord(tower.Q, tower.R);
-                if (!realms[settlement.Id].IsTowerConnected(settlement.Id, towerCoord))
-                {
-                    continue;
-                }
-
-                sources.Add(FogVisionRadii.ToTowerVisionSource(towerCoord, tower.Level, ravens));
-                discs.Add(new ExploredDisc(towerCoord, FogVisionRadii.TowerExploredRadius(tower.Level) + ravens));
-            }
-        }
-
-        // Every hex an army has crossed on its active leg counts, not only the one it stands on: a poll that comes
-        // late (server restart, closed browser) must not leave gaps in the trail. Hexes are deduped per radius, so
-        // overlapping armies of one realm cost one disc per hex.
-        var armyHexes = new HashSet<(HexCoord Hex, int Radius)>();
-        foreach (var armyEntity in travellingArmies)
-        {
-            // The army's origin settlement's Ravens widen its walked-ground reveal too (an army without a home has none).
-            var domainArmy = armyEntity.ToDomain();
-            var ravens = armyEntity.SettlementId is { } homeId ? ravensBySettlement.GetValueOrDefault(homeId) : 0;
-            var armyRadius = FogVisionRadii.ArmyVisionRadius(domainArmy.Stacks, ravens);
-            var reached = domainArmy.HexesReachedBy(domainArmy.HomeSpot, gameNow);
-            foreach (var hex in reached)
-            {
-                armyHexes.Add((hex, armyRadius));
-            }
-
-            // The last hex reached is where the army stands now: what it sees right now.
-            liveArmyDiscs.Add(new ExploredDisc(reached[^1], armyRadius));
-        }
-
-        discs.AddRange(armyHexes.Select(h => new ExploredDisc(h.Hex, h.Radius)));
+        return SightGroups.MemberOwnerIds(ownerId, fromSettlements.Concat(fromArmies));
     }
 
     /// <summary>
@@ -603,18 +539,16 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
     /// at least one fog chunk its land touches (<see cref="IslandEntity.FogChunks"/>) — a chunk-level check, deliberately
     /// imprecise. A chunk counts when one of the current discs reaches into it or when the owner's persisted history has
     /// any explored texel there. <paramref name="alsoSeenIslandId"/> is counted as seen without any exploring (the island
-    /// of a pre-founding plot suggestion). The cost scales with the islands' chunk lists and the discs, never the world.
+    /// of a pre-founding plot suggestion). <paramref name="among"/> limits the check to those islands (the result is then a subset
+    /// of them); without it every island of the world is checked. The cost scales with the checked islands' chunk lists and the discs.
     /// </summary>
     public async Task<HashSet<Guid>> SeenIslandIdsAsync(
-        ExploredArea area, Guid? alsoSeenIslandId = null, CancellationToken cancellationToken = default)
+        ExploredArea area, Guid? alsoSeenIslandId = null, IReadOnlyCollection<Guid>? among = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(area);
 
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == area.WorldId)
-            .Select(i => new { i.Id, i.FogChunks })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var all = await WorldIslandChunks.AllAsync(_dbContext, area.WorldId, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<IslandChunks> islands = among is null ? all : [.. all.Where(i => among.Contains(i.IslandId))];
 
         var seen = new HashSet<Guid>();
         if (alsoSeenIslandId is { } pinned)
@@ -623,21 +557,21 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
         }
 
         var discChunks = FogChunkLayout.ChunksOf(area.Discs.SelectMany(d => d.Centre.WithinRadius(d.Radius))).ToHashSet();
-        var remaining = new List<(Guid Id, List<FogChunkCoord> Chunks)>();
+        var remaining = new List<(Guid Id, IReadOnlyList<FogChunkCoord> Chunks)>();
         foreach (var island in islands)
         {
-            if (seen.Contains(island.Id))
+            if (seen.Contains(island.IslandId))
             {
                 continue;
             }
 
-            if (island.FogChunks.Any(discChunks.Contains))
+            if (island.Chunks.Any(discChunks.Contains))
             {
-                seen.Add(island.Id);
+                seen.Add(island.IslandId);
             }
-            else if (island.FogChunks.Count > 0)
+            else if (island.Chunks.Count > 0)
             {
-                remaining.Add((island.Id, island.FogChunks));
+                remaining.Add((island.IslandId, island.Chunks));
             }
         }
 

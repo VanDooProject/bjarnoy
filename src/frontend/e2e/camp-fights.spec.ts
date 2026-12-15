@@ -3,6 +3,11 @@ import { test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
 
+// DOM and game state only: water and fog pixels cannot change these results (see `mapLayers` in fixtures.ts). The tests here
+// walk the ring's layer swaps (Build, then a category), and a swap lands only after the map has drawn several frames: on CI's
+// software renderer each frame with water and fog drawn could take long enough that a swap outlasted `settledLayer`'s wait.
+test.use({ mapLayers: { water: false, fog: false } });
+
 /**
  * Wildlife camp rules the settlement view surfaces (docs/design/wildlife-camps.md, Gameplay):
  * a tower inside a strong camp's guard range is allowed but warned about, and a camp hex can
@@ -128,7 +133,7 @@ test.describe('wildlife camps on the landing ring', () => {
   test('a guarded camp hex in the claim shows Build locked until the camp is cleared', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.openLanding(page);
-    await settlement.claimLandfall();
+    await settlement.onboarding.claimLandfall();
     const target = await settlement.findHex({ terrain: 'grass' });
     await addCamp(page, 'harewarren', target.hex, 1);
 
@@ -138,7 +143,7 @@ test.describe('wildlife camps on the landing ring', () => {
     await expect(build).toHaveClass(/disabled|locked/);
     await expect(build).toHaveAttribute('aria-description', 'Wild beasts hold this hex: clear their camp first');
     // The onboarding pointer does not send the player into a locked Build; it points back at the guided hex.
-    await expect(settlement.guidancePointer).not.toContainText('Open Build');
+    await expect(settlement.onboarding.guidancePointer).not.toContainText('Open Build');
 
     await page.keyboard.press('Escape');
     await expect(settlement.ring.bubbles).toHaveCount(0);

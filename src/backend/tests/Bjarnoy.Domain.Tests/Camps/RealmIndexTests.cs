@@ -8,7 +8,7 @@ public class RealmIndexTests
     private static readonly HexCoord Centre = new(0, 0);
 
     private static RealmIndex OneSettlement(params PlacedBuilding[] extra) =>
-        new RealmIndex().Add(Centre, [new PlacedBuilding(Centre, BuildingType.Longhouse, 1), .. extra]);
+        new RealmIndex().Add(Centre, [new PlacedBuilding(Centre, BuildingType.Longhouse, 1), .. extra], ClaimGround.Everywhere);
 
     [Fact]
     public void An_empty_index_has_no_realm_and_no_buildings()
@@ -41,7 +41,7 @@ public class RealmIndexTests
     public void Several_settlements_each_contribute_their_realm_and_buildings()
     {
         var other = new HexCoord(40, 0);
-        var realm = OneSettlement().Add(other, [new PlacedBuilding(other, BuildingType.Longhouse, 1)]);
+        var realm = OneSettlement().Add(other, [new PlacedBuilding(other, BuildingType.Longhouse, 1)], ClaimGround.Everywhere);
 
         Assert.True(realm.InsideRealm(other));
         Assert.True(realm.HasBuilding(other));

@@ -13,55 +13,40 @@ namespace Bjarnoy.Infrastructure.Services;
 public static class OwnerlessBuildingSweep
 {
     /// <summary>
-    /// Hands every building of <paramref name="worldId"/> that belongs to no one and lies inside a settlement's claim to the oldest
-    /// such settlement and, with <paramref name="decay"/>, lets the others lose their levels (removed at level 0, a foundation at once).
+    /// Hands every building of <paramref name="worldId"/> that belongs to no one and lies on ground a realm holds to that realm's
+    /// settlement that covers it (the stored claims, <see cref="RealmClaims"/>) and, with <paramref name="decay"/>, lets the others lose their levels (removed at level 0, a foundation at once).
     /// A taken building keeps its outside-the-realm mark: the new owner's next realm step (<c>Settlement.ApplyRealmState</c>) clears it
     /// and re-rates the settlement, the one path every return to a realm goes through. Saves when anything changed.
     /// </summary>
+    /// <param name="islandId">Limits the sweep to the buildings on that island (a change on one island cannot reach another's); null sweeps the whole world.</param>
     /// <returns>The settlements that took a building over, so the caller can bring their realm state up to date.</returns>
     public static async Task<IReadOnlyList<Guid>> RunAsync(
         WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, bool decay,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? islandId = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(giants);
 
         var rows = await dbContext.PlacedBuildings
-            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId && (islandId == null || b.IslandId == islandId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (rows.Count == 0)
         {
             return [];
         }
 
-        var rowIds = rows.Select(r => r.Id).ToList();
-        var runes = (await dbContext.Runes
-                .Where(r => r.BuildingId != null && rowIds.Contains(r.BuildingId.Value))
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .ToLookup(r => r.BuildingId!.Value);
-
-        var realms = await PlayerRealms.ForWorldAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var founded = await dbContext.Settlements
-            .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.Id, s.FoundedAt })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var candidates = founded.Select(s => new TakeoverCandidate(s.Id, s.FoundedAt, realms[s.Id].DiscsOf(s.Id))).ToList();
+        // An ownerless building is only taken by a realm of its own island: only the islands the rows stand on are resolved.
+        var holders = (await PlayerRealms.ResolveIslandsAsync(
+            dbContext, worldId, [.. rows.Select(r => r.IslandId).Distinct()], now, giants, cancellationToken).ConfigureAwait(false)).Holders;
 
         var takers = new HashSet<Guid>();
         foreach (var row in rows)
         {
             var building = row.ToPlacedBuilding();
-            if (OwnerlessBuildings.TakenBy(building.Coord, candidates, giants) is { } taker)
+            if (OwnerlessBuildings.TakenBy(building.Coord, holders) is { } taker)
             {
                 row.OutsideRealmSince ??= now;
                 row.TakeOver(taker);
-                foreach (var rune in runes[row.Id])
-                {
-                    rune.SettlementId = taker;
-                    rune.BuildingId = null;
-                }
-
                 takers.Add(taker);
                 continue;
             }
@@ -97,6 +82,7 @@ public static class OwnerlessBuildingSweep
     }
 
     /// <summary>Whether <paramref name="worldId"/> has a building that belongs to no one: the cheap check in front of <see cref="RunAsync"/>.</summary>
-    public static Task<bool> AnyAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken) =>
-        dbContext.PlacedBuildings.AsNoTracking().AnyAsync(b => b.SettlementId == null && b.Island!.WorldId == worldId, cancellationToken);
+    public static Task<bool> AnyAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken, Guid? islandId = null) =>
+        dbContext.PlacedBuildings.AsNoTracking()
+            .AnyAsync(b => b.SettlementId == null && b.Island!.WorldId == worldId && (islandId == null || b.IslandId == islandId), cancellationToken);
 }

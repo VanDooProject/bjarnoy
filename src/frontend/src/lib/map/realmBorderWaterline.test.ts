@@ -45,7 +45,15 @@ function scene(terrain: string[], owners: string[]): Scene {
 const at = (col: number, row: number) => oddQToAxial({ col, row });
 
 function geometryOf(s: Scene, settlement = true): Map<string, HexBorderGeometry> {
-  const g = createWaterlineBorders({ realmBorderKeyAt: (q, r) => s.owner({ q, r }), isLowered: (q, r) => settlement && s.isSea({ q, r }) }, W, H);
+  const g = createWaterlineBorders(
+    {
+      realmBorderKeyAt: (q, r) => s.owner({ q, r }),
+      isLowered: (q, r) => settlement && s.isSea({ q, r }),
+      isOpenSea: (q, r) => s.isSea({ q, r }) && !s.owner({ q, r }),
+    },
+    W,
+    H,
+  );
   const out = new Map<string, HexBorderGeometry>();
   for (const c of s.hexes()) {
     const owner = s.owner(c);
@@ -178,7 +186,8 @@ describe('waterline border geometry', () => {
   });
 
   it('two realms meeting on the coast: each keeps its own lowered lines and the washes do not overlap', () => {
-    const s = scene(['SSSSSS', 'SSSSSS', 'SSSSSS', 'WWWWWW', 'WWWWWW'], ['......', 'aaabbb', 'aaabbb', 'aaabbb', '......']);
+    // The row beyond is a third realm's, not open sea, so the sea row's outer edges keep their line (see 'fade toward the open sea').
+    const s = scene(['SSSSSS', 'SSSSSS', 'SSSSSS', 'WWWWWW', 'WWWWWW'], ['......', 'aaabbb', 'aaabbb', 'aaabbb', 'cccccc']);
     expectWashesTessellate(s);
     const g = geometryOf(s);
     const a = g.get(`${at(1, 3).q},${at(1, 3).r}`)!;
@@ -230,6 +239,77 @@ describe('waterline border geometry', () => {
         expect(geo.lines[i].clip).toBeUndefined();
         expect(geo.lines[i].layer).toBe(e < 3 ? 'back' : 'front');
       });
+    }
+  });
+});
+
+describe('fade toward the open sea', () => {
+  // Land rows 0..1, claimed coastal water in row 2, open sea from row 3 on.
+  const coast = () => scene(['SSSSSS', 'SSSSSS', 'WWWWWW', 'WWWWWW', 'WWWWWW'], ['......', '.aaaa.', '.aaaa.', '......', '......']);
+  const key = (p: Pt) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`;
+
+  it('land hexes of the realm keep their full wash and lines', () => {
+    const g = geometryOf(coast());
+    for (const col of [1, 2, 3, 4]) {
+      const h = g.get(`${at(col, 1).q},${at(col, 1).r}`)!;
+      expect(h.washFade).toBeUndefined();
+      expect(h.lines.every((l) => !l.fade)).toBe(true);
+    }
+  });
+
+  it('a coastal water hex fades from full strength at the shore to nothing at the open sea', () => {
+    const s = coast();
+    const c = at(2, 2);
+    const h = geometryOf(s).get(`${c.q},${c.r}`)!;
+    expect(h.washFade).toBeDefined();
+    expect(h.washFade!.length).toBe(h.wash.length);
+    expect(h.washFade!.some((x) => x === 1)).toBe(true);
+    expect(h.washFade!.some((x) => x === 0)).toBe(true);
+    // Points nearer the land are at full strength, points farther out at none.
+    const ys = h.wash.map((p, i) => ({ y: p.y, f: h.washFade![i] }));
+    const topY = Math.min(...ys.map((v) => v.y));
+    const bottomY = Math.max(...ys.map((v) => v.y));
+    for (const v of ys) if (v.y === topY) expect(v.f).toBe(1);
+    for (const v of ys) if (v.y === bottomY) expect(v.f).toBe(0);
+  });
+
+  it('runs the line from the shore round one corner, fading over two edges, and draws none along the rest of the open sea', () => {
+    const lines = linesOf(geometryOf(coast()));
+    // No piece is fully faded: those are left out.
+    expect(lines.some((l) => l.fade && l.fade[0] === 0 && l.fade[1] === 0)).toBe(false);
+    const fading = lines.filter((l) => l.fade).map((l) => [...l.fade!].sort().join('-'));
+    // The edge off the shore (full to half) and the next one round the corner (half to nothing).
+    expect(fading).toContain('0.5-1');
+    expect(fading).toContain('0-0.5');
+    for (const f of fading) expect(['0.5-1', '0-0.5', '0.5-0.5']).toContain(f);
+    // Each fading piece of the second edge meets a first-edge piece at its half-strength end.
+    const pieces = lines.filter((l) => l.fade);
+    const at = (l: BorderLinePiece, s: number) => (l.fade![0] === s ? l.a : l.b);
+    for (const second of pieces.filter((l) => l.fade!.includes(0))) {
+      const p = at(second, 0.5);
+      expect(pieces.some((first) => first.fade!.includes(1) && Math.hypot(at(first, 0.5).x - p.x, at(first, 0.5).y - p.y) < 1e-6)).toBe(true);
+    }
+  });
+
+  it('neighbouring hexes agree on the strength wherever their washes share a point, so the fade has no seams', () => {
+    const g = geometryOf(coast());
+    const seen = new Map<string, number>();
+    for (const h of g.values()) {
+      h.wash.forEach((p, i) => {
+        const f = h.washFade ? h.washFade[i] : 1;
+        const k = key(p);
+        if (seen.has(k)) expect(seen.get(k)).toBe(f);
+        else seen.set(k, f);
+      });
+    }
+  });
+
+  it('claimed water with no open sea beside it does not fade', () => {
+    // A lake inside the realm's land: every water hex is claimed, nothing outside it is sea.
+    const s = scene(['SSSSSS', 'SSWWSS', 'SSWWSS', 'SSSSSS'], ['......', '.aaaa.', '.aaaa.', '......']);
+    for (const h of geometryOf(s).values()) {
+      expect(h.washFade).toBeUndefined();
+      expect(h.lines.every((l) => !l.fade)).toBe(true);
     }
   });
 });

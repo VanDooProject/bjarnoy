@@ -29,12 +29,10 @@ import { useReportsStore } from '../stores/reports';
 import { useWorldStore } from '../stores/world';
 import { DEMO_MODE } from '../config';
 import { INBOX_KINDS, type InboxKindFilter, filterInbox, inboxKey } from '../lib/units/inbox';
-import { fieldSideOf, sideOf, tradeSideOf, useInboxGroups, type InboxRowView } from '../composables/useInboxRows';
-import BattleReportCard from '../components/battle/BattleReportCard.vue';
-import FieldBattleReportCard from '../components/battle/FieldBattleReportCard.vue';
-import CampReportCard from '../components/battle/CampReportCard.vue';
-import ArmyReportCard from '../components/battle/ArmyReportCard.vue';
+import { useInboxGroups, type InboxRowView } from '../composables/useInboxRows';
 import ReportKindIcon from '../components/battle/ReportKindIcon.vue';
+import ShareToPicker from '../components/messages/ShareToPicker.vue';
+import ReportDetail from '../components/reports/ReportDetail.vue';
 import ReportInboxRow from '../components/reports/ReportInboxRow.vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -106,6 +104,18 @@ function toggle(row: InboxRowView) {
   keptOpen.value = nextKept;
 }
 
+// Reports ticked to share (keys), and the dialog that sends them to a chat (components/messages/ShareToPicker.vue).
+const selectedKeys = ref(new Set<string>());
+const sharing = ref(false);
+function toggleSelect(key: string) {
+  const next = new Set(selectedKeys.value);
+  if (!next.delete(key)) next.add(key);
+  selectedKeys.value = next;
+}
+// A selection belongs to the tab it was made in: switching tabs starts over.
+watch(kindFilter, () => (selectedKeys.value = new Set()));
+const selectedItems = computed(() => reports.inboxItems.filter((item) => selectedKeys.value.has(inboxKey(item))));
+
 const filteredItems = computed(() => filterInbox(reports.inboxItems, kindFilter.value));
 const { unread, earlier } = useInboxGroups(filteredItems, keptOpen);
 const sections = computed(() => [
@@ -174,6 +184,15 @@ function tabLabel(tab: (typeof tabs)[number]): string {
         </button>
       </div>
 
+      <div v-if="selectedItems.length" class="share-bar" data-testid="reports-share-bar">
+        <span class="share-count">{{ $t('reports.share.selected', { count: selectedItems.length }) }}</span>
+        <button type="button" class="share-clear" :aria-label="$t('reports.share.clear')" :title="$t('reports.share.clear')" data-testid="reports-share-clear" @click="selectedKeys = new Set()">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+        <button type="button" class="share-button" data-testid="reports-share" @click="sharing = true">{{ $t('reports.share.button', { count: selectedItems.length }) }}</button>
+      </div>
+      <ShareToPicker v-if="sharing && selectedItems.length" :items="selectedItems" @close="sharing = false" />
+
       <p v-if="(reports.loading || resolvingWorld) && !rowCount">{{ $t('common.states.loading') }}</p>
       <p v-else-if="reports.error" class="hint error">{{ reports.error }}</p>
       <p v-else-if="!rowCount" class="hint">{{ $t('reports.noReports') }}</p>
@@ -193,49 +212,10 @@ function tabLabel(tab: (typeof tabs)[number]): string {
           </div>
           <div v-if="section.rows.length" class="group">
             <div v-for="row in section.rows" :key="row.key" class="item" :data-report-id="row.id">
-              <ReportInboxRow :row="row" :tile="44" summary :expanded="isExpanded(row.id)" @open="toggle(row)" />
+              <ReportInboxRow :row="row" :tile="44" summary :expanded="isExpanded(row.id)" selectable :selected="selectedKeys.has(row.key)" @open="toggle(row)" @select="toggleSelect(row.key)" />
 
               <div v-if="isExpanded(row.id)" class="row-body" data-testid="report-detail">
-                <BattleReportCard
-                  v-if="row.item.kind === 'battle'"
-                  :report="row.item.report"
-                  :side="sideOf(row.item.report)"
-                  :occurred-at="row.item.report.occurredAt"
-                />
-                <FieldBattleReportCard
-                  v-else-if="row.item.kind === 'field'"
-                  :report="row.item.report"
-                  :side="fieldSideOf(row.item.report)"
-                  :occurred-at="row.item.report.occurredAt"
-                />
-                <CampReportCard v-else-if="row.item.kind === 'camp'" :report="row.item.report" />
-                <ArmyReportCard v-else-if="row.item.kind === 'army'" :report="row.item.report" />
-                <div v-else class="card trade">
-                  <div class="card-header">
-                    <span class="banner trade-banner">{{ $t('reports.trade.completed') }}</span>
-                    <span class="mission-pill">{{ row.item.report.guildTrade ? $t('reports.trade.guildTrade') : $t('reports.trade.trade') }}</span>
-                  </div>
-                  <p class="occurred">{{ row.when }}</p>
-
-                  <div class="power-row">
-                    <div class="power">
-                      <span class="power-label">{{ $t('reports.trade.youGave') }}</span>
-                      <span class="power-value">
-                        {{ Math.round(tradeSideOf(row.item.report) === 'poster' ? row.item.report.offeredAmount : row.item.report.requestedAmount) }}
-                        {{ tradeSideOf(row.item.report) === 'poster' ? row.item.report.offeredResource : row.item.report.requestedResource }}
-                      </span>
-                    </div>
-                    <div class="power">
-                      <span class="power-label">{{ $t('reports.trade.youReceived') }}</span>
-                      <span class="power-value">
-                        {{ Math.round(tradeSideOf(row.item.report) === 'poster' ? row.item.report.requestedAmount : row.item.report.offeredAmount) }}
-                        {{ tradeSideOf(row.item.report) === 'poster' ? row.item.report.requestedResource : row.item.report.offeredResource }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p class="trade-travel">{{ $t('reports.trade.travelled', { hours: row.item.report.travelHours.toFixed(1) }) }}</p>
-                </div>
+                <ReportDetail :item="row.item" :when="row.when" />
               </div>
             </div>
           </div>
@@ -391,15 +371,45 @@ h1 {
 .row-body :deep(.card) {
   margin-top: 0;
 }
-.mission-pill {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
+.share-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.share-count {
   color: var(--muted);
+  font-size: 13px;
+}
+.share-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.share-clear svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.share-button {
+  margin-left: auto;
+  background: var(--gold);
+  color: #1a1208;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
 }
 .simulator-link {
   margin-top: 20px;
@@ -408,65 +418,6 @@ h1 {
 }
 .simulator-link a {
   color: var(--gold);
-}
-
-.card {
-  margin-top: 0;
-  padding: 20px;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-left: 4px solid var(--panel-border);
-}
-.card.trade {
-  border-left-color: var(--gold);
-}
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.banner {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.trade-banner {
-  color: var(--gold);
-}
-.trade-travel {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.occurred {
-  margin: 4px 0 16px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.power-row {
-  display: flex;
-  gap: 24px;
-  margin-bottom: 20px;
-  /* Mobile-readiness audit: two power values side by side don't both fit at
-     360px with room to breathe — wrap instead of squeezing their numbers. */
-  flex-wrap: wrap;
-}
-.power {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.power-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-.power-value {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text);
 }
 
 @media (max-width: 640px) {
