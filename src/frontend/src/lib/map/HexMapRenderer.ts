@@ -1207,6 +1207,44 @@ function logMissingPeakFrame(c: AxialCoord, coverage: PeakCoverage, partMissing:
   console.warn(`peak: hex ${c.q},${c.r} draws single-tile, the peak pack has no ${what}`);
 }
 
+/** One sprite of the settlement terrain layers, keyed by hex (the key already encodes `coord`). */
+type TerrainEntry = {
+  texture: Texture;
+  coord: AxialCoord;
+  crop?: { nativeY: number; nativeH: number };
+  anim?: TileAnimClip;
+};
+
+/** What `planTerrainEntries` decided for a set of hexes. */
+type TerrainPlan = {
+  baseEntries: Map<string, TerrainEntry>;
+  topEntries: Map<string, TerrainEntry>;
+  animUnits: Set<string>;
+  drawn: number;
+  culled: number;
+};
+
+/**
+ * Whether two terrain sprite sets draw the same art: same hexes, and per hex the same texture and animation clip (by reference)
+ * and the same crop. `coord` is not compared; the key encodes it.
+ */
+export function sameTerrainEntries(a: ReadonlyMap<string, TerrainEntry>, b: ReadonlyMap<string, TerrainEntry>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [key, ea] of a) {
+    const eb = b.get(key);
+    if (!eb) return false;
+    if (ea.texture !== eb.texture || ea.anim !== eb.anim) return false;
+    if (ea.crop?.nativeY !== eb.crop?.nativeY || ea.crop?.nativeH !== eb.crop?.nativeH) return false;
+  }
+  return true;
+}
+
+function sameCoords(a: readonly AxialCoord[], b: readonly AxialCoord[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i].q !== b[i].q || a[i].r !== b[i].r) return false;
+  return true;
+}
+
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
   | { kind: 'giant'; tile: Tile }
@@ -2326,7 +2364,8 @@ export interface TextureLoadDeps {
    * `onPartial` is called with the art built from the pages loaded so far
    * (pages arrive in priority order; each partial is a superset of the
    * previous one) before the final result resolves — `startTextureLoad`
-   * merges and draws each, so buildings appear page by page.
+   * merges each and draws it when it changes what the map shows, so buildings
+   * appear page by page.
    */
   loadBuildings: (
     onProgress: (loaded: number, total: number) => void,
@@ -2338,6 +2377,11 @@ export interface TextureLoadDeps {
   setTextures: (textures: TileTextures) => void;
   setIcons: (icons: MarkerIcons | null) => void;
   rebuildAll: () => void;
+  /**
+   * What a streamed partial page calls: redraws only when the page changes art the map draws. The final full result and level 1
+   * still call `rebuildAll`.
+   */
+  redrawChangedArt: () => void;
   emit: (state: MapLoadState) => void;
 }
 
@@ -2420,7 +2464,7 @@ export function startTextureLoad(deps: TextureLoadDeps): TextureLoadHandles {
           const base = deps.getTextures();
           if (deps.isDestroyed() || !base) return;
           deps.setTextures(deps.merge(base, partial));
-          deps.rebuildAll();
+          deps.redrawChangedArt();
         },
       );
       const base = deps.getTextures();
@@ -2858,6 +2902,10 @@ export class HexMapRenderer {
   private waterMotion = true;
   private fogMotion = true;
   private drawnAnimUnits = new Set<string>();
+  /** What the last settlement `rebuildTerrain` drew: `redrawChangedArt` plans the same hexes again to see whether newly merged art changes any of it. */
+  private lastTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; baseEntries: Map<string, TerrainEntry>; topEntries: Map<string, TerrainEntry> } | null = null;
+  /** The plan `redrawChangedArt` just made, handed to the `rebuildTerrain` of the rebuild it starts so the same hexes are not planned twice. */
+  private freshTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; plan: TerrainPlan } | null = null;
   private animUnitsRequested = new Set<string>();
   private wastedAnimActive = false;
   /**
@@ -3353,6 +3401,7 @@ export class HexMapRenderer {
         this.icons = icons;
       },
       rebuildAll: () => this.rebuildAll(),
+      redrawChangedArt: () => this.redrawChangedArt(),
       emit: (state) => {
         this.loadState = state;
         this.options.onLoadState?.(state);
@@ -5451,6 +5500,28 @@ export class HexMapRenderer {
       });
   }
 
+  /**
+   * A streamed art page was merged into `this.textures`. Each partial page used to force a full rebuild + water mask redraw + map
+   * draw even when no hex on screen uses its art; on a slow device that is a frame of map work per page while the art streams in.
+   * So plan the drawn hexes again and rebuild only when the art they use changed.
+   */
+  private redrawChangedArt() {
+    if (!this.app) return;
+    const last = this.lastTerrainPlan;
+    if (this.options.mode !== 'settlement' || !last || !this.textures) {
+      this.rebuildAll();
+      return;
+    }
+    const plan = this.planTerrainEntries(last.coords, last.fogActive);
+    if (sameTerrainEntries(plan.baseEntries, last.baseEntries) && sameTerrainEntries(plan.topEntries, last.topEntries)) return;
+    this.freshTerrainPlan = { coords: last.coords, fogActive: last.fogActive, plan };
+    try {
+      this.rebuildAll();
+    } finally {
+      this.freshTerrainPlan = null;
+    }
+  }
+
   private rebuildAll() {
     if (!this.app) return;
     if (this.options.mode === 'settlement' && !this.textures) return;
@@ -5984,25 +6055,19 @@ export class HexMapRenderer {
     }
   }
 
-  private rebuildTerrain(coords: AxialCoord[], fogActive: boolean) {
-    fogPerfStats.terrainDrawnCount = 0;
-    fogPerfStats.terrainCulledCount = 0;
-    if (this.options.mode === 'world') {
-      this.rebuildTerrainFlat(coords, fogActive);
-      return;
-    }
-
+  /**
+   * The per-hex art decision of a settlement rebuild: which base and top sprite each hex draws (and which animation units those
+   * need), without touching any layer or renderer state. `rebuildTerrain` draws the result; `redrawChangedArt` plans again only to
+   * compare it with what is on screen.
+   */
+  private planTerrainEntries(coords: AxialCoord[], fogActive: boolean): TerrainPlan {
     const { worldModel } = this.options;
     const textures = this.textures!;
-    this.drawnAnimUnits.clear();
-    type Entry = {
-      texture: Texture;
-      coord: AxialCoord;
-      crop?: { nativeY: number; nativeH: number };
-      anim?: TileAnimClip;
-    };
-    const baseEntries = new Map<string, Entry>();
-    const topEntries = new Map<string, Entry>();
+    const animUnits = new Set<string>();
+    let drawn = 0;
+    let culled = 0;
+    const baseEntries = new Map<string, TerrainEntry>();
+    const topEntries = new Map<string, TerrainEntry>();
     const fogSources =
       fogActive && fogDebugFlags.terrainCull ? this.unexploredFogSources(this.rebuildBounds) : [];
 
@@ -6019,7 +6084,7 @@ export class HexMapRenderer {
         !worldModel.isExplored(c.q, c.r) &&
         this.isPastTerrainCull(c.q, c.r, fogSources)
       ) {
-        fogPerfStats.terrainCulledCount++;
+        culled++;
         continue;
       }
       const tile = worldModel.getTile(c.q, c.r);
@@ -6069,7 +6134,7 @@ export class HexMapRenderer {
         const drawnGiantFamily = giantTopTextureFor(textures, giantFamily, giantOrientation, tile.giant!.part)
           ? giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false)
           : tile.giant!.family;
-        this.drawnAnimUnits.add(animUnit(drawnGiantFamily, giantOrientation));
+        animUnits.add(animUnit(drawnGiantFamily, giantOrientation));
         if (giantTexture) {
           // Degrades gracefully when the real art hasn't landed in the
           // vendored atlas yet (giantTopTextureFor returns undefined) — the
@@ -6085,12 +6150,33 @@ export class HexMapRenderer {
         if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
         if (top && plan.animated) {
           const unit = animUnitFor(textures, plan.tile, plan.art);
-          if (unit) this.drawnAnimUnits.add(unit);
+          if (unit) animUnits.add(unit);
         }
       }
       // A river hex has never counted as drawn here (its own top is the river's).
-      if (plan.kind !== 'river') fogPerfStats.terrainDrawnCount++;
+      if (plan.kind !== 'river') drawn++;
     }
+
+    return { baseEntries, topEntries, animUnits, drawn, culled };
+  }
+
+  private rebuildTerrain(coords: AxialCoord[], fogActive: boolean) {
+    fogPerfStats.terrainDrawnCount = 0;
+    fogPerfStats.terrainCulledCount = 0;
+    if (this.options.mode === 'world') {
+      this.rebuildTerrainFlat(coords, fogActive);
+      return;
+    }
+
+    const { worldModel } = this.options;
+    const fresh = this.freshTerrainPlan;
+    const { baseEntries, topEntries, animUnits, drawn, culled } =
+      fresh && fresh.fogActive === fogActive && sameCoords(fresh.coords, coords) ? fresh.plan : this.planTerrainEntries(coords, fogActive);
+    this.drawnAnimUnits.clear();
+    for (const unit of animUnits) this.drawnAnimUnits.add(unit);
+    fogPerfStats.terrainDrawnCount = drawn;
+    fogPerfStats.terrainCulledCount = culled;
+    this.lastTerrainPlan = { coords, fogActive, baseEntries, topEntries };
 
     this.syncSpriteLayer(this.terrainBase, baseEntries);
     this.syncSpriteLayer(this.terrainTop, topEntries);
@@ -8365,6 +8451,7 @@ export class HexMapRenderer {
     }
 
     this.options.mode = mode;
+    this.lastTerrainPlan = null;
     this.realmWashLayer.alpha = realmWashAlpha(mode, this.camera.zoom);
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
@@ -8405,6 +8492,7 @@ export class HexMapRenderer {
 
   destroy() {
     this.destroyed = true;
+    this.lastTerrainPlan = null;
     this.coveredWarmup.cancel();
     this.cullRetry.cancel();
     this.maskBaker.destroy();
