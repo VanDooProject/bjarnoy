@@ -16,11 +16,14 @@ function opt(name: string, fallback: string): string {
 
 const R4A = { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16 };
 const R4B = { ...R4A, cellSpacing: 12, mossRadius: 2 };
+const R6 = { ...R4B, dryPull: 150, mossCost: 4, lakePull: 120 };
+const SPREAD = { ...R6, bogLayout: 'spread' as const, bogGap: 2, lakeMax: 6, mossRadius: 3, mossPatchFallback: false };
 const VARIANTS: { id: string; label: string; note: string; params: V3Params }[] = [
-  { id: 'a', label: 'V3 A: mountain springs, dry pull 150', note: 'springs only on range-edge mountains; dry spots pull the nearest river through', params: { ...R4B, dryPull: 150 } },
-  { id: 'b', label: 'V3 B: dry pull 300', note: 'stronger pull, rivers travel further to reach a dry spot', params: { ...R4B, dryPull: 300 } },
-  { id: 'c', label: 'V3 C: dry pull 300, springs every 4', note: 'denser mountain springs (spacing 4) plus pull 300', params: { ...R4B, dryPull: 300, springSpacing: 4 } },
-  { id: 'd', label: 'V3 D: no dry pull', note: 'for comparison: mountain springs only', params: { ...R4B, dryPull: 0 } },
+  { id: 'a', label: 'V3 A: round 6 A + creek rule', note: 'lattice bogs (cells 12); water on moss only as straight creeks into or out of a lake', params: { ...R6 } },
+  { id: 'b', label: 'V3 B: spread bogs, 10 apart', note: 'farthest-point bogs over usable ground, 2 clear hexes between bogs, lakes 3–6', params: { ...SPREAD, cellSpacing: 10 } },
+  { id: 'c', label: 'V3 C: spread bogs, 8 apart', note: 'as B, denser', params: { ...SPREAD, cellSpacing: 8 } },
+  { id: 'd', label: 'V3 D: B + more rivers', note: 'one spring per 170 land hexes (was 250)', params: { ...SPREAD, cellSpacing: 10, tilesPerSpring: 170 } },
+  { id: 'e', label: 'V3 E: C + more rivers', note: 'one spring per 170 land hexes', params: { ...SPREAD, cellSpacing: 8, tilesPerSpring: 170 } },
 ];
 
 interface PanelOut {

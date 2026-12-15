@@ -20,6 +20,13 @@ export interface V3Params {
   cellTries: number;
   /** moss radius around the lake anchor */
   mossRadius: number;
+  /** 'lattice': one site per cell of cellSpacing; 'spread': farthest-point over usable ground, cellSpacing apart */
+  bogLayout: 'lattice' | 'spread';
+  /** clear hexes kept between two bogs (0: bogs may merge) */
+  bogGap: number;
+  /** largest drawn lake size; tight ground falls back to smaller lakes down to 3 */
+  lakeMax: number;
+  mossPatchFallback: boolean;
   /** min beach distance for any bog tile (R7: more than 2 from sand and sea) */
   bogBeachMin: number;
   /** drainage costs */
@@ -55,6 +62,10 @@ export const V3_DEFAULTS: V3Params = {
   cellSpacing: 22,
   cellTries: 12,
   mossRadius: 4,
+  bogLayout: 'lattice',
+  bogGap: 0,
+  lakeMax: 10,
+  mossPatchFallback: true,
   bogBeachMin: 3,
   drainageNoise: 1.5,
   valleyNoise: 9,
@@ -254,6 +265,158 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
   const index = new Map<string, number>();
   isl.tiles.forEach((t, i) => index.set(`${t.q},${t.r}`, i));
   const at = (q: number, r: number) => index.get(`${q},${r}`) ?? -1;
+  const bog = new Map<number, BogKind>();
+  const lakes: V3Lake[] = [];
+  let mossPatches = 0;
+  const fits = (i: number) =>
+    i >= 0 && (isl.terrain[i] === 'grass' || isl.terrain[i] === 'forest') && beach[i]! >= p.bogBeachMin;
+  // a new bog keeps bogGap clear hexes to every earlier bog, so bogs stay apart instead of merging into belts
+  const clear = (i: number) => {
+    if (p.bogGap <= 0) return true;
+    const t = isl.tiles[i]!;
+    const g = p.bogGap;
+    for (let q = -g; q <= g; q++) {
+      for (let r = Math.max(-g, -q - g); r <= Math.min(g, -q + g); r++) {
+        const j = at(t.q + q, t.r + r);
+        if (j >= 0 && bog.has(j)) return false;
+      }
+    }
+    return true;
+  };
+  const free = (i: number) => fits(i) && clear(i);
+
+  // one site at an anchor: a grown lake, its shore and one ring of moss (R7, R12), then moss grown outward. Lake sizes are
+  // tried from the drawn size down to 3, so tight ground still gets a small lake
+  const placeAt = (anchor: number, salt: number): boolean => {
+    if (!free(anchor)) return false;
+    const { q: aq, r: ar } = isl.tiles[anchor]!;
+    const drawn = 3 + Math.floor(hash2(aq, ar, isl.seed + 711) * (p.lakeMax - 2));
+    for (let size = drawn; size >= 3; size -= 2) {
+      const lake = growLake(isl, anchor, size, free, isl.seed + 713 + salt);
+      const lakeSet = new Set(lake);
+      const need = new Set<number>();
+      let ok = lake.every((i) => free(i));
+      for (const i of lake) {
+        if (!ok) break;
+        const t = isl.tiles[i]!;
+        for (let q = -2; q <= 2 && ok; q++) {
+          for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
+            const j = at(t.q + q, t.r + r);
+            if (!free(j) || isl.terrain[j] === 'mountain') {
+              ok = false;
+              break;
+            }
+            need.add(j);
+          }
+        }
+      }
+      if (!ok) continue;
+      const before = p.bogGap > 0 ? new Set(bog.keys()) : null;
+      for (const j of need) {
+        if (lakeSet.has(j)) bog.set(j, 'lake');
+        else {
+          const adj = [0, 1, 2, 3, 4, 5].some((d) => lakeSet.has(isl.nb[j * 6 + d]!));
+          bog.set(j, adj ? 'shore' : 'moss');
+        }
+      }
+      lakes.push({ anchor, tiles: lake, role: 'still' });
+      // moss: grown outward from the shore over fitting ground, each tile costing 1 plus smooth noise, up to a reach
+      // drawn per site; each bog leans along its own axis, so the moss runs out in a lobe, not a ring
+      const reach = p.mossRadius * (0.8 + 1.2 * hash2(aq + 5, ar - 3, isl.seed + 723));
+      const axis = Math.floor(hash2(aq - 7, ar + 11, isl.seed + 727) * 3);
+      const nearOld = (j: number) => {
+        if (!before) return false;
+        const t = isl.tiles[j]!;
+        const g = p.bogGap;
+        for (let q = -g; q <= g; q++) {
+          for (let r = Math.max(-g, -q - g); r <= Math.min(g, -q + g); r++) {
+            const k = at(t.q + q, t.r + r);
+            if (k >= 0 && before.has(k)) return true;
+          }
+        }
+        return false;
+      };
+      const cost = new Map<number, number>();
+      const open: number[] = [];
+      for (const j of need) if (bog.get(j) !== 'lake') {
+        cost.set(j, 0);
+        open.push(j);
+      }
+      while (open.length) {
+        open.sort((x, y) => cost.get(y)! - cost.get(x)!);
+        const i = open.pop()!;
+        const ci = cost.get(i)!;
+        for (let d = 0; d < 6; d++) {
+          const j = isl.nb[i * 6 + d]!;
+          if (j < 0 || !fits(j) || nearOld(j)) continue;
+          const t = isl.tiles[j]!;
+          const across = d % 3 === axis ? 0 : 1.2;
+          const nc = ci + 0.6 + across + 5 * valueNoise(t.q, t.r, isl.seed + 721, 2.5) ** 2;
+          if (nc > reach || nc >= (cost.get(j) ?? Infinity)) continue;
+          cost.set(j, nc);
+          open.push(j);
+        }
+      }
+      for (const j of cost.keys()) if (!bog.has(j)) bog.set(j, 'moss');
+      return true;
+    }
+    return false;
+  };
+  const mossPatchAt = (anchor: number): boolean => {
+    const { q: mq, r: mr } = isl.tiles[anchor]!;
+    const disc: number[] = [];
+    for (let q = -2; q <= 2; q++) {
+      for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
+        const j = at(mq + q, mr + r);
+        if (!free(j)) return false;
+        disc.push(j);
+      }
+    }
+    for (const j of disc) bog.set(j, 'moss');
+    mossPatches++;
+    return true;
+  };
+
+  if (p.bogLayout === 'spread') {
+    // farthest-point over the ground that can carry a bog: the next bog goes where the island is farthest from every bog
+    // so far, until no spot is cellSpacing away from one. Even spread over the usable land, not over a lattice
+    const ground: number[] = [];
+    for (let i = 0; i < isl.tiles.length; i++) if (fits(i)) ground.push(i);
+    const near = new Float64Array(isl.tiles.length).fill(Infinity);
+    const dead = new Set<number>();
+    const markFrom = () => {
+      // multi-source BFS from all bog tiles, bounded by cellSpacing
+      near.fill(Infinity);
+      const q: number[] = [];
+      for (const j of bog.keys()) {
+        near[j] = 0;
+        q.push(j);
+      }
+      for (let h = 0; h < q.length; h++) {
+        const i = q[h]!;
+        if (near[i]! >= p.cellSpacing) continue;
+        for (let d = 0; d < 6; d++) {
+          const j = isl.nb[i * 6 + d]!;
+          if (j >= 0 && near[j] === Infinity) {
+            near[j] = near[i]! + 1;
+            q.push(j);
+          }
+        }
+      }
+    };
+    for (let guard = 0; guard < 400; guard++) {
+      let best = -1;
+      for (const c of ground) {
+        if (dead.has(c) || bog.has(c)) continue;
+        if (best < 0 || near[c]! > near[best]! || (near[c] === near[best] && beach[c]! > beach[best]!)) best = c;
+      }
+      if (best < 0 || near[best]! < p.cellSpacing) break;
+      dead.add(best);
+      if (placeAt(best, guard) || (p.mossPatchFallback && mossPatchAt(best))) markFrom();
+    }
+    return { bog, lakes, mossPatches };
+  }
+
   const S = p.cellSpacing;
   const ox = Math.floor(hash2(1, 2, isl.seed + 701) * S);
   const oy = Math.floor(hash2(3, 4, isl.seed + 703) * S);
@@ -262,11 +425,6 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
     const c = cellOf(t.q, t.r, S, ox, oy);
     cells.set(`${c[0]},${c[1]}`, c);
   }
-  const bog = new Map<number, BogKind>();
-  const lakes: V3Lake[] = [];
-  let mossPatches = 0;
-  const fits = (i: number) =>
-    i >= 0 && (isl.terrain[i] === 'grass' || isl.terrain[i] === 'forest') && beach[i]! >= p.bogBeachMin;
   const keys = [...cells.keys()].sort();
   for (const key of keys) {
     const [a, b] = cells.get(key)!;
@@ -275,98 +433,17 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
     // the site footprint (anchor + moss radius + 1 padding) stays inside the cell's core
     const core = Math.max(1, Math.floor(S / 2) - 3);
     let placed = false;
-    const mossAt: number[] = [];
+    let mossAt = -1;
     for (let k = 0; k < p.cellTries && !placed; k++) {
       const jq = Math.round((hash2(a * 31 + k, b, isl.seed + 707) * 2 - 1) * core);
       const jr = Math.round((hash2(a, b * 37 + k, isl.seed + 709) * 2 - 1) * core);
       if (hexDist({ q: 0, r: 0 }, { q: jq, r: jr }) > core) continue;
-      const aq = cq + jq;
-      const ar = cr + jr;
-      const anchor = at(aq, ar);
-      if (!fits(anchor)) continue;
-      const lake = growLake(isl, anchor, 3 + Math.floor(hash2(aq, ar, isl.seed + 711) * 8), fits, isl.seed + 713 + k);
-      const lakeSet = new Set(lake);
-      // lake plus its shore ring plus one ring of moss must all fit (R7, R12)
-      const need = new Set<number>();
-      let ok = lake.every((i) => fits(i));
-      for (const i of lake) {
-        if (!ok) break;
-        const t = isl.tiles[i]!;
-        for (let q = -2; q <= 2 && ok; q++) {
-          for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
-            const j = at(t.q + q, t.r + r);
-            if (!fits(j) || isl.terrain[j] === 'mountain') {
-              ok = false;
-              break;
-            }
-            need.add(j);
-          }
-        }
-      }
-      if (ok) {
-        for (const j of need) {
-          if (lakeSet.has(j)) bog.set(j, 'lake');
-          else {
-            const adj = [0, 1, 2, 3, 4, 5].some((d) => lakeSet.has(isl.nb[j * 6 + d]!));
-            bog.set(j, adj ? 'shore' : 'moss');
-          }
-        }
-        lakes.push({ anchor, tiles: lake, role: 'still' });
-      } else {
-        // remember the first anchor for a moss patch without water, used only if no lake fits in the cell
-        if (mossAt.length === 0) mossAt.push(aq, ar);
-        continue;
-      }
-      // moss: grown outward from the shore over fitting ground, each tile costing 1 plus smooth noise, up to a reach
-      // drawn per site, so the outline is irregular and one side can run out further than the other
-      {
-        const reach = p.mossRadius * (0.8 + 1.2 * hash2(aq + 5, ar - 3, isl.seed + 723));
-        // each bog leans along its own axis: steps across it cost more, so the moss runs out in a lobe, not a ring
-        const axis = Math.floor(hash2(aq - 7, ar + 11, isl.seed + 727) * 3);
-        const cost = new Map<number, number>();
-        const open: number[] = [];
-        for (const j of need) if (bog.get(j) !== 'lake') {
-          cost.set(j, 0);
-          open.push(j);
-        }
-        while (open.length) {
-          open.sort((x, y) => cost.get(y)! - cost.get(x)!);
-          const i = open.pop()!;
-          const ci = cost.get(i)!;
-          for (let d = 0; d < 6; d++) {
-            const j = isl.nb[i * 6 + d]!;
-            if (j < 0 || !fits(j)) continue;
-            const t = isl.tiles[j]!;
-            const across = d % 3 === axis ? 0 : 1.2;
-            const nc = ci + 0.6 + across + 5 * valueNoise(t.q, t.r, isl.seed + 721, 2.5) ** 2;
-            if (nc > reach || nc >= (cost.get(j) ?? Infinity)) continue;
-            cost.set(j, nc);
-            open.push(j);
-          }
-        }
-        for (const j of cost.keys()) if (!bog.has(j)) bog.set(j, 'moss');
-      }
-      placed = true;
+      const anchor = at(cq + jq, cr + jr);
+      if (!free(anchor)) continue;
+      if (placeAt(anchor, k)) placed = true;
+      else if (mossAt < 0) mossAt = anchor; // a moss patch without water, used only if no lake fits in the cell
     }
-    if (!placed && mossAt.length) {
-      const [mq, mr] = [mossAt[0]!, mossAt[1]!];
-      const disc: number[] = [];
-      let mossOk = true;
-      for (let q = -2; q <= 2 && mossOk; q++) {
-        for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
-          const j = at(mq + q, mr + r);
-          if (!fits(j)) {
-            mossOk = false;
-            break;
-          }
-          disc.push(j);
-        }
-      }
-      if (mossOk) {
-        for (const j of disc) bog.set(j, 'moss');
-        mossPatches++;
-      }
-    }
+    if (!placed && mossAt >= 0) mossPatchAt(mossAt);
   }
   return { bog, lakes, mossPatches };
 }
@@ -435,7 +512,7 @@ export function drainageField(isl: IslandInput, beach: Int32Array, bog: Map<numb
     const b = beach[i]!;
     const shore = isl.coastal[i] ? 0 : b === 0 ? p.shoreCost * 2 : b === 1 ? p.shoreCost : b === 2 ? p.shoreCost * 0.5 : b === 3 ? p.shoreCost * 0.25 : 0;
     const k = bog.get(i);
-    const base = k === 'lake' || k === 'shore' ? p.lakeCost : k === 'moss' ? p.mossCost : 1;
+    const base = k === 'lake' ? p.lakeCost : k === 'moss' || k === 'shore' ? p.mossCost : 1;
     step[i] =
       (isl.terrain[i] === 'mountain' ? p.mountainCost : 0) +
       base + p.drainageNoise * hash2(t.q, t.r, isl.seed + 53) * base + p.valleyNoise * valueNoise(t.q, t.r, isl.seed + 61, p.valleyScale) * base + shore;
@@ -657,6 +734,34 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
       return best;
     };
 
+    // creeks (bog.md, art rules 3, 4, 7): water on moss runs straight, never forks or joins, touches no other river, and
+    // meets a lake only head-on through a shore tile. A moss or shore step is allowed only if the straight line it starts
+    // ends in a lake or back on open land
+    const onMoss = (i: number) => {
+      const k = bog.get(i);
+      return k === 'moss' || k === 'shore';
+    };
+    const creekOk = (j: number, d: number, onPath: Set<number>, fromLake = false): boolean => {
+      let t = j;
+      for (let g = 0; g < 64; g++) {
+        if (t < 0 || isl.coastal[t] || isRiver(t) || onPath.has(t)) return false;
+        for (let e = 0; e < 6; e++) {
+          const k = isl.nb[t * 6 + e]!;
+          if (k >= 0 && isRiver(k) && !onPath.has(k)) return false;
+        }
+        const n = isl.nb[t * 6 + d]!;
+        if (bog.get(t) === 'shore' && !(fromLake && t === j)) return n >= 0 && lakeOf.has(n);
+        if (n < 0) return false;
+        if (!onMoss(n)) return !lakeOf.has(n) && Number.isFinite(dist[n]!) && isl.terrain[n] !== 'mountain';
+        t = n;
+      }
+      return false;
+    };
+    const dirOf = (a: number, b: number) => {
+      for (let d = 0; d < 6; d++) if (isl.nb[a * 6 + d] === b) return d;
+      return -1;
+    };
+
     const walk = (start: number, rng: number, steer: boolean): number[] | null => {
       D = lakeOf.has(start) ? dist : pull;
       const leftLake = new Set<number>();
@@ -682,15 +787,44 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
               if (n >= 0 && bog.get(n) === 'shore') leftLake.add(n);
             }
           }
-          // through the lake: leave from its lowest tile's best neighbour
-          let low = cur;
-          for (const t of lake.tiles) if (dist[t]! < dist[low]!) low = t;
-          if (low !== cur && !onPath.has(low)) {
-            path.push(low);
-            onPath.add(low);
-            cur = low;
-            continue;
+          // through the lake: leave head-on through a shore tile whose straight creek reaches open land, the cheapest such
+          let exitT = -1;
+          let exitJ = -1;
+          let exitV = Infinity;
+          for (const t of lake.tiles) {
+            for (let d = 0; d < 6; d++) {
+              const j = isl.nb[t * 6 + d]!;
+              if (j < 0 || bog.get(j) !== 'shore' || onPath.has(j)) continue;
+              if (!creekOk(j, d, onPath, true)) continue;
+              // value: the sea cost where the creek comes out on land
+              let e = j;
+              while (onMoss(e)) e = isl.nb[e * 6 + d]!;
+              if (dist[e]! < exitV) {
+                exitV = dist[e]!;
+                exitT = t;
+                exitJ = j;
+              }
+            }
           }
+          if (exitT < 0) return null;
+          if (exitT !== cur) {
+            path.push(exitT);
+            onPath.add(exitT);
+          }
+          path.push(exitJ);
+          onPath.add(exitJ);
+          cur = exitJ;
+          continue;
+        }
+        // on a creek: straight on, nothing else
+        if (onMoss(cur) && path.length > 1) {
+          const d = dirOf(path[path.length - 2]!, cur);
+          const n = d >= 0 ? isl.nb[cur * 6 + d]! : -1;
+          if (n < 0 || onPath.has(n)) return null;
+          path.push(n);
+          onPath.add(n);
+          cur = n;
+          continue;
         }
         const nat = natural(cur);
         if (nat < 0) return null;
@@ -706,6 +840,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
           if (leftLake.has(j) && !lakeOf.has(cur)) continue;
           if (isl.coastal[j] && !field.outlets.includes(j)) continue;
           if (!Number.isFinite(D[j]!) && !field.outlets.includes(j)) continue;
+          if (onMoss(j) && !creekOk(j, d, onPath)) continue;
           // never beside its own earlier course (except the last two tiles)
           let selfTouch = false;
           for (let e = 0; e < 6; e++) {
@@ -722,6 +857,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
               if (k >= 0 && isRiver(k) && !onPath.has(k)) besideOther = true;
             }
             // beside an earlier river: allowed only as the approach to a join, which happens on the next step
+            if (besideOther && onMoss(j)) continue;
             if (besideOther) {
               const v = (field.outlets.includes(j) ? 0 : D[j]!) + step[j]! + 2;
               if (v < bestV) {
@@ -744,7 +880,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
         onPath.add(best);
         cur = best;
         if (isRiver(best)) return path; // joined another river
-        for (let e = 0; e < 6; e++) {
+        if (!onMoss(best)) for (let e = 0; e < 6; e++) {
           const k = isl.nb[best * 6 + e]!;
           if (k >= 0 && isRiver(k) && !onPath.has(k)) {
             path.push(k);
