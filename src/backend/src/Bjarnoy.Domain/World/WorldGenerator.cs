@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Bjarnoy.Domain.World;
 
 /// <summary>
@@ -21,13 +23,22 @@ public sealed class WorldGenerator
 {
     private readonly WorldGenerationOptions _options;
     private readonly TerrainSampler _sampler;
+    private readonly WorldGenerationProfile? _profile;
 
     public WorldGenerator(WorldGenerationOptions options)
+        : this(options, profile: null)
+    {
+    }
+
+    /// <param name="options">The world to generate.</param>
+    /// <param name="profile">Filled with where <see cref="Generate"/> spends its time (the world generation benchmark).</param>
+    public WorldGenerator(WorldGenerationOptions options, WorldGenerationProfile? profile)
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         _options = options;
-        _sampler = new TerrainSampler(options);
+        _sampler = new TerrainSampler(options) { Profile = profile };
+        _profile = profile;
     }
 
     public TerrainSampler Sampler => _sampler;
@@ -43,8 +54,12 @@ public sealed class WorldGenerator
     {
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
 
+        var stage = Stopwatch.GetTimestamp();
         var greenMasses = FindLandmasses(wasted: false, cancellationToken);
+        _profile?.AddStage(WorldGenerationStage.GreenLandmasses, stage);
+        stage = Stopwatch.GetTimestamp();
         var green = BuildIslands(greenMasses, firstIndex: 0, wasted: false, cancellationToken);
+        _profile?.AddStage(WorldGenerationStage.GreenIslands, stage);
 
         // Wasted islands: found and flood-filled the same way as green
         // islands, over the wasted island cells, using WastedTerrainAt instead
@@ -53,16 +68,23 @@ public sealed class WorldGenerator
         // (wasted islands can never be founded on) and no shrine — a wasted
         // island's rivers are lava streams (RiverGenerator's allowConfluence:
         // false mode) and its "shrine" giant is a single Utgard.
+        stage = Stopwatch.GetTimestamp();
         var wastedMasses = FindLandmasses(wasted: true, cancellationToken);
+        _profile?.AddStage(WorldGenerationStage.WastedLandmasses, stage);
+        stage = Stopwatch.GetTimestamp();
         var wasted = BuildIslands(wastedMasses, firstIndex: green.Count, wasted: true, cancellationToken);
+        _profile?.AddStage(WorldGenerationStage.WastedIslands, stage);
 
         // Names are handed out in index order, sequentially, because a name can
         // depend on the ones already taken.
+        stage = Stopwatch.GetTimestamp();
         var islands = new List<GeneratedIsland>(green.Count + wasted.Count);
         foreach (var island in green.Concat(wasted))
         {
             islands.Add(island with { Name = IslandNames.NextUnique(_options.Seed, island.Index, usedNames) });
         }
+
+        _profile?.AddStage(WorldGenerationStage.Names, stage);
 
         return new GeneratedWorld
         {
@@ -101,6 +123,8 @@ public sealed class WorldGenerator
             ParallelOptionsFor(cancellationToken),
             i =>
             {
+                var islandStart = Stopwatch.GetTimestamp();
+                var phaseStart = islandStart;
                 var index = firstIndex + i;
                 var land = kept[i].Land;
                 var tiles = kept[i].SortedTiles();
@@ -117,9 +141,12 @@ public sealed class WorldGenerator
                 {
                     riverTiles = RiverGenerator.Generate(
                         tiles, land, _sampler, _options, index, wasted: true, allowConfluence: false);
+                    phaseStart = Mark(WorldGenerationPhase.Rivers, phaseStart);
                     giants = GiantGenerator.Generate(
                         tiles, land, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet(), wasted: true);
+                    phaseStart = Mark(WorldGenerationPhase.Giants, phaseStart);
                     camps = CampGenerator.Generate(tiles, land, _sampler, _options, index, riverTiles, giants, wasted: true);
+                    phaseStart = Mark(WorldGenerationPhase.Camps, phaseStart);
                     // Utgard's wall rings and the Jötun watchtowers, after giants and camps (they keep clear of both).
                     // Naglfar, the giants' ship, anchors off the island and is stored with the other camps (hidden with the island).
                     (utgardWalls, jotunTowers, var naglfar) = EndgameGenerator.Generate(tiles, land, _sampler, _options, index, riverTiles, giants, camps);
@@ -128,9 +155,11 @@ public sealed class WorldGenerator
                         camps = [.. camps, ship];
                     }
 
+                    phaseStart = Mark(WorldGenerationPhase.Endgame, phaseStart);
                     startPositions = [];
                     inlandLakes = EnclosedWater.Tiles(
                         tiles, c => _sampler.TerrainAt(c).IsLand() || _sampler.WastedTerrainAt(c).IsLand());
+                    Mark(WorldGenerationPhase.EnclosedWater, phaseStart);
                 }
                 else
                 {
@@ -139,6 +168,7 @@ public sealed class WorldGenerator
                     bogTiles = generated.Bogs;
                     inlandLakes = generated.InlandLakes;
                     peakSprings = generated.SpringLooks;
+                    phaseStart = Mark(WorldGenerationPhase.Rivers, phaseStart);
 
                     // Giants, camps and start positions see the bogland as terrain: they never stand on a bog or a
                     // lake, and only plain bog moss can hold a (bog) camp.
@@ -147,19 +177,24 @@ public sealed class WorldGenerator
                     giants = GiantGenerator.Generate(
                         tiles, terrainLand, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet(),
                         peakPlan: _sampler.PeakPlanAt(tiles[0]));
+                    phaseStart = Mark(WorldGenerationPhase.Giants, phaseStart);
                     // Camps are placed before start positions; start positions keep away
                     // from the strong ones (weak camps are fine next to a spot).
                     camps = CampGenerator.Generate(
                         tiles, terrainLand, _sampler, _options, index, riverTiles, giants,
                         plainBog: BogTerrain.PlainBog(bogTiles));
+                    phaseStart = Mark(WorldGenerationPhase.Camps, phaseStart);
                     // The water camps (the whale road) come after the land ones, from their own pass: they sit on
                     // open sea 6-10 hexes off the coast, hold no land and so never cost a start position.
                     camps = [.. camps, .. CampGenerator.GenerateWhaleRoads(tiles, _sampler, _options, index)];
+                    phaseStart = Mark(WorldGenerationPhase.WhaleRoads, phaseStart);
                     startPositions = FindStartPositions(
                         tiles, terrainLand, giants, camps, BogTerrain.PlainBog(bogTiles), _options.BogReach,
                         riverTiles.Select(t => t.Coord).ToHashSet());
+                    Mark(WorldGenerationPhase.StartPositions, phaseStart);
                 }
 
+                _profile?.AddIsland(index, wasted, tiles.Count, islandStart);
                 built[i] = new GeneratedIsland
                 {
                     Index = index,
@@ -181,6 +216,10 @@ public sealed class WorldGenerator
 
         return [.. built];
     }
+
+    /// <summary>Adds the time since <paramref name="start"/> to <paramref name="phase"/> when profiling; returns the current timestamp.</summary>
+    private long Mark(WorldGenerationPhase phase, long start) =>
+        _profile?.AddPhase(phase, start) ?? Stopwatch.GetTimestamp();
 
     /// <summary>One connected landmass: its land hexes (with terrain) and its lowest (Q, R) hex.</summary>
     internal sealed class Landmass
@@ -234,6 +273,7 @@ public sealed class WorldGenerator
             ParallelOptionsFor(cancellationToken),
             i =>
             {
+                var boxStart = Stopwatch.GetTimestamp();
                 var shape = shapes[i];
                 var visited = new HashSet<HexCoord>();
                 var found = new List<Landmass>();
@@ -258,6 +298,7 @@ public sealed class WorldGenerator
                 }
 
                 perShape[i] = found;
+                _profile?.AddPhase(WorldGenerationPhase.Landmasses, boxStart);
             });
 
         var byLowest = new Dictionary<HexCoord, Landmass>();
