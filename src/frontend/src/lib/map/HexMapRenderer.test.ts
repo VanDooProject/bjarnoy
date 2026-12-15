@@ -1478,6 +1478,25 @@ describe('worldHorgrMarkers', () => {
   it('draws nothing when no hörgr is known', () => {
     expect(worldHorgrMarkers([])).toEqual([]);
   });
+
+  it('puts the aurora over a sleeping circle that has one and nowhere else', () => {
+    const [plain, aurora, awake, empty] = worldHorgrMarkers([
+      { q: 0, r: 0, state: 'sleeping', auroraAt: null },
+      { q: 1, r: 0, state: 'sleeping', auroraAt: '2026-12-01T08:00:00Z' },
+      { q: 2, r: 0, state: 'awake', auroraAt: '2026-12-01T08:00:00Z' },
+      { q: 3, r: 0, state: 'empty', auroraAt: '2026-12-01T08:00:00Z' },
+    ]);
+    expect([plain.aurora, aurora.aurora, awake.aurora, empty.aurora]).toEqual([false, true, false, false]);
+  });
+
+  it('lights the stones of an awake circle', () => {
+    const [asleep, awake] = worldHorgrMarkers([
+      { q: 0, r: 0, state: 'sleeping' },
+      { q: 1, r: 0, state: 'awake' },
+    ]);
+    expect([asleep.lit, awake.lit]).toEqual([false, true]);
+    expect(awake.color).not.toBe(asleep.color);
+  });
 });
 
 describe('foreign army markers', () => {
