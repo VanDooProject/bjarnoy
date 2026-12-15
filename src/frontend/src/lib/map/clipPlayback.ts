@@ -137,3 +137,82 @@ export function swayPeriodOffset(frameCount: number, swayPeriod: number | undefi
   const periods = frameCount / swayPeriod;
   return Math.min(periods - 1, Math.max(0, Math.floor(h * periods))) * swayPeriod;
 }
+
+/**
+ * How one building plays its action loop on the map (3D_assets README "Two loops"): its cycles run in slots of the cycle plus
+ * `jitterSteps` frame-steps, each slot starting the cycle a random 0..`jitterSteps` steps late, and a random `idleChance` share of
+ * the slots skipped. The idle steps show frame 0, which the art authors as the idle pose. `seed` drives the per-slot draws.
+ */
+export interface ActionSchedule {
+  idleChance: number;
+  jitterSteps: number;
+  seed: number;
+}
+
+/** Largest share of a building's action cycles spent idle; each building draws its own share in `[0, MAX_ACTION_IDLE_CHANCE)`. */
+export const MAX_ACTION_IDLE_CHANCE = 0.5;
+/** Largest per-cycle delay of an action cycle, as a share of the cycle. */
+export const ACTION_JITTER_SHARE = 0.25;
+
+/** A building's `ActionSchedule` from two hashes in `[0, 1)`: `h` sets how often it idles, `seed` (an integer) its per-cycle draws. */
+export function actionScheduleFor(clip: ClipTiming, h: number, seed: number): ActionSchedule {
+  return {
+    idleChance: Math.min(Math.max(h, 0), 1) * MAX_ACTION_IDLE_CHANCE,
+    jitterSteps: Math.round(stepsPerCycle(clip) * ACTION_JITTER_SHARE),
+    seed: seed | 0,
+  };
+}
+
+/** A deterministic value in `[0, 1)` for slot `slot` of `seed` (draw `salt`). */
+function slotDraw(seed: number, slot: number, salt: number): number {
+  let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(slot + 1, 0xc2b2ae35) ^ Math.imul(salt + 1, 0x27d4eb2f);
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x2c1b3c6d);
+  x ^= x >>> 12;
+  x = Math.imul(x, 0x297a2d39);
+  x ^= x >>> 15;
+  return (x >>> 0) / 4294967296;
+}
+
+/** Frame-steps in one slot of `schedule`: the clip's cycle (pause included) plus its jitter room. */
+function stepsPerSlot(clip: ClipTiming, schedule: ActionSchedule): number {
+  return stepsPerCycle(clip) + schedule.jitterSteps;
+}
+
+/** The action frame to show `elapsedMs` into `schedule`: frame 0 in a skipped slot and before or after the slot's cycle. */
+export function actionFrameIndex(clip: ClipTiming, schedule: ActionSchedule, elapsedMs: number): number {
+  if (clip.frameCount <= 0) return 0;
+  const slotSteps = stepsPerSlot(clip, schedule);
+  const step = Math.floor(elapsedMs / (1000 / clip.fps));
+  const slot = Math.floor(step / slotSteps);
+  if (slotDraw(schedule.seed, slot, 0) < schedule.idleChance) return 0;
+  const lead = Math.floor(slotDraw(schedule.seed, slot, 1) * (schedule.jitterSteps + 1));
+  const s = step - slot * slotSteps - lead;
+  return s < 0 || s >= stepsPerCycle(clip) ? 0 : frameIndexAtStep(clip, s);
+}
+
+/**
+ * `advanceClipFrame` for an action loop on its `schedule`: adds `deltaMs` and returns the frame now due if it changed. A held loop
+ * (`held`, e.g. the building stands outside its realm) does not advance and shows frame 0.
+ */
+export function advanceActionFrame(
+  clip: ClipTiming,
+  schedule: ActionSchedule,
+  state: { playedMs: number; frame: number },
+  deltaMs: number,
+  held: boolean,
+): number | undefined {
+  if (!held) state.playedMs += deltaMs;
+  const frame = held ? 0 : actionFrameIndex(clip, schedule, state.playedMs);
+  if (frame === state.frame) return undefined;
+  state.frame = frame;
+  return frame;
+}
+
+/** Where a building's action loop starts: `h` in `[0, 1)` of the way into its first slot, so neighbouring buildings do not start in step. */
+export function actionStart(clip: ClipTiming, schedule: ActionSchedule, h: number): { playedMs: number; frame: number } {
+  if (clip.frameCount <= 0) return { playedMs: 0, frame: 0 };
+  const slotSteps = stepsPerSlot(clip, schedule);
+  const playedMs = Math.min(slotSteps - 1, Math.max(0, Math.floor(h * slotSteps))) * (1000 / clip.fps);
+  return { playedMs, frame: actionFrameIndex(clip, schedule, playedMs) };
+}
