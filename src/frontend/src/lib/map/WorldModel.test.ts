@@ -93,13 +93,15 @@ describe('WorldModel.findLandfall', () => {
 describe('WorldModel.registerSettlement / claimTerritory', () => {
   it('registerSettlement alone paints nothing; claimTerritory paints, idempotently', () => {
     const model = new WorldModel();
+    // A claim covers land and its coastal ring only: found on the nearest land, not at the origin's open sea.
+    const land = model.findLandfall({ q: 0, r: 0 })!;
     const rival = model.registerSettlement({
       id: 'rival-1',
       ownerId: 'rival-1',
       ownerName: 'Astrid',
       name: "Astrid's realm",
-      q: 0,
-      r: 0,
+      q: land.q,
+      r: land.r,
       level: 1,
       resources: { wood: 0, stone: 0, food: 0, iron: 0 },
       rates: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -109,13 +111,13 @@ describe('WorldModel.registerSettlement / claimTerritory', () => {
 
     expect(model.countBuildings(rival.id)).toBe(0);
     expect(model.claimedHexCount(rival.id)).toBe(0);
-    expect(model.getTile(0, 0).ownerId).toBeUndefined();
+    expect(model.getTile(land.q, land.r).ownerId).toBeUndefined();
 
     model.claimTerritory(rival.id);
     const claimedAfterFirst = model.claimedHexCount(rival.id);
     expect(model.countBuildings(rival.id)).toBe(1);
     expect(claimedAfterFirst).toBeGreaterThan(0);
-    expect(model.getTile(0, 0).ownerId).toBe(rival.id);
+    expect(model.getTile(land.q, land.r).ownerId).toBe(rival.id);
 
     model.claimTerritory(rival.id);
     expect(model.countBuildings(rival.id)).toBe(1);
@@ -124,13 +126,15 @@ describe('WorldModel.registerSettlement / claimTerritory', () => {
 
   it('claimTerritoryOnIsland only paints settlements on the given island', () => {
     const model = new WorldModel();
+    // A claim covers land and its coastal ring only: found on the nearest land, not at the origin's open sea.
+    const land = model.findLandfall({ q: 0, r: 0 })!;
     const home = model.registerSettlement({
       id: 'home-1',
       ownerId: 'home-1',
       ownerName: 'Ulf',
       name: "Ulf's realm",
-      q: 0,
-      r: 0,
+      q: land.q,
+      r: land.r,
       level: 1,
       resources: { wood: 0, stone: 0, food: 0, iron: 0 },
       rates: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -3055,9 +3059,10 @@ describe('overlayRevision', () => {
 // backend's ConnectedRealm): a tower claims and sees only while it is connected to one of the player's longhouses.
 describe('WorldModel chained towers', () => {
   type Hex = { q: number; r: number };
-  // Longhouse level 2 claims radius 3; a level-2 tower claims radius 2 (a straight line of towers every 2 hexes chains).
+  // Longhouse level 2 claims radius 3; a level-2 tower claims radius 2 (a straight line of towers every 2 hexes chains). Seed 1:
+  // the landfall island runs straight east for 17 hexes, so the chain's discs stay on land and its coastal ring (open sea is never claimed).
   const setup = () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement, at } = foundLandedSettlement(model);
     settlement.level = 2;
     const along = (k: number, from: Hex = at): Hex => ({ q: from.q + k, r: from.r });
@@ -3295,7 +3300,7 @@ describe('WorldModel server-resolved realm', () => {
 // both, not a line along the seam between them (or round a hex one of them owns inside the other's claim).
 describe('WorldModel linked realm border', () => {
   const setup = () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement: a, at } = foundLandedSettlement(model);
     a.level = 2;
     model.claimTerritory(a.id);
@@ -3365,7 +3370,7 @@ describe('WorldModel destroyed Longhouse vision', () => {
     });
 
   it('has no centre vision disc, no visible and no border hexes', () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement } = foundLandedSettlement(model);
     expect(model.visionDiscsFor(settlement)).toHaveLength(1);
     expect(model.visibleHexes(settlement).size).toBeGreaterThan(0);
@@ -3378,7 +3383,7 @@ describe('WorldModel destroyed Longhouse vision', () => {
   });
 
   it('a tower chained to another Longhouse of the player keeps its sight, an unchained one sees nothing', () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement: razed, at } = foundLandedSettlement(model);
     const other = model.registerSettlement({ ...razed, id: 'other', q: at.q + 20, r: at.r, level: 2 });
     razed.level = 0;

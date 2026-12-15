@@ -27,7 +27,7 @@ public class TerritoryHoldersTests
         var realms = settlements
             .Select(s => new ClaimRealm(KeyOf(s.Id), [new RealmSettlement(s.Id, s.Centre, s.Buildings)]))
             .ToList();
-        var claims = RealmClaims.Resolve(realms, previous ?? [], T0, GiantIndex.Empty);
+        var claims = RealmClaims.Resolve(realms, previous ?? [], T0, GiantIndex.Empty, ClaimGround.Everywhere);
         var claimants = settlements.ToDictionary(
             s => s.Id,
             s => new TerritoryClaimant(
@@ -111,7 +111,7 @@ public class TerritoryHoldersTests
             new ClaimCoverage(KeyOf(Older), shared, T0.AddHours(-1)),
         };
 
-        var holders = new ClaimHolders(RealmClaims.Resolve([older, newer], previous, T0, GiantIndex.Empty));
+        var holders = new ClaimHolders(RealmClaims.Resolve([older, newer], previous, T0, GiantIndex.Empty, ClaimGround.Everywhere));
 
         Assert.True(holders.TryGetHolder(shared, out var realm, out var settlement));
         Assert.Equal(newerKey, realm);

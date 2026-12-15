@@ -201,9 +201,10 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
 
         // A tower that is cut off from every longhouse of the player's realm on its island sees nothing: only connected towers add
         // vision and explored rings, the way only they claim ground. The connection is the stored claims' (RealmClaims, read-only):
-        // a tower connects through hexes its realm holds, so the other realms of the world are resolved with them.
-        var realms = (await PlayerRealms.ResolveWorldAsync(
-            _dbContext, worldId, gameNow, cancellationToken: cancellationToken)
+        // a tower connects through hexes its realm holds, so the other realms of those islands are resolved with them. Realms are per player
+        // and island: only the islands of the settlements the sight is read for (the viewer's and their guildmates') are resolved.
+        var realms = (await PlayerRealms.ResolveIslandsAsync(
+            _dbContext, worldId, allSettlements.Select(s => s.IslandId).Distinct().ToList(), gameNow, cancellationToken: cancellationToken)
             .ConfigureAwait(false)).Realms;
 
         var sources = new List<FogVisionSource>();
@@ -538,14 +539,16 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
     /// at least one fog chunk its land touches (<see cref="IslandEntity.FogChunks"/>) — a chunk-level check, deliberately
     /// imprecise. A chunk counts when one of the current discs reaches into it or when the owner's persisted history has
     /// any explored texel there. <paramref name="alsoSeenIslandId"/> is counted as seen without any exploring (the island
-    /// of a pre-founding plot suggestion). The cost scales with the islands' chunk lists and the discs, never the world.
+    /// of a pre-founding plot suggestion). <paramref name="among"/> limits the check to those islands (the result is then a subset
+    /// of them); without it every island of the world is checked. The cost scales with the checked islands' chunk lists and the discs.
     /// </summary>
     public async Task<HashSet<Guid>> SeenIslandIdsAsync(
-        ExploredArea area, Guid? alsoSeenIslandId = null, CancellationToken cancellationToken = default)
+        ExploredArea area, Guid? alsoSeenIslandId = null, IReadOnlyCollection<Guid>? among = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(area);
 
-        var islands = await WorldIslandChunks.AllAsync(_dbContext, area.WorldId, cancellationToken).ConfigureAwait(false);
+        var all = await WorldIslandChunks.AllAsync(_dbContext, area.WorldId, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<IslandChunks> islands = among is null ? all : [.. all.Where(i => among.Contains(i.IslandId))];
 
         var seen = new HashSet<Guid>();
         if (alsoSeenIslandId is { } pinned)

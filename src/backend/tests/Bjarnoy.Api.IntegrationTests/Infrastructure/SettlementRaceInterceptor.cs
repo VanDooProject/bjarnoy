@@ -109,6 +109,9 @@ public sealed class SettlementRaceInterceptor : DbCommandInterceptor
     private bool IsFullReadOfTarget(DbCommand command) =>
         // Npgsql emits identifiers bare ("FROM settlements AS s") unless they need quoting.
         command.CommandText.Contains("FROM settlements ", StringComparison.Ordinal)
-        && command.CommandText.Contains("placed_buildings", StringComparison.Ordinal)
+        // A full read with the buildings, or the linked-group load's read of the settlement's own row with its world (the
+        // load then reads the buildings through the group query, which names the island and owner, not the settlement).
+        && (command.CommandText.Contains("placed_buildings", StringComparison.Ordinal)
+            || command.CommandText.Contains("JOIN worlds ", StringComparison.Ordinal))
         && command.Parameters.Cast<DbParameter>().Any(p => Guid.TryParse(p.Value?.ToString(), out var id) && id == _settlementId);
 }

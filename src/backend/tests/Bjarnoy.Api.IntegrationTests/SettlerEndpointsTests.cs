@@ -738,7 +738,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, afterRenownWait.RefreshToken);
         var armyAfter = await client.GetAsync($"/api/v1/armies/{army.Id}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, armyAfter.StatusCode); // consumed by founding
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(worldId));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(worldId, island.Id));
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
             $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);
@@ -850,7 +850,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await AddForeignRealmAsync(settlement.Id, foreignCentre, longhouseLevel: 3, (foreignTower, 1));
         await using var scope = _factory.Services.CreateAsyncScope();
 
-        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, Ct);
+        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, new HexCoord(settlement.Q, settlement.R), Ct);
 
         Assert.Contains(discs, d => d.Centre == foreignCentre && d.Radius == Settlement.ClaimRadiusForLonghouseLevel(3));
         Assert.Contains(discs, d => d.Centre == foreignTower && d.Radius > 0);
@@ -858,10 +858,27 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         // Anonymous players all share the Abandoned user: another anonymous player's realm is still foreign, the own one is not.
         var service = scope.ServiceProvider.GetRequiredService<SettlementService>();
-        var otherAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "another-owner", Ct);
+        var otherAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "another-owner", new HexCoord(settlement.Q, settlement.R), Ct);
         Assert.Contains(otherAnonymous, d => d.Centre == foreignCentre);
-        var sameAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "foreign-owner", Ct);
+        var sameAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "foreign-owner", new HexCoord(settlement.Q, settlement.R), Ct);
         Assert.DoesNotContain(sameAnonymous, d => d.Centre == foreignCentre);
+    }
+
+    [Fact]
+    public async Task The_foreign_claim_discs_are_those_of_the_target_hexs_island_only()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        var land = await LandHexesAroundAsync(client, worldId, settlement, "grass");
+        var foreignCentre = land.First(h => h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 20);
+        var otherIsland = await WithDbAsync(db => db.Islands.AsNoTracking().Where(i => i.WorldId == worldId && i.Id != settlement.IslandId).Select(i => i.Id).FirstAsync(Ct));
+        await AddForeignRealmOnIslandAsync(settlement.Id, otherIsland, foreignCentre, longhouseLevel: 3);
+        await using var scope = _factory.Services.CreateAsyncScope();
+
+        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>()
+            .GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, new HexCoord(settlement.Q, settlement.R), Ct);
+
+        Assert.DoesNotContain(discs, d => d.Centre == foreignCentre);
     }
 
     /// <summary>
@@ -870,7 +887,11 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     /// <paramref name="longhouseLevel"/> at <paramref name="centre"/> and a tower per <paramref name="towers"/> entry.
     /// </summary>
     private async Task AddForeignRealmAsync(
-        Guid homeSettlementId, HexCoord centre, int longhouseLevel, params (HexCoord Hex, int Level)[] towers)
+        Guid homeSettlementId, HexCoord centre, int longhouseLevel, params (HexCoord Hex, int Level)[] towers) =>
+        await AddForeignRealmOnIslandAsync(homeSettlementId, null, centre, longhouseLevel, towers);
+
+    private async Task AddForeignRealmOnIslandAsync(
+        Guid homeSettlementId, Guid? islandId, HexCoord centre, int longhouseLevel, params (HexCoord Hex, int Level)[] towers)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
@@ -878,7 +899,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var foreign = new SettlementEntity
         {
             WorldId = homeRow.WorldId,
-            IslandId = homeRow.IslandId,
+            IslandId = islandId ?? homeRow.IslandId,
             UserId = SystemUserIds.Abandoned,
             Name = "Fremde",
             OwnerName = "Fremde",

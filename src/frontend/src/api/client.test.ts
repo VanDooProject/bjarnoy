@@ -174,6 +174,20 @@ describe('camp reads identify the caller', () => {
     expect(String(url)).toContain('/worlds/w1/camps?islandId=island%201');
     expect((init?.headers as Record<string, string>)['X-Owner-Id']).toBeUndefined();
   });
+
+  it('narrows the camps to the subscribed islands with the islands query', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
+
+    await api.getWorldCamps('w1', 'player-1', undefined, ['a', 'b']);
+    await api.getWorldCamps('w1', 'player-1', undefined, []);
+    await api.getWorldCamps('w1', 'player-1');
+
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toContain('/worlds/w1/camps?islands=a,b');
+    expect(urls[1]).toContain('/worlds/w1/camps?islands=');
+    expect(urls[1]).not.toContain('islands=a');
+    expect(urls[2]).toMatch(/\/worlds\/w1\/camps$/);
+  });
 });
 
 describe('report read state', () => {
@@ -402,5 +416,20 @@ describe('openStream', () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse({ error: 'not_owner' }, 403));
     await expect(openStream('/worlds/w1/events', 'o', signal)).rejects.toMatchObject({ status: 403 });
     expect(authHooks.onAccountLocked).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('island-narrowed world reads', () => {
+  it.each([
+    ['listSettlements', 'settlements'],
+    ['listRivalBuildings', 'rival-buildings'],
+    ['getClaimHolders', 'claim-holders'],
+  ] as const)('%s carries the islands query, and none when not narrowed', async (method, segment) => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
+    await api[method]('w1', 'o1', ['a', 'b']);
+    await api[method]('w1', 'o1');
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toMatch(new RegExp(`/worlds/w1/${segment}\\?islands=a,b$`));
+    expect(urls[1]).toMatch(new RegExp(`/worlds/w1/${segment}$`));
   });
 });

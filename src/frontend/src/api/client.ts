@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { withIslands } from '../lib/islandsQuery';
 import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
 import type { InboxKind } from '../lib/units/inbox';
@@ -393,10 +394,12 @@ export const api = {
     request<WorldMembershipResponse>(`/worlds/${worldId}/membership`, { headers: ownerHeader(ownerId) }),
   // The camps of /islands and /camps are cut off to the islands the *caller* has seen, and an account-less player is
   // identified by `X-Owner-Id` alone (CallerRealmResolver): without it the server answers no camps at all.
-  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string) =>
-    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, {
-      headers: ownerHeader(ownerId),
-    }),
+  // `islandId` narrows to one island; `islands` to a set (`withIslands`), absent reads every island the caller has seen.
+  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string, islands?: readonly string[]) =>
+    request<CampStateResponse[]>(
+      withIslands(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, islands),
+      { headers: ownerHeader(ownerId) },
+    ),
   getIslands: (worldId: string, ownerId?: string) =>
     request<IslandResponse[]>(`/worlds/${worldId}/islands`, { headers: ownerHeader(ownerId) }),
   // The river and bog tiles of every island, in island order: the manifest says how many chunks there are, then all chunks are
@@ -421,12 +424,14 @@ export const api = {
   // caller's realm from (fog-gated: own settlements plus every explored
   // rival) — see CallerRealmResolver/ExploredAreaService. Omitting it (an
   // anonymous caller with no realm at all) just gets an empty list back.
-  listSettlements: (worldId: string, ownerId?: string) =>
-    request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
-  listRivalBuildings: (worldId: string, ownerId?: string) =>
-    request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
-  getClaimHolders: (worldId: string, ownerId?: string) =>
-    request<ClaimHoldersResponse>(`/worlds/${worldId}/claim-holders`, { headers: ownerHeader(ownerId) }),
+  // `islands` narrows the read to those islands (`withIslands`); absent reads everything the caller has seen.
+  listSettlements: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<SettlementSummary[]>(withIslands(`/worlds/${worldId}/settlements`, islands), { headers: ownerHeader(ownerId) }),
+  listRivalBuildings: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<RivalBuilding[]>(withIslands(`/worlds/${worldId}/rival-buildings`, islands), { headers: ownerHeader(ownerId) }),
+  // `islands` narrows the read to those islands (and the caller's own, which the server always adds); absent reads every island the caller has seen.
+  getClaimHolders: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<ClaimHoldersResponse>(withIslands(`/worlds/${worldId}/claim-holders`, islands), { headers: ownerHeader(ownerId) }),
   listOwnBuildOrders: (worldId: string, ownerId?: string) =>
     request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildings: (worldId: string, ownerId?: string) =>

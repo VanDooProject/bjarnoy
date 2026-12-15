@@ -5,6 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,7 +51,7 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100 };
         world.ApplyGenerationOptions(new WorldGenerationOptions { Seed = 14, Radius = 500 });
         db.Worlds.Add(world);
-        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 };
+        var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 }.WithLand();
         db.Islands.Add(island);
         var now = _factory.Time.GetUtcNow();
         var older = Realm(world.Id, island.Id, "older-owner", OlderCentre, now - TimeSpan.FromDays(3));
@@ -114,6 +115,38 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<GameDbContext>().PlacedBuildings.AsNoTracking()
             .SingleOrDefaultAsync(b => b.Id == id, Ct);
+    }
+
+    [Fact]
+    public async Task A_realm_reconcile_takes_over_ownerless_buildings_of_its_own_island_only_the_sweep_takes_the_rest()
+    {
+        var scene = await PlantRealmsAsync();
+        Guid otherIslandId, otherSettlementId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = new IslandEntity { WorldId = scene.WorldId, Name = "Other", Index = 1, CentreQ = 200, CentreR = 200 }.WithLandAround(new HexCoord(200, 200), replace: true);
+            db.Islands.Add(island);
+            var realm = Realm(scene.WorldId, island.Id, "other-owner", new HexCoord(200, 200), _factory.Time.GetUtcNow() - TimeSpan.FromDays(2));
+            db.Settlements.Add(realm);
+            await db.SaveChangesAsync(Ct);
+            (otherIslandId, otherSettlementId) = (island.Id, realm.Id);
+        }
+
+        var here = await PlantOwnerlessAsync(scene, Shared, BuildingType.Lumberjack, LumberjackLevel);
+        var there = await PlantOwnerlessAsync(scene with { IslandId = otherIslandId }, new HexCoord(203, 200), BuildingType.Lumberjack, LumberjackLevel);
+
+        _factory.Time.Advance(Interval * 0.5);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SettlementService>().ReconcileRealmAsync(scene.OlderId, Ct);
+        }
+
+        Assert.Equal(scene.OlderId, (await StoredAsync(here))!.SettlementId);
+        Assert.Null((await StoredAsync(there))!.SettlementId);
+
+        await SweepAsync();
+        Assert.Equal(otherSettlementId, (await StoredAsync(there))!.SettlementId);
     }
 
     [Fact]

@@ -14,6 +14,11 @@
 //     dt >  dF  (sea behind, land F in front) t meets F's edge f1 it crosses at Q; f1 meets f2 at the corner. The line then runs on
 //               to corner + dt, f2 ends at the corner, a connector joins them, and F's top face (undropped) hides whatever of t and
 //               the connector lies on it. The wash tilts instead (corner to Q) so neighbouring washes still tessellate.
+// - Out at sea the realm fades: a corner where open sea (sea outside every realm) meets no land has strength 0, every other corner 1.
+//   The wash carries the strength of the corner each point belongs to; the renderer blends between them, so a coastal water hex fades
+//   from its shore out to the open sea. The line fades over two edges: a faded corner the outline reaches straight from a full one
+//   has line strength 0.5, any other faded corner 0, so the line runs from the shore round one corner and is gone along the rest of
+//   the open sea. Neighbouring hexes share their corners, so neither fade has seams.
 import type { AxialCoord } from '../hex/coords';
 import { isoDepthKey, isoGridPosition, isoTopPoints } from '../hex/geometry';
 import type { Pt } from './convexPolygon';
@@ -24,6 +29,8 @@ import { TILE_ART_SEA_TOPFACE_DROP_FRAC } from './textures';
 /** What the geometry reads from the world: whose realm a hex is in, and whether its art is drawn lowered (sea in settlement mode). */
 export interface WaterlineBorderSource extends Pick<RealmBorderSource, 'realmBorderKeyAt'> {
   isLowered(q: number, r: number): boolean;
+  /** Sea that no realm claims. */
+  isOpenSea(q: number, r: number): boolean;
 }
 
 /** One straight piece of a realm's border line. `clip` polygons (top faces of land in front) hide whatever of it lies on them. */
@@ -33,10 +40,14 @@ export interface BorderLinePiece {
   /** `back`: under the toppings, `front`: over its own hex's topping (edges 3..5 and the connectors at their start corner). */
   layer: 'back' | 'front';
   clip?: Pt[][];
+  /** Strength (0..1) at `a` and `b` when either is below 1: the piece fades out toward the open sea. */
+  fade?: [number, number];
 }
 
 export interface HexBorderGeometry {
   wash: Pt[];
+  /** Strength (0..1) of each `wash` point when any is below 1; absent when the whole wash is at full strength. */
+  washFade?: number[];
   lines: BorderLinePiece[];
 }
 
@@ -156,6 +167,35 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
   const cornerLowered = (c: AxialCoord, k: number): boolean =>
     lowered(c) || lowered(neighbourAcrossEdge(c, (k + 5) % 6)) || lowered(neighbourAcrossEdge(c, k));
 
+  /** The realm's strength at corner `k` of `c`: 0 where open sea meets no land there, else 1. */
+  const cornerStrength = (c: AxialCoord, k: number): number => {
+    const hexes = hexesAtCorner(c, k);
+    if (hexes.some((h) => !lowered(h.c))) return 1;
+    return hexes.some((h) => source.isOpenSea(h.c.q, h.c.r)) ? 0 : 1;
+  };
+
+  /**
+   * The line's strength at corner `k` of `c`: full where the corner is at full strength; at a faded corner half when the outline
+   * reaches it straight from a full-strength corner, else nothing. So the line runs on from the shore over two edges, round one
+   * corner, before it is gone.
+   */
+  const lineStrengthAt = (c: AxialCoord, k: number, realmKey: string, cornerValue: number): number => {
+    if (cornerValue === 1) return 1;
+    for (const h of hexesAtCorner(c, k)) {
+      if (source.realmBorderKeyAt(h.c.q, h.c.r) !== realmKey) continue;
+      // The two edges of h at this corner, each with the index of its far corner in h.
+      for (const [oe, far] of [
+        [(h.k + 5) % 6, (h.k + 5) % 6],
+        [h.k, (h.k + 1) % 6],
+      ]) {
+        const n = neighbourAcrossEdge(h.c, oe);
+        if (source.realmBorderKeyAt(n.q, n.r) === realmKey) continue;
+        if (cornerStrength(h.c, far) === 1) return 0.5;
+      }
+    }
+    return 0;
+  };
+
   const cornerAt = (c: AxialCoord, k: number): Corner => ({
     v: topOf(c)[k],
     hexes: hexesAtCorner(c, k).map((h) => ({ ...h, top: topOf(h.c) })),
@@ -241,15 +281,24 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
       return { wash: top, lines };
     }
 
+    const strength = top.map((_, k) => cornerStrength(c, k));
+    const lineStrength = top.map((_, k) => lineStrengthAt(c, k, realmKey, strength[k]));
+    const faded = strength.some((x) => x < 1);
     const wash: Pt[] = [];
+    const washFade: number[] = [];
     for (let k = 0; k < 6; k++) {
       if (!cornerLowered(c, k)) {
         wash.push(top[k]);
+        washFade.push(strength[k]);
         continue;
       }
       const j = junction(cornerAt(c, k), edgeId(c, (k + 5) % 6), edgeId(c, k), 'tilt');
       wash.push(j.end1);
-      if (j.link) wash.push(j.link[1]);
+      washFade.push(strength[k]);
+      if (j.link) {
+        wash.push(j.link[1]);
+        washFade.push(strength[k]);
+      }
     }
 
     const addEdge = (e: number, layer: 'back' | 'front') => {
@@ -281,16 +330,24 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
         };
       });
       const clips = ends.flatMap((en) => (en.clip ? [en.clip] : []));
-      lines.push({ a: ends[0].end, b: ends[1].end, layer, ...(clips.length > 0 ? { clip: clips } : {}) });
+      const sa = lineStrength[e];
+      const sb = lineStrength[(e + 1) % 6];
+      // Fully faded out: nothing to draw.
+      if (sa === 0 && sb === 0) return;
+      const fade = sa < 1 || sb < 1 ? { fade: [sa, sb] as [number, number] } : {};
+      lines.push({ a: ends[0].end, b: ends[1].end, layer, ...(clips.length > 0 ? { clip: clips } : {}), ...fade });
       // A connector sits at the corner this edge starts at; it draws over the hex's topping when either edge of the hex there is a front edge.
       const linkLayer = isBackEdge((e + 5) % 6) && isBackEdge(e) ? 'back' : 'front';
-      for (const en of ends) {
-        if (en.link) lines.push({ a: en.link[0], b: en.link[1], layer: linkLayer, ...(en.linkClip ? { clip: [en.linkClip] } : {}) });
+      for (const [i, en] of ends.entries()) {
+        if (!en.link) continue;
+        const s = i === 0 ? sa : sb;
+        if (s === 0) continue;
+        lines.push({ a: en.link[0], b: en.link[1], layer: linkLayer, ...(en.linkClip ? { clip: [en.linkClip] } : {}) });
       }
     };
     for (const [e] of back) addEdge(e, 'back');
     for (const [e] of front) addEdge(e, 'front');
-    return { wash, lines };
+    return faded ? { wash, washFade, lines } : { wash, lines };
   };
 
   return { hexGeometry, seaDrop };

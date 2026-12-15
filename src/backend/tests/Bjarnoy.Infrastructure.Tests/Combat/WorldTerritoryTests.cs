@@ -36,9 +36,9 @@ public sealed class WorldTerritoryTests : IDisposable
     private Scene NewScene()
     {
         var db = CreateContext();
-        var world = new WorldEntity { Name = "Test", MaxPlayers = 100 };
+        var world = new WorldEntity { Name = "Test", MaxPlayers = 100 }.WithTerrain();
         db.Worlds.Add(world);
-        var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0, StartPositions = [new HexPoint(0, 0)] };
+        var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0, StartPositions = [new HexPoint(0, 0)] }.WithLand();
         db.Islands.Add(island);
         return new Scene(db, world.Id, island.Id);
     }
@@ -87,7 +87,7 @@ public sealed class WorldTerritoryTests : IDisposable
         var defender = AddSettlement(s, AddUser(s.Db), OldId, new HexCoord(0, 0), (BuildingType.Tower, new HexCoord(1, 0), 4));
         await s.Db.SaveChangesAsync(Ct);
 
-        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, Ct);
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, [new HexCoord(0, 0)], Ct);
         var (au, ao) = Who(attacker);
         var (du, dobj) = Who(defender);
 
@@ -106,7 +106,7 @@ public sealed class WorldTerritoryTests : IDisposable
         var defender = AddSettlement(s, defenderUser, NewId, new HexCoord(1, 0));
         await s.Db.SaveChangesAsync(Ct);
 
-        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, Ct);
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, [new HexCoord(1, 0)], Ct);
 
         var ground = territory.GroundAt(new HexCoord(1, 0), attackerUser, attacker.OwnerId, defenderUser, defender.OwnerId);
 
@@ -130,7 +130,7 @@ public sealed class WorldTerritoryTests : IDisposable
         }));
         await s.Db.SaveChangesAsync(Ct);
 
-        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, Ct);
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, [new HexCoord(1, 0)], Ct);
 
         var ground = territory.GroundAt(new HexCoord(1, 0), attackerUser, attacker.OwnerId, defenderUser, defender.OwnerId);
 
@@ -149,7 +149,7 @@ public sealed class WorldTerritoryTests : IDisposable
         var defender = AddSettlement(s, defenderUser, NewId, new HexCoord(1, 0));
         await s.Db.SaveChangesAsync(Ct);
 
-        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, Ct);
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, [new HexCoord(1, 0)], Ct);
 
         var ground = territory.GroundAt(new HexCoord(1, 0), attackerUser, attacker.OwnerId, defenderUser, defender.OwnerId);
 
@@ -184,7 +184,7 @@ public sealed class WorldTerritoryTests : IDisposable
         });
         await s.Db.SaveChangesAsync(Ct);
 
-        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, Ct);
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, [new HexCoord(1, 0), new HexCoord(30, 0)], Ct);
 
         Assert.Equal(
             FightHolder.Defender,
@@ -192,5 +192,21 @@ public sealed class WorldTerritoryTests : IDisposable
         Assert.Equal(
             FightHolder.Neither,
             territory.GroundAt(new HexCoord(30, 0), attackerUser, attacker.OwnerId, defenderUser, defenderAtPartner.OwnerId).Holder);
+    }
+
+    [Fact]
+    public async Task A_hex_no_realm_covers_has_no_holder_whatever_else_stands_in_the_world()
+    {
+        var s = NewScene();
+        var attacker = AddSettlement(s, AddUser(s.Db), NewId, new HexCoord(40, 0));
+        var defender = AddSettlement(s, AddUser(s.Db), OldId, new HexCoord(0, 0));
+        await s.Db.SaveChangesAsync(Ct);
+
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Now, [new HexCoord(20, 0)], Ct);
+        var (au, ao) = Who(attacker);
+        var (du, dobj) = Who(defender);
+
+        Assert.Null(territory.HolderAt(new HexCoord(20, 0)));
+        Assert.Equal(new FightGround(FightHolder.Neither, 0), territory.GroundAt(new HexCoord(20, 0), au, ao, du, dobj));
     }
 }

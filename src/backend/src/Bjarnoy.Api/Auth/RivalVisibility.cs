@@ -130,22 +130,30 @@ internal static class RivalVisibility
 
     /// <summary>
     /// The buildings of <paramref name="worldId"/> that belong to no one (their settlement ended with its Longhouse) whose own hex is in the
-    /// caller's visible area: the same per-hex gate as a rival's buildings. They claim nothing, so there is no claim-disc exception.
+    /// caller's visible area: the same per-hex gate as a rival's buildings, limited to <paramref name="islandIds"/> when given. They claim nothing, so there is no claim-disc exception.
     /// </summary>
     public static async Task<IReadOnlyList<PlacedBuildingEntity>> OwnerlessVisibleAsync(
         WorldDbContext db,
         ExploredAreaService exploredArea,
         ExploredArea area,
         Guid worldId,
+        IReadOnlySet<Guid>? islandIds,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(exploredArea);
         ArgumentNullException.ThrowIfNull(area);
 
-        var ownerless = await db.PlacedBuildings
+        var query = db.PlacedBuildings
             .AsNoTracking()
-            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId);
+        if (islandIds is not null)
+        {
+            var ids = islandIds.ToArray();
+            query = query.Where(b => ids.Contains(b.IslandId));
+        }
+
+        var ownerless = await query
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (ownerless.Count == 0)
         {

@@ -454,6 +454,7 @@ public sealed class GuildEndpointsTests : IAsyncLifetime
             var moved = await db.Settlements.FirstAsync(s => s.UserId == players[i].User.Id, Ct);
             moved.CentreQ = anchor.CentreQ + i;
             moved.CentreR = anchor.CentreR;
+            moved.IslandId = anchor.IslandId; // the settlement now stands on the anchor's island
         }
 
         await db.SaveChangesAsync(Ct);

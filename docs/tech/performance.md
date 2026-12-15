@@ -50,6 +50,40 @@ draws the static frame.
   are on, only the pages of the clips the map draws are loaded, and the anim
   webp pages are never prefetched in the background.
 
+### Mipmaps
+
+Every atlas page is uploaded with GPU mipmaps (`enableAtlasMipmaps` in `atlas.ts`). Zoomed out, a tile is drawn at a third of
+its art size or less; without mipmaps each screen pixel reads one texel of the full-size page, which aliases and costs fill:
+20 ms against 8.5 ms GPU per frame at zoom 0.38 on the 2026-12-12 test machine ("Rendering baseline" below). No change at
+zoom 0.81. The mip chain adds a third to each page's GPU memory (the "Decoded" column above, times 4/3).
+
+Mipmaps need the atlas packed for them (`3D_assets` `build_atlas.py`, default since VanDooProject/3D_assets#236):
+
+- an 8 px gutter between cells, so mip levels down to 2–3 (zoom 0.22) don't pull a neighbouring cell's pixels into a sprite's
+  edge;
+- base cells grown 4 px past their hex (edge bleed), so neighbouring ground tiles overlap. Without it the hex's soft edge
+  widens in the smaller mip levels and the tile behind shows through as a thin grey seam.
+
+The water and river masks are cut to the base tile without that bleed (`unbledBaseTrim`, `ATLAS_BASE_EDGE_BLEED = 4` in
+`dryMaskCore.ts`, mirroring `build_atlas.py`'s `DEFAULT_EDGE_BLEED`; the manifest doesn't record it). Cut to the grown trim,
+the river flow solved over a larger cell and the bend seams kinked (`riverSeam.test.ts` (j) 20.8° against a 20° limit).
+
+Measured 2026-12-14 on the re-packed art (bg_assets_hextile a283e35), same machine and harness as the 2026-12-12 baseline
+(Intel UHD, Edge, 1440x900, DPR 1, 10 s windows), A with mipmaps, B with `enableAtlasMipmaps` emptied:
+
+| Scene | A drawn/s | A GPU med/p95 ms | A GPU ms/s | B drawn/s | B GPU med/p95 ms | B GPU ms/s |
+|---|---:|---:|---:|---:|---:|---:|
+| Settlement idle, zoom 0.381 | 11.8 | 22.6/38.5 | 302 | 12.2 | 31.8/48.8 | 391 |
+| Drag pan 5 s | 30.6 | 17.1/43.3 | 583 | 25.8 | 23.2/59.8 | 662 |
+| Wheel zoom 10 s | 28.4 | 22.0/44.9 | 613 | 28.6 | 21.7/50.9 | 666 |
+| World idle, zoom 0.38 | 9.8 | 23.2/24.0 | 209 | 9.8 | 23.4/24.3 | 213 |
+
+- Load time is unchanged (settlement click to first frames 4.47 s in both; page open to map ready 9.9 against 9.2 s, one run).
+- Pixi texture memory (estimated as w×h×4, plus a third for mipmapped textures) settles at 410 against 340 MB, and 679 against
+  542 MB after drag, zoom and world.
+- No grey seams between ground tiles in A. Small sprites (rocks, tufts) are slightly softer than in B.
+- The world map hardly changes: its default view draws little atlas art.
+
 ## Packs
 
 `build_atlas.py` splits the art into a core pack and one pack per family
@@ -332,6 +366,48 @@ These parts only change when a world is reseeded, so they are served from memory
 - The river index that army orders, field battles and bridge placement ask for is cached per world too, instead of reading
   all river tiles for every order. The cache also keeps which river hexes lie on wasted islands, so a bridge placement
   does not read any island row either.
+
+## API under load (measured 2026-12-13)
+
+Measured with the load benchmark (`scripts/load-bench`, branch `perf/load-benchmark`, `--no-browser`): 20 simulated players
+polling the live read set every 4 s, then one burst of 60 `POST /settlements/{id}/builds` per settlement within 3 s. Release
+API and a fresh `postgres:18-alpine` per run, in a 4-core Linux cloud sandbox. Absolute numbers are not comparable with the
+desktop runs; compare the rows with each other. The idle phase after a fresh start varies a lot between runs (cold per-world
+caches), so a single run's `players` row is a rough figure.
+
+| Build | `players` p50 / p95 | `players` 5xx | API CPU (`players`) | Burst: accepted / 409 / 5xx / timed out | Burst done in |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `main` (`5f9c770`) | 536 ms / 15.4 s | 7 | 76 % | 0 / 0 / 245 / 955 of 1,200 | 32 s (client timeout) |
+| + fog encode, camp, giant and endgame-site fixes (#1018) | 106 ms / 1.3 s | 0 | 73 % | 10 / 1 / 597 / 592 of 1,200 | 32 s (client timeout) |
+| + terrain sampler cache and per-settlement write gate (#1019) | 37 ms / 127 ms | 0 | 19 % | 345 / 912 / 3 / 0 of 1,260 | 12.7 s |
+
+The 409s in the last row are the game's own answers (876 `AlreadyQueuedOnHex`: the bench fires all 60 builds at the same
+few hexes; 30 `TerrainNotAllowed`; 6 `NotEnoughResources`), not lost write races.
+
+### What was hot, and why
+
+CPU-profiled with `dotnet-trace` (sampled, 60 s across the `players` phase and the burst) plus `pg_stat_statements` and the
+Npgsql/ASP.NET counters (`dotnet-counters`):
+
+- **Terrain sampler per request** (37 % of API CPU on `main`, 57 % once the fog encode was gone): every settlement load built a
+  fresh `TerrainSampler`, so every island's mountain peak plan was computed again on every request
+  (`SettlementEntity.ToDomain` → `TerrainSampler.MountainAt` → `PeakRule`). Fixed in #1019: the samplers are kept per world
+  next to the bog overlay (`WorldTerrain`), cleared on reseed.
+- **Fog PNG encode** (about 19 %): `SKBitmap.SetPixel` creates and disposes an `SKCanvas` per pixel, and each canvas takes
+  SkiaSharp's process-wide handle-dictionary write lock, so concurrent fog-overview and fog-chunk encodes queued on that lock.
+  `FogMaskPngEncoder` now fills one byte buffer and encodes it once: same PNG bytes, a 1024 × 1024 encode 1.5 s → 0.5 s
+  alone and 9.4 s → 0.6 s wall with four in parallel.
+- **Whole-world reads on every build**: a build order read and parsed every island's river tiles (#1019 uses the cached river
+  index), every island's camp list, every camp state and the whole world's realm (all settlements with their buildings) to
+  check one hex for a guarded camp, every island's giants and every wasted island's Utgard walls and Jötun towers. The last
+  two were the two most expensive statements during a burst. The camp layout (`WorldCamps`), giants (`WorldGiants`) and
+  endgame sites (`WorldEndgameSites`) are now cached per world like the rivers, and the camp state and realm are only read
+  when a camp stands on the build hex.
+- **Connection pool under a burst**: with 1,200 build requests in flight every one of them waits for the 100-connection
+  Npgsql pool once per query, so all of them reach the 15 s pool timeout or the client's 30 s timeout instead of most
+  finishing. That stays the case as long as each build holds a connection for long reads; with the reads above gone and
+  #1019's per-settlement write gate, the burst finishes in 12.7 s with 3 errors. On `main` the pool (100) plus the push
+  listener and sender also exceed Postgres's default `max_connections` (100), which shows as `53300: sorry, too many clients`.
 
 ## Rendering baseline (measured 2026-11-26)
 
@@ -631,6 +707,214 @@ So the filter stays. Its look was tuned in the same change instead (greying ramp
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
 
+## Load baseline: backend, database and frames under many players (measured 2026-12-13)
+
+`scripts/load-bench` (see its README) runs the Release API against a fresh Postgres 18 with the built frontend in `wwwroot`,
+like `deploy/Dockerfile`. It sets up N simulated players (premium, +20 queue slots, founded, 1e6 of each resource) and runs
+these phases: polling only, then two **build bursts** (every settlement fires 60 `POST /settlements/{id}/builds` within 3 s),
+then recovery. One real browser (Edge, headed, real GPU) sits on a settlement and records frame times. Simulated players act
+like today's client:
+
+- They hold the push stream (`GET /worlds/{id}/events`) and refetch what `startEventStream()` refetches per event.
+- They poll what the browser still polls.
+- Each player has 6 sockets (a browser's per-host limit) and its own client address.
+
+### Setup
+
+- **Machine:** the same desktop as the rendering baseline above: Windows 11, Intel N100 (4 logical cores), 16 GB, UHD
+  Graphics (ANGLE D3D11), Node 22.
+- **Database:** Postgres 18.3 from the EnterpriseDB Windows binaries on the same machine (`stack.ps1 -PgBin`; Docker
+  Desktop had no WSL). `max_connections` 100, `pg_stat_statements` preloaded.
+- **Host is not idle.** The desktop sits at **63–68 % CPU before the benchmark starts** (Reolink, Steam, Firefox). Bursts
+  take it to 92–100 %. So every number here is relative: past 10 players the host, not the API or Postgres, is the limit.
+  The report's "Machine CPU" column is there to show this.
+- **World:** the default world (Kettil Sea, 1,317 islands), fresh for each sweep. The 10/50/100 player runs follow one
+  another on the same database.
+- **Art:** vendored at its pin `3176303`.
+
+### Before and after
+
+"main" is `5f9c770e`, which already has the push channel (#972, #973). "Fixed" is main plus PR 1018 (fog PNG encode, camp
+check on the build hex, giants and endgame sites cached) plus PR 1019 (terrain samplers and river index cached, one order
+at a time per settlement). "Answered" means the generator got a response within its 30 s timeout. A 409 such as
+`AlreadyQueuedOnHex` counts as an answer: the generator's targets overlap on purpose.
+
+| Players | | Builds answered | Builds accepted (202) | Burst first→last response | API CPU in bursts (cores, mean / max) | Machine CPU in bursts |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | main | 33 / 1,320 (2.5 %) | 33 | 16–30 s | 1.8 / 2.6 | 97–99 % |
+| 10 | fixed | **1,080 / 1,080 (100 %)** | 296 | 9–11 s | 0.4 / 1.1 | 82–85 % |
+| 50 | main | 0 / 6,000 | 0 | all time out | 1.4 / 2.7 | 92–93 % |
+| 50 | fixed | 2,811 / 5,880 (48 %) | 1,607 | 30–34 s | 0.5 / 1.2 | 91–97 % |
+| 100 | main | 2 / 11,400 | 0 | all time out | 1.6 / 2.6 | 91–99 % |
+| 100 | fixed | 4,360 / 11,760 (37 %) | 3,210 | 33–34 s | 0.6 / 1.2 | 90–93 % |
+
+The API uses a quarter to a third of the CPU it used before. With main, 10 players' bursts already saturated it,
+and its requests ran out the clock before any of them answered.
+
+Reads while players only poll and listen (`GET /settlements/{id}` p50 / p95, ms):
+
+| Players | main | fixed |
+| ---: | ---: | ---: |
+| 10 | 140 / 167 | 122 / 148 |
+| 50 | 603 / 716 | 717 / 829 |
+| 100 | 1,366 / 2,151 | 1,161 / 1,299 |
+
+Without bursts the load is light (push instead of polling), so these reads are mostly the busy host's scheduling. On an
+idle host one read is 18 ms after the fixes, down from 200–640 ms (below).
+
+**Frames.** The browser player held 60 fps in every phase of every run (median 17.0 ms, p95 ≤ 17.8 ms). During bursts the
+p99 rose to at most 34 ms with a few long tasks, and recovery was back at p99 17.6 ms. The load is a backend matter; the map
+itself keeps up.
+
+**Before the push channel.** The same scenario on the polling client (`afaad917`, every player polling 18 URLs every 4 s) gave
+these settlement read p50s: 0.6 s at 10 players, 12 s at 50, 25 s at 100. Its bursts were 0–5 % answered. The terrain
+sampler fix alone took the 50 player read to 2 s.
+
+### What the profile showed, and what was fixed
+
+The data came from `dotnet-trace` (`dotnet-sampled-thread-time`) of the API under load, `pg_stat_statements` over a whole
+sweep, and `dotnet-counters`.
+
+- **Peak plans rebuilt per request (PR 1019).** Every request built a new `TerrainSampler`, so each settlement read and
+  build order re-ran the mountain peak plan of the islands it touched. That was 64 % of API CPU. Samplers are now kept per
+  world, which took one build from 770 ms to 65 ms and one settlement read from 200–640 ms to 18 ms (idle host).
+- **Every island's rivers per build order.** Before PR 1019, each build order read every island's `RiverTiles`: 56.8 % of
+  all Postgres time on main, 1.4 s mean, up to 6 s. The fix reads the cached river index instead. The camp check had the
+  same shape (10.3 %, 0.3 s mean) and is fixed by PR 1018.
+- **Plot suggestion read every island (fix on `claude/project-thread-0kw8zh`).** `GET /worlds/{id}/plot-suggestion` loaded
+  and tracked every green island with every column. With the two above gone, it was **94.8 % of all Postgres time**: 2.2 s
+  mean, 4.7 s max. Every visitor on the landing page and every founding pays this. It now reads id, centre and foundable
+  start positions once per world.
+- **Fog overview PNG (PR 1018).** `SKBitmap.SetPixel` per texel took 1.25 s for a player's 502 × 1002 overview. Writing the
+  pixel buffer directly takes 26 ms and gives byte-identical output.
+- **Write races in bursts (PR 1019).** 60 orders on one settlement within 3 s raced on its version. 44 of 60 lost three times
+  and got 409 "modified concurrently" after triple the work. `SettlementWriteGate` now queues orders (not reads) per
+  settlement in each instance. The version check still covers other instances.
+
+### Still open
+
+- **Connection pool against `max_connections`.** Npgsql's default pool is 100, the same as Postgres's
+  `max_connections`. Under the bursts the pool filled every slot, and the extra connections (push listener, `psql`) were
+  refused with `53300 too many clients`. Those refusals were the only 5xx in the runs. The deployed connection string
+  (`deploy/docker-compose.yaml`) sets no `Maximum Pool Size`. A smaller pool was also a little faster here, with no 5xx:
+  50 players, the fixes, build latency p50 in the first burst:
+
+  | Maximum Pool Size | Build p50 | Postgres connections (max) |
+  | ---: | ---: | ---: |
+  | 100 (default) | 12.6 s | 95 |
+  | 30 | 9.6 s | 33 |
+  | 12 | 8.8 s | 15 |
+
+  Too small fails the other way: with 12 and the old polling client, requests waited out the pool's 15 s timeout. Something
+  like 30–40 per app instance, kept well under `max_connections` across all instances, is the likely fit.
+- **Trade broadcast fan-out.** A longhouse that appears or changes level broadcasts `trade` to the whole world, unthrottled
+  (unlike `worldSettlements`, 5 s, and `camps`, 30 s). Each player then refetches three trade reads. With 100 players,
+  admin queue completions produced 19,012 `trade` events, about 190 per player, and 18,000 refetches in one run. Real play
+  completes longhouses less often, but the cost grows with players × longhouses.
+- **A busy host.** The numbers here are relative. A clean server (or this desktop with the other programs closed) would move
+  the 50 and 100 player rows a long way.
+
+Raw `summary.md` / `results.json` of every run are in `C:\Users\user\bjarnoy-bench\results\` on the desktop (`base-*` is the
+polling client, `main-*` and `fixed-*` the table above, `pool-*` the pool sizes). Re-run with
+`powershell -File scripts\load-bench\stack.ps1 -PgBin …` and `node scripts/load-bench/run.mjs --users N --bursts 2 --channel msedge`.
+
+## Load baseline at scale (measured 2026-12-14)
+
+This is the same desktop and harness as the 2026-12-13 load baseline (Postgres 18.3 native, headed Edge on one settlement).
+It ran on `main` at `e8ad783` with art `a283e35`. That build has every backend change since 12-13:
+
+- #1018 – #1021: the hot paths, terrain samplers and write gate, the founding island cache, and a pool of 30.
+- #1023: trade broadcasts throttled.
+- #1025, #1026: one account read per request, and user activity written in batches.
+- #1029 – #1032 and #1036 – #1045: claims per island, the stored linked realm, fog chunks kept per world, and the
+  `placed_buildings` indexes.
+- #1035: island-scoped push and reads.
+
+The scenario is the one from #1035, scaled by player count and run back to back on one stack. Each run gets a fresh
+world:
+
+```
+node scripts/load-bench/run.mjs --users N --new-worlds 1 --order-every 20 --bursts 1 --burst 10 \
+  --phase-seconds 60 --setup-concurrency 16 --channel msedge
+```
+
+Every player sends one build order every 20 s while playing. Then each settlement fires 10 orders within 3 s (the
+burst), the admin completes every queue (settle), and the run ends with 60 s of recovery. Players that find the world
+full are skipped. `pg_stat_statements` was reset before each run.
+
+**The host is the limit.** Before load the desktop sits at about 63 % CPU from other programs, which leaves roughly
+1.5 of its 4 cores. From 300 players up the machine is at 96–100 % in every phase. So the 300 and 1000 rows measure
+the machine, not the server.
+
+### Steady build orders (one per player every 20 s)
+
+| Players (founded) | Answered | p50 | p95 | Within 1 s | Within 5 s | 5xx |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 (95) | 282 / 282 | 40 ms | 5.2 s | 85 % | 95 % | 0 |
+| 300 (282) | 843 / 843 | 8.5 s | 23.7 s | 7 % | 31 % | 0 |
+| 1000 (941) | 950 / 2,814 | 17.3 s | 28.5 s | 0 % | 0 % | 0 |
+
+At 1000 players the other 1,864 orders hit the generator's 30 s timeout.
+
+### Burst, settle and resources
+
+| Players | Burst accepted | Burst timed out | Burst first→last | Settle phase | Machine CPU (playing / burst) | API cores (mean) | Postgres cores (mean) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 656 / 950 | 0 | 8.7 s | 30 s, 0 failed | 78 % / 92 % | 0.6 / 0.9 | 0.5 / 0.9 |
+| 300 | 1,490 / 2,820 | 462 | 32.2 s | 58 s, 0 failed | 99 % / 100 % | 1.4 / 1.2 | 1.1 / 1.0 |
+| 1000 | 187 / 9,410 | 9,214 | 16.5 s | 153 s, 0 failed | 99 % / 100 % | 1.2 / 1.2 | 1.0 / 0.9 |
+
+- **Burst rejections:** the rest of the burst's answers are 409s from the game itself, almost all `AlreadyQueuedOnHex`,
+  because the generator aims every settlement's ten orders at a few hexes. There were no 5xx in any run.
+- **Admin step:** every `queue/complete` returned 200 in every run.
+- **Frames:** the browser held 60 fps in every phase of every run. The median was 17.0 ms and p95 ≤ 17.7 ms. During
+  bursts p99 stayed at or below 28 ms, with a few long tasks.
+- **Push at 300 players:** 4,798 `worldSettlements` events and 23,164 refetches, with no `trade` events. At 1000 players:
+  8,509 and 50,896.
+
+### Against the same run on #1035 (2026-12-14 morning)
+
+That run was `perf/build-order-cost` at `debfa2b`, with #1038 and #1040 merged in locally. It was the same desktop,
+scenario and pool. More players got a plot this time (95 / 282 / 941 against 76 / 222 / 709), so these runs carried
+more load.
+
+| Players | Steady p50, #1035 → main | Within 1 s | Steady answered | Burst accepted |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 40 ms → 40 ms | 87 % → 85 % | 225 / 225 → 282 / 282 | 523 / 760 → 656 / 950, done in 19.2 s → 8.7 s |
+| 300 | 6.9 s → 8.5 s | 21 % → 7 % | 663 / 663 → 843 / 843 | 1,234 / 2,220 → 1,490 / 2,820 |
+| 1000 | 21 s → 17.3 s | 0 % → 0 % | 838 / 2,113 → 950 / 2,814 | 306 / 7,090 → 187 / 9,410 |
+
+The admin step got faster and more reliable. The settle phase took 40 / 44 / 101 s on #1035 and 30 / 58 / 153 s now,
+with three times the queues at 1000. On #1035, 14 queue completions at 100 players returned 409; none fail now.
+
+### Database
+
+Postgres is no longer where the time goes. Over the whole 1000-player run it spent about 77 s executing statements in
+total, about 1 core on average. On 12-13, one statement (the plot suggestion reading every island) cost 2.2 s per call.
+
+The top statement in every run is `GetSpawnCapacityAsync` without a world filter: every green island of every world,
+with start positions and river tiles. It took 26–46 % of the remaining Postgres time: 45–84 calls, 130–450 ms each.
+Only `GET /admin/worlds` calls it, which the bench polls while a new world generates. It is bench traffic, not
+player traffic, but every admin page load pays it, and it grows with the number of worlds.
+
+Next on the list, each 2–11 %:
+
+- `DISCARD ALL` from connection resets: 590k calls at 1000 players.
+- Founding inserts.
+- `realm_claim_coverage` inserts.
+- A `count(*)` of a world's settlements: 16k calls, 5.2 M blocks read at 1000 players.
+
+### Reading
+
+- **Player-facing latency:** at 100 players the server answers 85 % of orders within 1 s on a busy 4-core desktop.
+  From 300 players up it queues on CPU. In these runs about 1.2–1.4 cores go to the API and 1 to Postgres, out of
+  the roughly 1.5 cores left free.
+- **The next server-side gains:** the per-player push fan-out (refetches grow faster than players: 10k at 100, 23k at
+  300, 51k at 1000), the settlement count per request, and the admin world list.
+
+Raw summaries, `results.json` and the `pg_stat_statements` tables are in `C:\Users\user\bjarnoy-bench\results\`
+(`mainline-u*`) on the desktop.
+
 ## Intro smoke (measured 2026-12-12)
 
 The landing intro's smoke columns were a flat colour masked by the rising fog texture, masked again by the swaying
@@ -736,6 +1020,84 @@ around every `app.renderer.render` call, summed per tick; there were no disjoint
 - Single windows: treat differences under about 5 % as noise.
 
 The measuring script is not in the repo; it lives with the run's raw numbers on the measuring machine.
+
+## Rendering baseline (measured 2026-12-14)
+
+The same desktop, browser, viewport and harness as the 2026-12-12 baseline (Intel UHD, headed Edge 158, 1440 × 900, DPR 1,
+production build, GPU timer query, one 10 s window per row, drag 5 s, animation windows 20 s), on `main` at `2d31330` with art
+`a283e35`. That build has every change since 12-12: water, lake and fog motion at 10 fps on one shared clip step, the water
+texture cache folded into the cached layers (ground, water, top), fog skipped out of view, animation pages loaded on demand,
+mip-mapped atlas pages, the intro smoke canvas and the paused landing arrow.
+
+### Against the 2026-12-12 baseline
+
+| Settings | Scene | drawn/s | GPU med/p95 ms | GPU ms/s |
+| --- | --- | ---: | ---: | ---: |
+| Defaults | Settlement idle | 21.4 → 12.4 | 32.8/47.5 → 31.7/43.6 | 733 → 409 |
+| Defaults | Settlement drag | 20.3 → 48.6 | 37.0/56.3 → 9.1/32.1 | 751 → 744 |
+| Defaults | World idle | 29.1 → 9.9 | 22.2/35.1 → 39.1/55.2 | 676 → 375 |
+| Defaults | World drag | 29.3 → 55.6 | 22.3/37.1 → 6.0/24.7 | 691 → 498 |
+| Water Off | Settlement idle | 21.6 → 12.4 | 31.9/47.4 → 27.4/40.1 | 727 → 367 |
+| Water Off | Settlement drag | 20.6 → 46.6 | 36.8/54.0 → 9.5/32.9 | 741 → 750 |
+| Water Off | World idle | 29.2 → 9.9 | 21.2/34.9 → 11.2/21.6 | 678 → 128 |
+| Water Off | World drag | 29.2 → 55.9 | 22.5/36.8 → 6.2/15.3 | 683 → 410 |
+
+Idle GPU time is down by about 45 %. A drag draws 2.4 times as many frames for the same GPU time. Building clips step every
+167 ms in 98.9 % of intervals; the single 83 ms steps of the earlier runs are gone.
+
+| Window (20 s) | drawn/s | GPU med/p95 ms | GPU ms/s |
+| --- | ---: | ---: | ---: |
+| Settlement idle, animations On (before the shared step → now) | 17.7 → 11.8 | 30.8/46.6 → 32.5/46.6 | 526 → 387 |
+| Settlement idle, animations Off | 9.8 → 9.8 | 30.8/44.4 → 36.7/46.3 | 311 → 344 |
+| World, animations Auto | 14.1 → 9.8 | 23.1/30.7 → 38.7/58.4 | 290 → 377 |
+
+### Zoom, caches and fog
+
+| Scene | Mipmaps on: drawn/s, med/p95 ms, ms/s | Mipmaps off: drawn/s, med/p95 ms, ms/s |
+| --- | --- | --- |
+| Settlement z 0.381 | 11.8, 33.7/47.1, 394 | 9.8, 36.0/46.3, 302 |
+| Settlement z 0.78 | 11.9, 31.7/41.6, 366 | 9.8, 30.3/39.5, 304 |
+| World z 0.37 | 9.8, 39.1/55.5, 367 | 9.8, 34.7/56.2, 354 |
+
+The world map can't be held at z 0.81: past about 0.6 it switches back to the settlement view.
+
+| Cached layers | Settlement idle, anims On | Settlement idle, anims Off | Drag | Wheel zoom | World idle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On (GPU ms/s) | 351 | 260 | 691 | 674 | 397 |
+| Off (GPU ms/s) | 380 | 374 | 782 | 702 | 221 |
+
+On the world map the water cache costs more than drawing the water directly (397 against 221 ms/s, median 41 against 19 ms);
+run 7 on the cache branch pointed the same way (388 against 352). World idle reads 335–397 ms/s in every window of this run,
+and the same on `2d5734e` before the coastal realm tint, so the tint is not the cause.
+
+Fog in the zoomed home view (z 3.88): 248 ms/s with the out-of-view skip, 247 without; the skip never triggers in the demo
+island. Forced on, it costs 157 ms/s.
+
+### Load and memory
+
+| | 2026-12-12 `main` | 2026-12-14 |
+| --- | ---: | ---: |
+| WebP pages loaded after the settlement opens | 216 / 155.5 MB | 178 / 118.9 MB |
+| Page open → map ready | 19.8 s (cold disk) | 5.0–6.6 s |
+| Settlement click → first frames | 4.2 s | 3.9–4.35 s |
+| JS heap settled / after a pan | 74 / 61 MB | 81 / 61 MB |
+| Pixi texture estimate settled / after a pan | 461 / 435 MB | 678 / 651 MB |
+
+Texture memory grew by the mip chains and the cached-layer render textures (an estimate, w × h × 4 plus a third when
+mip-mapped, not a driver reading).
+
+### Landing and intro
+
+| Intro trace (5 s, ms) | fps | Raster | Commit | GPU tasks | Style, layout, paint | rAF scripts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Landing idle, 12-12 → now | 53.7 → 58.9 | 151 → 0.8 | 97 → 92 | 2888 → 196 | 953 → 792 | 702 → 650 |
+| „The sending", 12-12 → now | 44.1 → 40.7 | 193 → 334 | 153 → 240 | 2850 → 1756 | 1856 → 2316 | 1308 → 822 |
+
+Over 20 s of landing (3 runs): steady 58–60 fps from 4 s (before: dips to 28–35 fps at 4–5 s and 7–9 s, then 45–55), 10–13
+frames over 50 ms (before 12–15). The largest are the main entry (470–518 ms at 0.35 s), the main import (363–378 ms at 1.5 s)
+and the atlas worker plus first map frame (260–283 ms at 3.2 s). First contentful paint 688–844 ms. No animation pages
+download during the intro any more; the showcase sets and the frozen and wasted packs (131 pages, 67 MB) still do, from about
+9 s. `screenPxPerUnit` in the landing's per-frame layout takes 0.45–0.88 s of self time over 20 s.
 
 ## Landing load behind the intro (measured 2026-12-13)
 

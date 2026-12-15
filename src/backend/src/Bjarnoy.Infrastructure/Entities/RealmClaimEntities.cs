@@ -30,14 +30,16 @@ public class RealmClaimCoverageEntity
 }
 
 /// <summary>
-/// The concurrency token of a world's coverage rows (<c>docs/tech/realm-claims.md</c>, "Storage"). Every write of the world's
+/// The concurrency token of one island's coverage rows (<c>docs/tech/realm-claims.md</c>, "Storage"). Every write of the island's
 /// <see cref="RealmClaimCoverageEntity"/> rows gives it a fresh <see cref="Version"/>, so two requests that recompute the same
-/// world from the same stored state cannot both save: the loser gets a <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>
+/// island from the same stored state cannot both save: the loser gets a <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>
 /// and <c>ConcurrentWriteExecutor</c> re-runs it.
 /// </summary>
 public class WorldClaimStateEntity
 {
     public Guid WorldId { get; set; }
+
+    public Guid IslandId { get; set; }
 
     public WorldEntity? World { get; set; }
 

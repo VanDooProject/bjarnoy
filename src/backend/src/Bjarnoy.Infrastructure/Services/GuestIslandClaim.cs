@@ -54,15 +54,26 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                     PlayerRealms.PlayerKey(userId, existingOwnerId),
                     cancellationToken).ConfigureAwait(false);
 
-                // The settlements' realm (PlayerKey) changed with their owner: the resolved claims readers hold are stale. The worlds'
-                // claim versions change in the same save as the moved rows (the version is a concurrency token, so a writer of the
-                // same world in between makes the save conflict and the claim re-runs below).
+                // The settlements' realm (PlayerKey) changed with their owner: the resolved claims readers hold of their islands are
+                // stale. The islands' claim versions change in the same save as the moved rows (the version is a concurrency token,
+                // so a writer of the same island in between makes the save conflict and the claim re-runs below). An island with no
+                // state row yet gets one.
                 var worldIds = toClaim.Select(s => s.WorldId).Distinct().ToList();
-                foreach (var state in await worldDb.WorldClaimStates
+                var islands = toClaim.Select(s => (s.WorldId, s.IslandId)).Distinct().ToList();
+                var states = (await worldDb.WorldClaimStates
                     .Where(s => worldIds.Contains(s.WorldId))
                     .ToListAsync(cancellationToken).ConfigureAwait(false))
+                    .ToDictionary(s => (s.WorldId, s.IslandId));
+                foreach (var island in islands)
                 {
-                    state.Version = Guid.NewGuid();
+                    if (states.TryGetValue(island, out var state))
+                    {
+                        state.Version = Guid.NewGuid();
+                    }
+                    else
+                    {
+                        worldDb.WorldClaimStates.Add(new WorldClaimStateEntity { WorldId = island.WorldId, IslandId = island.IslandId, Version = Guid.NewGuid() });
+                    }
                 }
 
                 await worldDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

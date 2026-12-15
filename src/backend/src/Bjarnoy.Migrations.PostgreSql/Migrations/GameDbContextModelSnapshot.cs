@@ -2018,6 +2018,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<double>("RateWood")
                         .HasColumnType("double precision");
 
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("SettledAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2618,11 +2621,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("WorldId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
-                    b.HasKey("WorldId");
+                    b.HasKey("WorldId", "IslandId");
 
                     b.ToTable("world_claim_state", (string)null);
                 });

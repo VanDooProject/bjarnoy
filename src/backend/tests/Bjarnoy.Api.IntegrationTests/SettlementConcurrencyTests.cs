@@ -39,7 +39,14 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         await _baseFactory.MigrateAsync(Ct);
         _factory = _baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
-                services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(_injector))));
+            {
+                services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(_injector));
+
+                // The competing write runs from inside the first request, while that request holds the settlement's turn
+                // in SettlementWriteGate: it stands in for a write from another API instance, which the gate never sees,
+                // so this instance's gate must let it through (or the two would wait on each other).
+                services.AddSingleton(SettlementWriteGate.PassThrough());
+            }));
     }
 
     public async ValueTask DisposeAsync()

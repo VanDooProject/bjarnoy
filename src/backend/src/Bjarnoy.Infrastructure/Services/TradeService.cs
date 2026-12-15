@@ -293,16 +293,14 @@ public sealed class TradeService(
         var now = settlement.World.ToClock().ToGameTime(_timeProvider.GetUtcNow());
         var domainSettlement = settlement.ToDomain();
 
-        // ExpiresAt is filtered client-side (a leftover from SQLite
-        // support; can move into SQL) after fetching
-        // everything else that's cheap to express in SQL.
-        var openOffers = (await _dbContext.TradeOffers
+        // The offers are only read (the endpoint maps them to a response), so untracked.
+        var openOffers = await _dbContext.TradeOffers
+            .AsNoTracking()
             .Where(o => o.WorldId == settlement.WorldId
                 && o.State == TradeOfferState.Open
-                && o.PosterSettlementId != settlementId)
-            .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Where(o => o.ExpiresAt > now)
-            .ToList();
+                && o.PosterSettlementId != settlementId
+                && o.ExpiresAt > now)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         if (openOffers.Count == 0)
         {
@@ -587,7 +585,7 @@ public sealed class TradeService(
 
         var now = session.Now;
 
-        // ExpiresAt is filtered client-side — see the same note in ListBoardAsync.
+        // ExpiresAt is filtered client-side here (ListBoardAsync filters it in SQL).
         var overdue = open.Where(o => o.ExpiresAt <= now).ToList();
         if (overdue.Count == 0)
         {

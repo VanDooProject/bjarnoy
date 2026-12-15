@@ -46,7 +46,9 @@ public static class SettlementEndpoints
 
         worlds.MapGet("/{worldId:guid}/settlements", ListForWorld)
             .WithName("ListWorldSettlements")
-            .WithSummary("Lists this caller's own settlements plus every rival settlement they have explored.")
+            .WithSummary(
+                "Lists this caller's own settlements plus every rival settlement they have explored. " +
+                "Optional islands (comma-separated island ids, at most 256; more or a malformed id is a 400) narrows the rivals to those islands the caller has seen; absent means every seen island. Own settlements are always listed.")
             .RequireCallerRealm();
 
         var settlements = app.MapGroup("/api/v1/settlements")
@@ -298,7 +300,7 @@ public static class SettlementEndpoints
         IReadOnlyList<PlacedBuildingResponse> buildings =
             [.. visibleBuildings.Select(b => PlacedBuildingResponse.From(b.ToPlacedBuilding()))];
 
-        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, time.GetUtcNow(), cancellationToken);
+        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, cancellationToken);
 
         return TypedResults.Ok(new SettlementViewResponse(
             entity.Id,
@@ -325,8 +327,9 @@ public static class SettlementEndpoints
     /// towers (<see cref="ExploredAreaService"/>, <see cref="RivalVisibility"/>) — what their own fog mask/world map already shows them.
     /// A listed rival's summary is complete; its <c>LabelQ</c>/<c>LabelR</c> say which visible hex to label it on.
     /// </summary>
-    private static async Task<Ok<IReadOnlyList<SettlementSummary>>> ListForWorld(
+    private static async Task<Results<Ok<IReadOnlyList<SettlementSummary>>, ValidationProblem>> ListForWorld(
         Guid worldId,
+        string? islands,
         HttpContext httpContext,
         SettlementService settlements,
         ExploredAreaService exploredArea,
@@ -335,6 +338,11 @@ public static class SettlementEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
+        if (IslandScope.TryParse(islands, out var requested) is { } invalid)
+        {
+            return invalid;
+        }
+
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
         if (realm.Outcome != CallerRealmOutcome.Resolved)
         {
@@ -349,18 +357,25 @@ public static class SettlementEndpoints
 
         var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
 
-        var entities = await settlements.GetForWorldAsync(worldId, cancellationToken);
+        // The caller's own settlements, plus the others on the seen islands asked for (own ones among them are not read twice).
+        var onIslands = await IslandScope.VisibleAsync(requested, area, exploredArea, cancellationToken);
+        var own = await settlements.GetOwnForWorldAsync(worldId, realm.OwnerId, callerUserId, cancellationToken);
+        var ownIds = own.Select(s => s.Id).ToHashSet();
+        var entities = new List<SettlementEntity>([.. own, .. (await settlements.GetOnIslandsAsync(worldId, onIslands, cancellationToken)).Where(s => !ownIds.Contains(s.Id))]);
+        entities.Sort((a, b) => a.Id.CompareTo(b.Id));
 
         bool IsMine(SettlementEntity s) => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId);
 
         var giants = await WorldGiants.IndexAsync(db, worldId, cancellationToken);
-        var resolved = await PlayerRealms.ResolveWorldAsync(
-            db, worldId, await PlayerRealms.GameNowAsync(db, worldId, time.GetUtcNow(), cancellationToken), giants, cancellationToken: cancellationToken);
+        // The realms of the listed settlements only: those of the islands they stand on.
+        var resolved = await PlayerRealms.ResolveIslandsAsync(
+            db, worldId, [.. entities.Select(s => s.IslandId).Distinct()],
+            await PlayerRealms.GameNowAsync(db, worldId, time.GetUtcNow(), cancellationToken), giants, cancellationToken: cancellationToken);
         var sights = await RivalVisibility.ForAsync(exploredArea, area, entities, IsMine, withLabels: true, resolved.Realms, cancellationToken);
         var labelHexOf = sights.ToDictionary(sight => sight.Settlement.Id, sight => sight.LabelHex!.Value);
 
         // Every visible longhouse stays (the map draws them), each under its linked realm's name.
-        var labels = LinkedRealmNames.For(entities, resolved, giants);
+        var labels = await LinkedRealmNames.ForAsync(db, entities, cancellationToken);
 
         var relationOf = await SettlementRelations.ForCallerAsync(db, worldId, callerUserId, IsMine, cancellationToken);
 

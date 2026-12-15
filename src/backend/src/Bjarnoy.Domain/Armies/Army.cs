@@ -120,11 +120,50 @@ public sealed partial record Army
     /// </summary>
     public required Guid? SettlementId { get; init; }
 
+    /// <summary>
+    /// The hexes this army's routes run between (<see cref="HexArea.ForRoutesAmong"/>): its home spot, the hexes of its current movement
+    /// (both legs), the spot it guests at and the building or camp it was sent at.
+    /// </summary>
+    public IEnumerable<HexCoord> RoutePoints()
+    {
+        yield return HomeSpot;
+        switch (Location)
+        {
+            case ArmyLocation.InTransit { Movement: var movement }:
+                foreach (var hex in movement.Path.Concat(movement.ReturnPath))
+                {
+                    yield return hex;
+                }
+
+                break;
+            case ArmyLocation.Supporting { Spot: var spot }:
+                yield return spot;
+                break;
+        }
+
+        if (TargetBuildingCoord is { } building)
+        {
+            yield return building;
+        }
+
+        if (TargetCampCoord is { } camp)
+        {
+            yield return camp;
+        }
+    }
+
     /// <summary>Whether this army has a home settlement to return to (<see cref="SettlementId"/> is set).</summary>
     public bool HasHome => SettlementId is not null;
 
     /// <summary>The hex this army returns to: its <see cref="HomeSpot"/>, or <see langword="null"/> for an army without a home.</summary>
     public HexCoord? Home => HasHome ? HomeSpot : null;
+
+    /// <summary>
+    /// The hex an attack on the settlement centred on <paramref name="defenderCentre"/> is fought on: a land army fights at the
+    /// target's centre, a fleet at the building it was sent at (<see cref="TargetBuildingCoord"/>).
+    /// </summary>
+    public HexCoord FightHex(HexCoord defenderCentre) =>
+        IsFleet && TargetBuildingCoord is { } buildingHex ? buildingHex : defenderCentre;
 
     /// <summary>
     /// The garrison spot of <see cref="SettlementId"/> this army leaves from and returns to (and folds into when it arrives):
@@ -1008,7 +1047,7 @@ public sealed partial record Army
         // Who holds the fight hex decides which stat each side fights with (docs/design/combat.md): a land army fights at the target's
         // centre, a fleet at the building it was sent at. Without a territory lookup (the simulator) the defender holds its own centre,
         // and only a tower connected to a longhouse (ConnectedRealm) adds its defence bonus; a cut-off one claims and defends nothing.
-        var fightHex = army.IsFleet && army.TargetBuildingCoord is { } buildingHex ? buildingHex : settledDefender.Centre;
+        var fightHex = army.FightHex(settledDefender.Centre);
         var ground = groundAt?.Invoke(fightHex) ?? new FightGround(
             FightHolder.Defender,
             BuildingCatalogue.TowerDefenseBonusPercent(
