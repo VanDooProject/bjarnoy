@@ -250,8 +250,8 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     await mockConversations(page);
     await page.goto('/settlement?messages=direct-halla');
     const dialog = page.getByTestId('messages-modal');
-    await dialog.locator('.report-link').first().click();
-    const nested = page.locator('.nested-dialog');
+    await dialog.getByRole('button', { name: 'Report', exact: true }).first().click();
+    const nested = page.getByRole('dialog', { name: 'Report message' });
     await expect(nested).toBeVisible();
     // A see-through colour computes to rgba(...); an opaque one to rgb(...).
     expect(await nested.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
