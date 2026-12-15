@@ -6,6 +6,8 @@ for the GPU it is plain RGBA, 4 bytes per pixel, so every 2048 × 2048 page
 costs **16 MiB** of memory, however well it compressed. This doc says what
 loads when, what it costs, and the settings that decide it.
 
+The rules for new code that follow from these measurements are in `docs/tech/performance-rules.md`.
+
 ## What the atlases cost
 
 Measured from the vendored `bg_assets_hextile` atlas (pinned at `c70ef8f`):
