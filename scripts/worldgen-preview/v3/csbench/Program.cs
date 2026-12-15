@@ -8,8 +8,12 @@ var specs = new (int seed, int radius, int[] idx)[]
     (676522584, 4000, new[] { 904 }),
 };
 var p = new V3Params();
+int onlySpec = int.Parse(Environment.GetEnvironmentVariable("ONLY") ?? "-1");
+int specNo = -1;
 foreach (var (seed, radius, idxs) in specs)
 {
+    specNo++;
+    if (onlySpec >= 0 && specNo != onlySpec) continue;
     var sw0 = Stopwatch.StartNew();
     var options = WorldGenerationOptions.ForSeed(seed) with { Radius = radius, GenerationVersion = 2 };
     var world = new WorldGenerator(options).Generate();
@@ -32,6 +36,7 @@ foreach (var (seed, radius, idxs) in specs)
             times.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         }
         times.Sort();
+        if (Prof.On) { Prof.T.Clear(); for (int k = 0; k < 5; k++) Gen.GenerateV3(isl, p); Console.WriteLine($"  prof idx={idx} (avg of 5, ms): " + string.Join(" ", Prof.T.Select(kv => $"{kv.Key}={kv.Value / 5:F2}"))); }
 
         var bogCnt = new int[3];
         long bogChk = 0;

@@ -26,6 +26,7 @@ public static class Rivers
             step[i] = 1 + (isl.Terrain[i] == Terrain.Mountain ? p.MountainCost : 0) + shore + 0.5 * U.Hash2(isl.Q[i], isl.R[i], isl.Seed + 53);
         }
 
+        long pt0 = Prof.Start();
         // mouths
         var cand = new List<(int c, int a, double score)>();
         for (int c = 0; c < n; c++)
@@ -50,6 +51,7 @@ public static class Rivers
             if (every) outlets.Add(new Outlet { C = k.c, A = k.a, Group = -1 });
         }
 
+        Prof.End("r.step+mouths", pt0); pt0 = Prof.Start();
         // sea cost
         var dist = new double[n];
         Array.Fill(dist, inf);
@@ -69,8 +71,10 @@ public static class Rivers
             }
         }
 
+        Prof.End("r.seadijkstra", pt0); pt0 = Prof.Start();
         // lake ports
-        var lakeOfTile = new Dictionary<int, int>();
+        var lakeOfTile = new int[n];
+        Array.Fill(lakeOfTile, -1);
         for (int k = 0; k < lakes.Count; k++) foreach (int t in lakes[k].Tiles) lakeOfTile[t] = k;
         var ports = new List<Port>[lakes.Count];
         for (int k = 0; k < lakes.Count; k++) ports[k] = new List<Port>();
@@ -80,7 +84,7 @@ public static class Rivers
             for (int d = 0; d < 6; d++)
             {
                 int lt = nb(sh, (d + 3) % 6);
-                if (lt < 0 || !lakeOfTile.ContainsKey(lt)) continue;
+                if (lt < 0 || lakeOfTile[lt] < 0) continue;
                 var creek = new List<int> { sh };
                 int t = nb(sh, d);
                 while (t >= 0 && bog.TryGet(t, out var bk) && bk == 0) { creek.Add(t); t = nb(t, d); }
@@ -100,21 +104,27 @@ public static class Rivers
             }
         }
 
+        Prof.End("r.ports", pt0);
         // network state
-        var riverNext = new Dictionary<int, int>();
-        var flow = new Dictionary<int, int>();
-        var inflows = new Dictionary<int, int>();
-        var occupied = new OSet();
-        var noJoin = new HashSet<int>();
-        var tileGroup = new Dictionary<int, int>();
+        const int NONE = int.MinValue;
+        var rnArr = new int[n]; Array.Fill(rnArr, NONE);
+        var rnOrder = new List<int>();
+        var flArr = new int[n]; var flHas = new bool[n];
+        var flOrder = new List<int>();
+        void SetRN(int t, int v) { if (rnArr[t] == NONE) rnOrder.Add(t); rnArr[t] = v; }
+        void AddFl(int t, int k) { if (!flHas[t]) { flHas[t] = true; flOrder.Add(t); } flArr[t] += k; }
+        var inflows = new int[n];
+        var occupied = new OSet(n);
+        var noJoin = new bool[n];
+        var tileGroup = new int[n]; Array.Fill(tileGroup, -1);
         var parent = new List<int>();
         var groupSprings = new List<int>();
         int NewGroup() { parent.Add(-1); groupSprings.Add(0); return parent.Count - 1; }
         int Root(int g) { while (parent[g] >= 0) g = parent[g]; return g; }
-        var lakeGroup = lakes.Select(_ => NewGroup()).ToList();
+        var lakeGroup = new List<int>(); for (int L = 0; L < lakes.Count; L++) lakeGroup.Add(NewGroup());
         var groupLake = new Dictionary<int, int>();
         for (int L = 0; L < lakeGroup.Count; L++) groupLake[lakeGroup[L]] = L;
-        var lakeIn = lakes.Select(_ => new List<int>()).ToList();
+        var lakeIn = new List<List<int>>(); for (int L = 0; L < lakes.Count; L++) lakeIn.Add(new List<int>());
         var lakeSprings = new int[lakes.Count];
         var lakeSink = new bool[lakes.Count];
         var lakeDone = new bool[lakes.Count];
@@ -122,32 +132,42 @@ public static class Rivers
         var mouths = new List<int>();
         var creekEntries = new List<(int o, int o2)>();
 
-        var reserved = new Dictionary<int, int>();
+        var reserved = new int[n]; Array.Fill(reserved, -1);
         var lakeOut = new Port[lakes.Count];
-        bool NearMoss(int t)
-        {
-            for (int e = 0; e < 6; e++) { int k = nb(t, e); if (k >= 0 && bog.Has(k)) return true; }
-            return false;
-        }
+        var mossN = new short[n];
+        foreach (int b0 in bog.Keys) for (int e = 0; e < 6; e++) { int k = nb(b0, e); if (k >= 0) mossN[k]++; }
+        bool NearMoss(int t) => mossN[t] > 0;
         var occN = new short[n];
+        var n2 = new short[n]; // number of neighbours with occN > 0
         void OccAdd(int t)
         {
-            if (occupied.Has(t)) return;
-            occupied.Add(t);
-            for (int e = 0; e < 6; e++) { int k = nb(t, e); if (k >= 0) occN[k]++; }
+            if (!occupied.Add(t)) return;
+            for (int e = 0; e < 6; e++)
+            {
+                int k = nb(t, e);
+                if (k >= 0 && ++occN[k] == 1)
+                    for (int f = 0; f < 6; f++) { int m = nb(k, f); if (m >= 0) n2[m]++; }
+            }
         }
         void OccDel(int t)
         {
             if (!occupied.Remove(t)) return;
-            for (int e = 0; e < 6; e++) { int k = nb(t, e); if (k >= 0) occN[k]--; }
+            for (int e = 0; e < 6; e++)
+            {
+                int k = nb(t, e);
+                if (k >= 0 && --occN[k] == 0)
+                    for (int f = 0; f < 6; f++) { int m = nb(k, f); if (m >= 0) n2[m]--; }
+            }
         }
         bool BesideRiver(int t) => occN[t] > 0;
+        var padAdd = new List<int>();
 
         bool PadPort(Port pt, bool dry)
         {
-            var add = new List<int>();
-            if (pt.Creek.Any(c => occupied.Has(c))) return false;
-            foreach (int c in pt.Creek)
+            var add = padAdd; add.Clear();
+            var creek = pt.Creek;
+            foreach (int c in creek) if (occupied.Has(c)) return false;
+            foreach (int c in creek)
                 for (int e = 0; e < 6; e++)
                 {
                     int k = nb(c, e);
@@ -155,7 +175,7 @@ public static class Rivers
                     if (k < 0) return false;
                     if (bog.Has(k))
                     {
-                        if (bog[k] == 0 && occupied.Has(k) && !pt.Creek.Contains(k)) return false;
+                        if (bog[k] == 0 && occupied.Has(k) && !creek.Contains(k)) return false;
                         continue;
                     }
                     if ((isl.Terrain[k] != Terrain.Grass && isl.Terrain[k] != Terrain.Forest) || isl.Coastal[k] != 0 || occupied.Has(k) || k == pt.O2) return false;
@@ -166,15 +186,19 @@ public static class Rivers
                     }
                     add.Add(k);
                 }
-            foreach (int c in pt.Creek)
+            foreach (int c in creek)
                 for (int e = 0; e < 6; e++)
                 {
                     int k = nb(c, e);
-                    if (k >= 0 && occupied.Has(k) && !lakeOfTile.ContainsKey(k)) return false;
+                    if (k >= 0 && occupied.Has(k) && lakeOfTile[k] < 0) return false;
                 }
             if (BesideRiver(pt.O) || occupied.Has(pt.O) || occupied.Has(pt.O2)) return false;
             if (!dry)
-                foreach (int k in add) { bog.Set(k, 0); step[k] = inf; }
+                foreach (int k in add)
+                {
+                    if (!bog.Has(k)) for (int e = 0; e < 6; e++) { int m = nb(k, e); if (m >= 0) mossN[m]++; }
+                    bog.Set(k, 0); step[k] = inf;
+                }
             return true;
         }
 
@@ -182,8 +206,8 @@ public static class Rivers
         {
             for (int guard = 0; guard < n && t >= 0; guard++)
             {
-                flow[t] = (flow.TryGetValue(t, out var f) ? f : 0) + k;
-                t = riverNext.TryGetValue(t, out var nx) ? nx : -1;
+                AddFl(t, k);
+                t = rnArr[t] == NONE ? -1 : rnArr[t];
             }
         }
         void CommitPath(List<int> path, int group)
@@ -193,45 +217,59 @@ public static class Rivers
                 int t = path[k];
                 OccAdd(t);
                 tileGroup[t] = group;
-                if (k + 1 < path.Count) riverNext[t] = path[k + 1];
+                if (k + 1 < path.Count) SetRN(t, path[k + 1]);
             }
         }
-        bool Near2(int t)
-        {
-            for (int e = 0; e < 6; e++) { int k = nb(t, e); if (k >= 0 && BesideRiver(k)) return true; }
-            return false;
-        }
-        var portEnds = new HashSet<int>();
-        foreach (var list in ports) foreach (var pt in list) portEnds.Add(pt.O2);
-        bool IsPortEnd(int t) => portEnds.Contains(t);
+        bool Near2(int t) => n2[t] > 0;
+        var portEnds = new bool[n];
+        foreach (var list in ports) foreach (var pt in list) portEnds[pt.O2] = true;
+        bool IsPortEnd(int t) => portEnds[t];
 
-        (Dictionary<int, double> cost, Dictionary<int, int> from) Explore(int src, HashSet<int> closed, int ownLake, int reach)
+        var closedArr = new bool[n];
+        var exCost = new double[n];
+        var exFrom = new int[n];
+        var exMark = new int[n];
+        int exEpoch = 0;
+        var exHeap = new MinHeap();
+        var nbA = isl.Nb;
+
+        void Explore(int src, int ownLake, int reach)
         {
-            var cost = new Dictionary<int, double> { [src] = 0 };
-            var from = new Dictionary<int, int>();
-            var heap = new MinHeap();
+            long e0 = Prof.Start();
+            int ep = ++exEpoch;
+            var heap = exHeap; heap.Clear();
+            var stepL = step; var occN_ = occN; var n2_ = n2; var mossN_ = mossN; var occ = occupied; var res = reserved; var pe = portEnds; var cl = closedArr;
+            var cst = exCost; var frm = exFrom; var mk = exMark;
+            double edge = p.BogEdgeCost, gap = p.RiverGapCost;
+            mk[src] = ep; cst[src] = 0; frm[src] = -2;
             heap.Push(0, src);
             int expanded = 0;
+            double maxCost = p.ExploreCost * reach; long maxExp = (long)p.RouteBudget * reach;
             while (heap.Size > 0)
             {
                 int i = heap.Pop();
-                double ci = cost[i];
-                if (ci > p.ExploreCost * reach || ++expanded > p.RouteBudget * reach) break;
-                if (i != src && BesideRiver(i)) continue;
+                double ci = cst[i];
+                if (ci > maxCost || ++expanded > maxExp) break;
+                if (i != src && occN_[i] > 0) continue;
+                int bi = i * 6;
                 for (int d = 0; d < 6; d++)
                 {
-                    int j = nb(i, d);
-                    if (j < 0 || closed.Contains(j) || occupied.Has(j) || !double.IsFinite(step[j])) continue;
-                    if (reserved.TryGetValue(j, out var rl) && rl != ownLake && !IsPortEnd(j)) continue;
-                    double v = ci + step[j] + (NearMoss(j) ? p.BogEdgeCost : 0) + (Near2(j) ? p.RiverGapCost : 0);
-                    if (v < (cost.TryGetValue(j, out var cj) ? cj : inf))
+                    int j = nbA[bi + d];
+                    if (j < 0 || cl[j] || occ.Has(j)) continue;
+                    double sj = stepL[j];
+                    if (!double.IsFinite(sj)) continue;
+                    int rl = res[j];
+                    if (rl >= 0 && rl != ownLake && !pe[j]) continue;
+                    double v = ci + sj + (mossN_[j] > 0 ? edge : 0) + (n2_[j] > 0 ? gap : 0);
+                    if (v < (mk[j] == ep ? cst[j] : inf))
                     {
-                        cost[j] = v; from[j] = i; heap.Push(v, j);
+                        mk[j] = ep; cst[j] = v; frm[j] = i; heap.Push(v, j);
                     }
                 }
             }
-            return (cost, from);
+            Prof.End("r.explore", e0);
         }
+        bool HasCost(int j) => exMark[j] == exEpoch;
 
         int DirOf(int a, int b)
         {
@@ -240,9 +278,15 @@ public static class Rivers
         }
         int At(List<int> l, int i) => i >= 0 && i < l.Count ? l[i] : UNDEF;
 
-        List<int> MeanderPath(List<int> path, HashSet<int> closed, int ownLake, int joinAt)
+        var curSt = new Stamp(n);
+        var posSt = new Stamp(n);
+        var posVal = new int[n];
+        List<int> MeanderPath(List<int> path, int ownLake, int joinAt)
         {
+            long m0 = Prof.Start();
+            try {
             var cur = path;
+            curSt.Clear(); foreach (int x in cur) curSt.Add(x);
             for (int pass = 0; pass < p.MeanderPasses; pass++)
             {
                 int side = U.Hash2(cur[0], pass, isl.Seed + 171) < 0.5 ? 1 : -1;
@@ -265,8 +309,8 @@ public static class Rivers
                     for (int k = 0; k < seq.Length - 1 && ok; k++)
                     {
                         t = nb(t, seq[k]);
-                        if (t < 0 || !double.IsFinite(step[t]) || occupied.Has(t) || closed.Contains(t) || BesideRiver(t) || cur.Contains(t)) ok = false;
-                        else if (reserved.TryGetValue(t, out var rl) && rl != ownLake) ok = false;
+                        if (t < 0 || !double.IsFinite(step[t]) || occupied.Has(t) || closedArr[t] || BesideRiver(t) || curSt.Has(t)) ok = false;
+                        else if (reserved[t] >= 0 && reserved[t] != ownLake) ok = false;
                         tiles.Add(t);
                     }
                     if (ok && nb(t, seq[^1]) != At(cur, start + span)) ok = false;
@@ -276,16 +320,18 @@ public static class Rivers
                         for (int x = 0; x < start + 1; x++) next.Add(cur[x]);
                         next.AddRange(tiles);
                         for (int x = start + span; x < cur.Count; x++) next.Add(cur[x]);
-                        var pos = new Dictionary<int, int>();
-                        for (int k = 0; k < next.Count; k++) pos[next[k]] = k;
+                        posSt.Clear();
+                        for (int k = 0; k < next.Count; k++) { posSt.Add(next[k]); posVal[next[k]] = k; }
                         for (int k = start + 1; k <= start + tiles.Count && ok; k++)
                             for (int e = 0; e < 6; e++)
                             {
-                                if (pos.TryGetValue(nb(next[k], e), out var q) && Math.Abs(q - k) > 1) ok = false;
+                                int nn = nb(next[k], e);
+                                if (nn >= 0 && posSt.Has(nn) && Math.Abs(posVal[nn] - k) > 1) ok = false;
                             }
                         if (ok)
                         {
                             cur = next;
+                            curSt.Clear(); foreach (int x in cur) curSt.Add(x);
                             side = -side;
                             i = start + tiles.Count + 1 + p.MeanderGap;
                             continue;
@@ -295,12 +341,19 @@ public static class Rivers
                 }
             }
             return cur;
+            } finally { Prof.End("r.meander", m0); }
         }
 
         Target RouteSource(int src, int k, List<int> prefix, bool allowLake, int ownLake, int reach = 1)
         {
-            var closed = new HashSet<int>(prefix);
-            var (cost, from) = Explore(src, closed, ownLake, reach);
+            foreach (int x in prefix) closedArr[x] = true;
+            try { return RouteSourceInner(src, k, prefix, allowLake, ownLake, reach); }
+            finally { foreach (int x in prefix) closedArr[x] = false; }
+        }
+
+        Target RouteSourceInner(int src, int k, List<int> prefix, bool allowLake, int ownLake, int reach)
+        {
+            Explore(src, ownLake, reach);
             var T = new List<Target>();
             foreach (var o in outlets)
             {
@@ -308,25 +361,34 @@ public static class Rivers
                 bool near = false;
                 foreach (int m in mouths) if (HD(m, o.C) < p.MouthSpacing) { near = true; break; }
                 if (near) continue;
-                if (!cost.TryGetValue(o.A, out var c) || (o.A != src && BesideRiver(o.A))) continue;
-                T.Add(new Target { Kind = 0, O = o, Est = c + p.MouthPenalty, Goal = o.A, JoinAt = -1 });
+                if (!HasCost(o.A) || (o.A != src && BesideRiver(o.A))) continue;
+                T.Add(new Target { Kind = 0, O = o, Est = exCost[o.A] + p.MouthPenalty, Goal = o.A, JoinAt = -1 });
             }
-            foreach (int r in occupied.Items())
+            long j0 = Prof.Start();
+            var occRaw = occupied.Raw;
+            double distSrc = dist[src];
+            for (int oi = 0; oi < occRaw.Count; oi++)
             {
-                if (noJoin.Contains(r) || bog.Has(r) || (inflows.TryGetValue(r, out var inf0) ? inf0 : 0) >= 1 || !(dist[r] < dist[src])) continue;
-                if (!tileGroup.TryGetValue(r, out var g) || groupSprings[Root(g)] + k > p.DeltaCap) continue;
+                int r = occRaw[oi];
+                if (r < 0) continue;
+                if (noJoin[r] || bog.Has(r) || inflows[r] >= 1 || !(dist[r] < distSrc)) continue;
+                int g = tileGroup[r];
+                if (g < 0 || groupSprings[Root(g)] + k > p.DeltaCap) continue;
                 int best = -1; double bestC = inf;
                 for (int e = 0; e < 6; e++)
                 {
                     int m = nb(r, e);
-                    if (m < 0 || !cost.TryGetValue(m, out var c) || c >= bestC) continue;
+                    if (m < 0 || !HasCost(m)) continue;
+                    double c = exCost[m];
+                    if (c >= bestC) continue;
                     bool others = false;
-                    int rn = riverNext.TryGetValue(r, out var rnv) ? rnv : UNDEF;
+                    int rn = rnArr[r] == NONE ? UNDEF : rnArr[r];
                     for (int f = 0; f < 6; f++)
                     {
                         int q = nb(m, f);
-                        int qn = riverNext.TryGetValue(q >= 0 ? q : -999999, out var qnv) ? qnv : UNDEF;
-                        if (q >= 0 && occupied.Has(q) && q != r && q != rn && qn != r) others = true;
+                        if (q < 0 || !occupied.Has(q) || q == r || q == rn) continue;
+                        int qn = rnArr[q] == NONE ? UNDEF : rnArr[q];
+                        if (qn != r) others = true;
                     }
                     if (others) continue;
                     bestC = c; best = m;
@@ -334,6 +396,7 @@ public static class Rivers
                 if (best < 0) continue;
                 T.Add(new Target { Kind = 1, R = r, Est = bestC - p.JoinBonus, Goal = best, JoinAt = r });
             }
+            Prof.End("r.joincand", j0); j0 = Prof.Start();
             if (allowLake)
             {
                 for (int L = 0; L < lakes.Count; L++)
@@ -341,36 +404,48 @@ public static class Rivers
                     if (lakeDone[L] || lakeSprings[L] + k > p.DeltaCap) continue;
                     foreach (var pt in ports[L])
                     {
-                        if (pt.Used || pt == lakeOut[L] || !(dist[pt.O2] < dist[src])) continue;
+                        if (pt.Used || pt == lakeOut[L] || !(dist[pt.O2] < distSrc)) continue;
                         bool res = false;
-                        foreach (int x in pt.Creek) if (reserved.ContainsKey(x)) res = true;
-                        if (reserved.ContainsKey(pt.O)) res = true;
+                        foreach (int x in pt.Creek) if (reserved[x] >= 0) res = true;
+                        if (reserved[pt.O] >= 0) res = true;
                         if (res) continue;
                         var held = lakeOut[L];
-                        if (held != null && pt.Creek.Any(c => held.Creek.Any(h => h == c || HD(h, c) <= 1))) continue;
-                        if (!cost.TryGetValue(pt.O2, out var c2) || (from.TryGetValue(pt.O2, out var fr) && fr == pt.O) || BesideRiver(pt.O2)) continue;
+                        if (held != null)
+                        {
+                            bool near = false;
+                            foreach (int c in pt.Creek)
+                            {
+                                foreach (int h in held.Creek) if (h == c || HD(h, c) <= 1) { near = true; break; }
+                                if (near) break;
+                            }
+                            if (near) continue;
+                        }
+                        if (!HasCost(pt.O2) || exFrom[pt.O2] == pt.O || BesideRiver(pt.O2)) continue;
+                        double c2 = exCost[pt.O2];
                         if (!PadPort(pt, true)) continue;
                         T.Add(new Target { Kind = 2, Pt = pt, Est = c2 - p.LakeBonus, Goal = pt.O2, JoinAt = -1 });
                     }
                 }
             }
+            Prof.End("r.lakecand", j0);
             U.StableSort(T, (u, v) => U.Cmp(u.Est - v.Est));
             int take = Math.Min(T.Count, p.RouteTries);
             for (int ti = 0; ti < take; ti++)
             {
                 var t = T[ti];
                 int goal = t.Goal; int joinAt = t.JoinAt;
-                var tc = new HashSet<int>(closed);
-                if (t.Kind == 2) tc.Add(t.Pt.O);
                 var bse = new List<int> { goal };
                 for (int x = goal; x != src;)
                 {
-                    x = from[x];
+                    x = exFrom[x];
                     bse.Add(x);
                 }
                 bse.Reverse();
                 if (t.Kind == 2 && bse.Contains(t.Pt.O)) continue;
-                var path = MeanderPath(bse, tc, ownLake, joinAt);
+                bool markedO = false;
+                if (t.Kind == 2 && !closedArr[t.Pt.O]) { closedArr[t.Pt.O] = true; markedO = true; }
+                var path = MeanderPath(bse, ownLake, joinAt);
+                if (markedO) closedArr[t.Pt.O] = false;
                 if (t.Kind == 0)
                 {
                     int g = NewGroup();
@@ -378,22 +453,22 @@ public static class Rivers
                     groupSprings[g] = k;
                     var pc = new List<int>(path) { t.O.C };
                     CommitPath(pc, g);
-                    riverNext[t.O.C] = -1;
-                    noJoin.Add(t.O.C);
-                    noJoin.Add(t.O.A);
+                    SetRN(t.O.C, -1);
+                    noJoin[t.O.C] = true;
+                    noJoin[t.O.A] = true;
                     mouths.Add(t.O.C);
-                    foreach (int x in pc) flow[x] = (flow.TryGetValue(x, out var f0) ? f0 : 0) + k;
+                    foreach (int x in pc) AddFl(x, k);
                     return t;
                 }
                 if (t.Kind == 1)
                 {
                     int g = Root(tileGroup[t.R]);
                     CommitPath(path, g);
-                    riverNext[path[^1]] = t.R;
-                    inflows[t.R] = (inflows.TryGetValue(t.R, out var iv) ? iv : 0) + 1;
+                    SetRN(path[^1], t.R);
+                    inflows[t.R]++;
                     groupSprings[g] += k;
                     if (groupLake.TryGetValue(g, out var gl) && !lakeDone[gl]) lakeSprings[gl] += k;
-                    foreach (int x in path) flow[x] = (flow.TryGetValue(x, out var f1) ? f1 : 0) + k;
+                    foreach (int x in path) AddFl(x, k);
                     AddFlow(t.R, k);
                     return t;
                 }
@@ -405,11 +480,11 @@ public static class Rivers
                 var full = new List<int>(path) { pt2.O };
                 full.AddRange(inward);
                 CommitPath(full, gg);
-                riverNext[pt2.Creek[0]] = pt2.Lt;
-                foreach (int x in full) noJoin.Add(x);
-                foreach (int x in pt2.Creek) noJoin.Add(x);
-                noJoin.Add(pt2.O2);
-                foreach (int x in full) flow[x] = (flow.TryGetValue(x, out var f2) ? f2 : 0) + k;
+                SetRN(pt2.Creek[0], pt2.Lt);
+                foreach (int x in full) noJoin[x] = true;
+                foreach (int x in pt2.Creek) noJoin[x] = true;
+                noJoin[pt2.O2] = true;
+                foreach (int x in full) AddFl(x, k);
                 lakeIn[pt2.Lake].Add(pt2.Lt);
                 lakeSprings[pt2.Lake] += k;
                 groupSprings[gg] += k;
@@ -421,8 +496,8 @@ public static class Rivers
                     {
                         if (q.Used || !double.IsFinite(dist[q.O2])) continue;
                         bool rs = false;
-                        foreach (int x in q.Creek) if (reserved.ContainsKey(x)) rs = true;
-                        if (reserved.ContainsKey(q.O) || reserved.ContainsKey(q.O2)) rs = true;
+                        foreach (int x in q.Creek) if (reserved[x] >= 0) rs = true;
+                        if (reserved[q.O] >= 0 || reserved[q.O2] >= 0) rs = true;
                         if (rs) continue;
                         if (!PadPort(q, true)) continue;
                         outs.Add(q);
@@ -453,6 +528,7 @@ public static class Rivers
             return null;
         }
 
+        pt0 = Prof.Start();
         // nodes upstream first
         var lakeDist = new double[lakes.Count];
         for (int L = 0; L < lakes.Count; L++)
@@ -479,7 +555,7 @@ public static class Rivers
                 var t = RouteSource(s, 1, new List<int>(), true, -1) ?? RouteSource(s, 1, new List<int>(), true, -1, 3);
                 if (t == null) continue;
                 starts.Add(s);
-                noJoin.Add(s);
+                noJoin[s] = true;
                 if (t.Kind == 2)
                 {
                     if (U.Hash2(isl.Q[s], isl.R[s], isl.Seed + 131) < p.SinkChance && lakeIn[t.Pt.Lake].Count == 1) lakeSink[t.Pt.Lake] = true;
@@ -493,14 +569,14 @@ public static class Rivers
             if (lakeSink[Lk])
             {
                 l.Role = Role.Sink;
-                foreach (int lt in lakeIn[Lk]) riverNext[lt] = -1;
+                foreach (int lt in lakeIn[Lk]) SetRN(lt, -1);
                 continue;
             }
             int at = l.Anchor;
             bool spawn = !hasIn && U.Hash2(isl.Q[at], isl.R[at], isl.Seed + 137) < p.SpawnChance;
             if (!hasIn && !spawn) { l.Role = Role.Still; continue; }
             int kk = hasIn ? lakeSprings[Lk] : 1;
-            foreach (var kv in reserved.ToList()) if (kv.Value == Lk) reserved.Remove(kv.Key);
+            for (int x = 0; x < n; x++) if (reserved[x] == Lk) reserved[x] = -1;
             var outs2 = ports[Lk].Where(pt => !pt.Used && double.IsFinite(dist[pt.O2])).ToList();
             U.StableSort(outs2, (u, v) =>
             {
@@ -527,12 +603,12 @@ public static class Rivers
                 parent[g] = tg;
                 var cp = new List<int>(prefix) { pt.O2 };
                 CommitPath(cp, g);
-                riverNext[pt.O] = pt.O2;
-                foreach (int lt in lakeIn[Lk]) if (lt != lo) riverNext[lt] = lo;
-                foreach (int x in prefix) flow[x] = (flow.TryGetValue(x, out var f3) ? f3 : 0) + kk;
-                flow[pt.O2] = flow.TryGetValue(pt.O2, out var f4) ? f4 : 0;
-                foreach (int x in prefix) noJoin.Add(x);
-                noJoin.Add(pt.O2);
+                SetRN(pt.O, pt.O2);
+                foreach (int lt in lakeIn[Lk]) if (lt != lo) SetRN(lt, lo);
+                foreach (int x in prefix) AddFl(x, kk);
+                AddFl(pt.O2, 0);
+                foreach (int x in prefix) noJoin[x] = true;
+                noJoin[pt.O2] = true;
                 l.Role = hasIn ? Role.River : Role.Spawn;
                 if (!hasIn) starts.Add(lo);
                 done = true;
@@ -541,26 +617,29 @@ public static class Rivers
             if (!done)
             {
                 l.Role = hasIn ? Role.Sink : Role.Still;
-                foreach (int lt in lakeIn[Lk]) riverNext[lt] = -1;
+                foreach (int lt in lakeIn[Lk]) SetRN(lt, -1);
             }
         }
 
         // width
-        var widen = new List<int>();
-        var shown = new Dictionary<int, int>(flow);
+        Prof.End("r.routeloop-total(nodes)", pt0);
+        var shArr = (int[])flArr.Clone();
+        var shHas = (bool[])flHas.Clone();
+        var shOrder = new List<int>(flOrder);
         void WideFrom(int t)
         {
             for (int guard = 0; guard < n && t >= 0; guard++)
             {
-                shown[t] = Math.Max(2, shown.TryGetValue(t, out var s) ? s : 0);
-                t = riverNext.TryGetValue(t, out var nx) ? nx : -1;
+                if (!shHas[t]) { shHas[t] = true; shOrder.Add(t); }
+                shArr[t] = Math.Max(2, shArr[t]);
+                t = rnArr[t] == NONE ? -1 : rnArr[t];
             }
         }
-        foreach (var e in creekEntries)
-        {
-            if ((flow.TryGetValue(e.o2, out var fv) ? fv : 0) < 2) widen.Add(e.o);
-            WideFrom(e.o);
-        }
+        foreach (var e in creekEntries) WideFrom(e.o);
+        var riverNext = new Dictionary<int, int>(rnOrder.Count);
+        foreach (int t in rnOrder) riverNext[t] = rnArr[t];
+        var shown = new Dictionary<int, int>(shOrder.Count);
+        foreach (int t in shOrder) shown[t] = shArr[t];
         return new GraphOut { RiverNext = riverNext, Flow = shown, Starts = starts, Mouths = mouths };
     }
 }

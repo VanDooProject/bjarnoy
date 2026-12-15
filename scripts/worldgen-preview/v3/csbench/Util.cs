@@ -1,38 +1,59 @@
 using Bjarnoy.Domain.World;
 namespace CsBench;
 
+/// <summary>Insertion-ordered set over tile indices 0..n-1 (JS Set semantics: delete + add moves to the end).</summary>
 public sealed class OSet
 {
-    private readonly Dictionary<int, int> _pos = new();
+    private readonly int[] _pos;
     private readonly List<int> _items = new();
-    public int Count => _pos.Count;
-    public bool Has(int x) => _pos.ContainsKey(x);
-    public bool Add(int x) { if (_pos.ContainsKey(x)) return false; _pos[x] = _items.Count; _items.Add(x); return true; }
-    public bool Remove(int x) { if (!_pos.Remove(x, out var p)) return false; _items[p] = -1; return true; }
-    public IEnumerable<int> Items() { for (int i = 0; i < _items.Count; i++) if (_items[i] >= 0) yield return _items[i]; }
-    public List<int> ToList() { var l = new List<int>(_pos.Count); for (int i = 0; i < _items.Count; i++) if (_items[i] >= 0) l.Add(_items[i]); return l; }
+    private int _count;
+    public OSet(int n) { _pos = new int[n]; Array.Fill(_pos, -1); }
+    public int Count => _count;
+    public bool Has(int x) => _pos[x] >= 0;
+    public bool Add(int x) { if (_pos[x] >= 0) return false; _pos[x] = _items.Count; _items.Add(x); _count++; return true; }
+    public bool Remove(int x) { int p = _pos[x]; if (p < 0) return false; _pos[x] = -1; _items[p] = -1; _count--; return true; }
+    /// <summary>Raw item list including -1 tombstones, in insertion order.</summary>
+    public List<int> Raw => _items;
 }
 
+/// <summary>Insertion-ordered map over tile indices 0..n-1 (keys are never removed).</summary>
 public sealed class OMap<TV>
 {
-    private readonly Dictionary<int, TV> _d = new();
+    private readonly TV[] _v;
+    private readonly int[] _idx;
     public readonly List<int> Keys = new();
-    public int Count => _d.Count;
-    public bool Has(int k) => _d.ContainsKey(k);
-    public bool TryGet(int k, out TV v) => _d.TryGetValue(k, out v);
-    public TV this[int k] => _d[k];
-    public void Set(int k, TV v) { if (!_d.ContainsKey(k)) Keys.Add(k); _d[k] = v; }
+    public OMap(int n) { _v = new TV[n]; _idx = new int[n]; Array.Fill(_idx, -1); }
+    public int Count => Keys.Count;
+    public bool Has(int k) => _idx[k] >= 0;
+    /// <summary>Position of the key in insertion order, or -1.</summary>
+    public int Order(int k) => _idx[k];
+    public bool TryGet(int k, out TV v) { v = _v[k]; return _idx[k] >= 0; }
+    public TV this[int k] => _v[k];
+    public void Set(int k, TV v) { if (_idx[k] < 0) { _idx[k] = Keys.Count; Keys.Add(k); } _v[k] = v; }
+}
+
+/// <summary>Epoch-stamped scratch membership over tile indices; Clear() is O(1).</summary>
+public sealed class Stamp
+{
+    private readonly int[] _a;
+    private int _cur = 1;
+    public Stamp(int n) { _a = new int[n]; }
+    public void Clear() { _cur++; }
+    public bool Has(int i) => i >= 0 && _a[i] == _cur;
+    public bool Add(int i) { if (_a[i] == _cur) return false; _a[i] = _cur; return true; }
 }
 
 public sealed class MinHeap
 {
-    private readonly List<double> k = new();
-    private readonly List<int> v = new();
-    public int Size => k.Count;
+    private double[] k = new double[64];
+    private int[] v = new int[64];
+    private int n;
+    public int Size => n;
+    public void Clear() { n = 0; }
     public void Push(double key, int val)
     {
-        k.Add(key); v.Add(val);
-        int i = k.Count - 1;
+        if (n == k.Length) { Array.Resize(ref k, n * 2); Array.Resize(ref v, n * 2); }
+        int i = n++;
         while (i > 0)
         {
             int p = (i - 1) >> 1;
@@ -45,16 +66,16 @@ public sealed class MinHeap
     public int Pop()
     {
         int top = v[0];
-        double lk = k[^1]; int lv = v[^1];
-        k.RemoveAt(k.Count - 1); v.RemoveAt(v.Count - 1);
-        if (k.Count > 0)
+        n--;
+        double lk = k[n]; int lv = v[n];
+        if (n > 0)
         {
             int i = 0;
             for (; ; )
             {
                 int c = 2 * i + 1;
-                if (c >= k.Count) break;
-                if (c + 1 < k.Count && (k[c + 1] < k[c] || (k[c + 1] == k[c] && v[c + 1] < v[c]))) c++;
+                if (c >= n) break;
+                if (c + 1 < n && (k[c + 1] < k[c] || (k[c + 1] == k[c] && v[c + 1] < v[c]))) c++;
                 if (lk < k[c] || (lk == k[c] && lv <= v[c])) break;
                 k[i] = k[c]; v[i] = v[c];
                 i = c;

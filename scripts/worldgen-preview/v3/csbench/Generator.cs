@@ -28,6 +28,14 @@ public sealed class IslandInput
     public byte[] Coastal;
     public int Seed;
     public int N => Q.Length;
+    public int MinQ, MinR, W, H;
+    public int[] Grid;
+    public int At(int q, int r)
+    {
+        int x = q - MinQ, y = r - MinR;
+        if ((uint)x >= (uint)W || (uint)y >= (uint)H) return -1;
+        return Grid[y * W + x];
+    }
 }
 
 public sealed class Result
@@ -38,6 +46,14 @@ public sealed class Result
     public OMap<byte> Bog; // 0 moss 1 lake 2 shore
     public List<V3Lake> Lakes;
     public List<int> Mouths;
+}
+
+public static class Prof
+{
+    public static readonly Dictionary<string,double> T = new();
+    public static bool On = Environment.GetEnvironmentVariable("PROF") == "1";
+    public static long Start() => On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+    public static void End(string k, long t0) { if (!On) return; double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; T[k] = T.GetValueOrDefault(k) + ms; }
 }
 
 public static class Gen
@@ -63,6 +79,16 @@ public static class Gen
                 if (index.TryGetValue(Key(tiles[i].q + DIRS[d][0], tiles[i].r + DIRS[d][1]), out var j)) isl.Nb[i * 6 + d] = j;
                 else isl.Coastal[i] = 1;
             }
+        int minQ = int.MaxValue, maxQ = int.MinValue, minR = int.MaxValue, maxR = int.MinValue;
+        for (int i = 0; i < n; i++)
+        {
+            minQ = Math.Min(minQ, isl.Q[i]); maxQ = Math.Max(maxQ, isl.Q[i]);
+            minR = Math.Min(minR, isl.R[i]); maxR = Math.Max(maxR, isl.R[i]);
+        }
+        isl.MinQ = minQ; isl.MinR = minR; isl.W = maxQ - minQ + 1; isl.H = maxR - minR + 1;
+        isl.Grid = new int[isl.W * isl.H];
+        Array.Fill(isl.Grid, -1);
+        for (int i = 0; i < n; i++) isl.Grid[(isl.R[i] - minR) * isl.W + (isl.Q[i] - minQ)] = i;
         return isl;
     }
 
@@ -114,69 +140,92 @@ public static class Gen
         return best;
     }
 
-    static List<int> GrowLake(IslandInput isl, int anchor, int size, Func<int, bool> fits, int seed)
+    static List<int> GrowLake(IslandInput isl, int anchor, int size, Func<int, bool> fits, int seed, Stamp lakeSt, Stamp ringSt)
     {
-        var lake = new OSet();
-        lake.Add(anchor);
+        var lake = new List<int>(size + 4);
+        lakeSt.Clear();
+        lake.Add(anchor); lakeSt.Add(anchor);
         for (int step = 0; lake.Count < size && step < size * 4; step++)
         {
             int best = -1; double bestV = double.PositiveInfinity;
-            foreach (int t in lake.Items())
+            for (int li = 0; li < lake.Count; li++)
+            {
+                int t = lake[li];
                 for (int d = 0; d < 6; d++)
                 {
                     int j = isl.Nb[t * 6 + d];
-                    if (j < 0 || lake.Has(j) || !fits(j)) continue;
+                    if (j < 0 || lakeSt.Has(j) || !fits(j)) continue;
                     double v = U.Hash2(isl.Q[j] + step, isl.R[j], seed);
                     if (v < bestV) { bestV = v; best = j; }
                 }
+            }
             if (best < 0) break;
-            lake.Add(best);
+            lake.Add(best); lakeSt.Add(best);
         }
+        var ring = new List<int>(32);
         for (int pass = 0; pass < 6; pass++)
         {
             bool changed = false;
-            var ring = new OSet();
-            foreach (int t in lake.Items())
-                for (int d = 0; d < 6; d++) { int j = isl.Nb[t * 6 + d]; if (j >= 0 && !lake.Has(j)) ring.Add(j); }
-            foreach (int j in ring.Items())
+            ringSt.Clear(); ring.Clear();
+            for (int li = 0; li < lake.Count; li++)
+            {
+                int t = lake[li];
+                for (int d = 0; d < 6; d++) { int j = isl.Nb[t * 6 + d]; if (j >= 0 && !lakeSt.Has(j) && ringSt.Add(j)) ring.Add(j); }
+            }
+            foreach (int j in ring)
             {
                 int mask = 0;
-                for (int d = 0; d < 6; d++) if (lake.Has(isl.Nb[j * 6 + d])) mask |= 1 << d;
+                for (int d = 0; d < 6; d++) if (lakeSt.Has(isl.Nb[j * 6 + d])) mask |= 1 << d;
                 int count = 0, runs = 0;
                 for (int d = 0; d < 6; d++)
                 {
                     if ((mask & (1 << d)) != 0) count++;
                     if ((mask & (1 << d)) != 0 && (mask & (1 << ((d + 5) % 6))) == 0) runs++;
                 }
-                if (count >= 4 || runs > 1) { lake.Add(j); changed = true; }
+                if (count >= 4 || runs > 1) { if (lakeSt.Add(j)) lake.Add(j); changed = true; }
             }
             if (!changed) break;
         }
-        return lake.ToList();
+        return lake;
     }
 
     public static (OMap<byte> bog, List<V3Lake> lakes, int mossPatches) PlaceBogCells(IslandInput isl, int[] beach, V3Params p)
     {
-        var index = new Dictionary<long, int>();
-        for (int i = 0; i < isl.N; i++) index[Key(isl.Q[i], isl.R[i])] = i;
-        int At(int q, int r) => index.TryGetValue(Key(q, r), out var v) ? v : -1;
-        var bog = new OMap<byte>();
+        int n = isl.N;
+        int At(int q, int r) => isl.At(q, r);
+        var bog = new OMap<byte>(n);
         var lakes = new List<V3Lake>();
         int mossPatches = 0;
-        bool Fits(int i) => i >= 0 && (isl.Terrain[i] == Terrain.Grass || isl.Terrain[i] == Terrain.Forest) && beach[i] >= p.BogBeachMin;
+        var fitsArr = new bool[n];
+        for (int i = 0; i < n; i++)
+            fitsArr[i] = (isl.Terrain[i] == Terrain.Grass || isl.Terrain[i] == Terrain.Forest) && beach[i] >= p.BogBeachMin;
+        bool Fits(int i) => i >= 0 && fitsArr[i];
         bool Clear(int i)
         {
             if (p.BogGap <= 0) return true;
             int g = p.BogGap;
+            int iq = isl.Q[i], ir = isl.R[i];
             for (int q = -g; q <= g; q++)
                 for (int r = Math.Max(-g, -q - g); r <= Math.Min(g, -q + g); r++)
                 {
-                    int j = At(isl.Q[i] + q, isl.R[i] + r);
+                    int j = isl.At(iq + q, ir + r);
                     if (j >= 0 && bog.Has(j)) return false;
                 }
             return true;
         }
         bool Free(int i) => Fits(i) && Clear(i);
+
+        var lakeSt = new Stamp(n);
+        var ringSt = new Stamp(n);
+        var needSt = new Stamp(n);
+        var costMark = new Stamp(n);
+        var costVal = new double[n];
+        var noise = new double[n];
+        var noiseDone = new bool[n];
+        var needList = new List<int>(64);
+        var costKeys = new List<int>(64);
+        var open = new List<int>(64);
+        Func<int, bool> freeF = Free;
 
         bool PlaceAt(int anchor, int salt)
         {
@@ -185,30 +234,33 @@ public static class Gen
             int drawn = 3 + (int)Math.Floor(U.Hash2(aq, ar, isl.Seed + 711) * (p.LakeMax - 2));
             for (int size = drawn; size >= 3; size -= 2)
             {
-                var lake = GrowLake(isl, anchor, size, Free, isl.Seed + 713 + salt);
-                var lakeSet = new HashSet<int>(lake);
-                var need = new OSet();
-                bool ok = lake.All(i => Free(i));
+                var lake = GrowLake(isl, anchor, size, freeF, isl.Seed + 713 + salt, lakeSt, ringSt);
+                // lakeSt now holds exactly the membership of `lake`
+                needSt.Clear(); needList.Clear();
+                bool ok = true;
+                foreach (int i in lake) if (!Free(i)) { ok = false; break; }
                 foreach (int i in lake)
                 {
                     if (!ok) break;
+                    int iq = isl.Q[i], ir = isl.R[i];
                     for (int q = -2; q <= 2 && ok; q++)
                         for (int r = Math.Max(-2, -q - 2); r <= Math.Min(2, -q + 2); r++)
                         {
-                            int j = At(isl.Q[i] + q, isl.R[i] + r);
+                            int j = At(iq + q, ir + r);
                             if (!Free(j) || isl.Terrain[j] == Terrain.Mountain) { ok = false; break; }
-                            need.Add(j);
+                            if (needSt.Add(j)) needList.Add(j);
                         }
                 }
                 if (!ok) continue;
-                HashSet<int> before = p.BogGap > 0 ? new HashSet<int>(bog.Keys) : null;
-                foreach (int j in need.Items())
+                int beforeCount = bog.Keys.Count;
+                bool haveBefore = p.BogGap > 0;
+                foreach (int j in needList)
                 {
-                    if (lakeSet.Contains(j)) bog.Set(j, 1);
+                    if (lakeSt.Has(j)) bog.Set(j, 1);
                     else
                     {
                         bool adj = false;
-                        for (int d = 0; d < 6; d++) if (lakeSet.Contains(isl.Nb[j * 6 + d])) adj = true;
+                        for (int d = 0; d < 6; d++) if (lakeSt.Has(isl.Nb[j * 6 + d])) adj = true;
                         bog.Set(j, (byte)(adj ? 2 : 0));
                     }
                 }
@@ -217,38 +269,46 @@ public static class Gen
                 int axis = (int)Math.Floor(U.Hash2(aq - 7, ar + 11, isl.Seed + 727) * 3);
                 bool NearOld(int j)
                 {
-                    if (before == null) return false;
+                    if (!haveBefore) return false;
                     int g = p.BogGap;
+                    int jq = isl.Q[j], jr = isl.R[j];
                     for (int q = -g; q <= g; q++)
                         for (int r = Math.Max(-g, -q - g); r <= Math.Min(g, -q + g); r++)
                         {
-                            int k = At(isl.Q[j] + q, isl.R[j] + r);
-                            if (k >= 0 && before.Contains(k)) return true;
+                            int k = isl.At(jq + q, jr + r);
+                            if (k >= 0 && bog.Order(k) is int o && o >= 0 && o < beforeCount) return true;
                         }
                     return false;
                 }
-                var cost = new OMap<double>();
-                var open = new List<int>();
-                foreach (int j in need.Items())
-                    if (!(bog.TryGet(j, out var bk) && bk == 1)) { cost.Set(j, 0); open.Add(j); }
+                costMark.Clear(); costKeys.Clear(); open.Clear();
+                foreach (int j in needList)
+                    if (!(bog.TryGet(j, out var bk) && bk == 1)) { if (costMark.Add(j)) costKeys.Add(j); costVal[j] = 0; open.Add(j); }
                 while (open.Count > 0)
                 {
-                    U.StableSort(open, (x, y) => U.Cmp(cost[y] - cost[x]));
+                    // stable insertion sort, descending by cost (identical result to any stable sort)
+                    for (int a = 1; a < open.Count; a++)
+                    {
+                        int x = open[a]; double cx = costVal[x]; int b = a - 1;
+                        while (b >= 0 && cx > costVal[open[b]]) { open[b + 1] = open[b]; b--; }
+                        open[b + 1] = x;
+                    }
                     int i = open[^1]; open.RemoveAt(open.Count - 1);
-                    double ci = cost[i];
+                    double ci = costVal[i];
                     for (int d = 0; d < 6; d++)
                     {
                         int j = isl.Nb[i * 6 + d];
-                        if (j < 0 || !Fits(j) || NearOld(j)) continue;
-                        double nv = ValueNoise.Sample(isl.Q[j], isl.R[j], isl.Seed + 721, 2.5);
+                        if (j < 0 || !fitsArr[j] || NearOld(j)) continue;
+                        if (!noiseDone[j]) { noise[j] = ValueNoise.Sample(isl.Q[j], isl.R[j], isl.Seed + 721, 2.5); noiseDone[j] = true; }
+                        double nv = noise[j];
                         double across = d % 3 == axis ? 0 : 1.2;
                         double nc = ci + 0.6 + across + 5 * (nv * nv);
-                        if (nc > reach || nc >= (cost.TryGet(j, out var cj) ? cj : double.PositiveInfinity)) continue;
-                        cost.Set(j, nc);
+                        if (nc > reach || nc >= (costMark.Has(j) ? costVal[j] : double.PositiveInfinity)) continue;
+                        if (costMark.Add(j)) costKeys.Add(j);
+                        costVal[j] = nc;
                         open.Add(j);
                     }
                 }
-                foreach (int j in cost.Keys) if (!bog.Has(j)) bog.Set(j, 0);
+                foreach (int j in costKeys) if (!bog.Has(j)) bog.Set(j, 0);
                 return true;
             }
             return false;
@@ -275,20 +335,21 @@ public static class Gen
             for (int i = 0; i < isl.N; i++) if (Fits(i)) ground.Add(i);
             var near = new double[isl.N];
             Array.Fill(near, double.PositiveInfinity);
-            var dead = new HashSet<int>();
+            var dead = new bool[isl.N];
+            var bq = new int[isl.N];
             void MarkFrom()
             {
                 Array.Fill(near, double.PositiveInfinity);
-                var q = new List<int>();
-                foreach (int j in bog.Keys) { near[j] = 0; q.Add(j); }
-                for (int h = 0; h < q.Count; h++)
+                int qn = 0;
+                foreach (int j in bog.Keys) { near[j] = 0; bq[qn++] = j; }
+                for (int h = 0; h < qn; h++)
                 {
-                    int i = q[h];
+                    int i = bq[h];
                     if (near[i] >= p.CellSpacing) continue;
                     for (int d = 0; d < 6; d++)
                     {
                         int j = isl.Nb[i * 6 + d];
-                        if (j >= 0 && near[j] == double.PositiveInfinity) { near[j] = near[i] + 1; q.Add(j); }
+                        if (j >= 0 && near[j] == double.PositiveInfinity) { near[j] = near[i] + 1; bq[qn++] = j; }
                     }
                 }
             }
@@ -297,11 +358,11 @@ public static class Gen
                 int best = -1;
                 foreach (int c in ground)
                 {
-                    if (dead.Contains(c) || bog.Has(c)) continue;
+                    if (dead[c] || bog.Has(c)) continue;
                     if (best < 0 || near[c] > near[best] || (near[c] == near[best] && beach[c] > beach[best])) best = c;
                 }
                 if (best < 0 || near[best] < p.CellSpacing) break;
-                dead.Add(best);
+                dead[best] = true;
                 if (PlaceAt(best, guard) || (p.MossPatchFallback && MossPatchAt(best))) MarkFrom();
             }
             return (bog, lakes, mossPatches);
@@ -342,8 +403,11 @@ public static class Gen
 
     public static Result GenerateV3(IslandInput isl, V3Params p)
     {
+        long t0 = Prof.Start();
         var beach = BeachDistance(isl);
+        Prof.End("beach", t0); t0 = Prof.Start();
         var (bog, lakes, mossPatches) = PlaceBogCells(isl, beach, p);
+        Prof.End("bog", t0); t0 = Prof.Start();
         int land = 0;
         for (int i = 0; i < isl.N; i++) if (isl.Terrain[i] != Terrain.Sea) land++;
         int planned = Math.Max(1, Math.Min(p.MaxSprings, (int)U.Round((double)land / p.TilesPerSpring)));
@@ -376,6 +440,7 @@ public static class Gen
                 foreach (int c in cand) near[c] = Math.Min(near[c], HexDist(isl, c, best));
             }
         }
+        Prof.End("springs", t0); t0 = Prof.Start();
         var drySpots = new List<int>();
         if (p.DryPull > 0)
         {
@@ -395,7 +460,9 @@ public static class Gen
                 Mark(best);
             }
         }
+        Prof.End("dry", t0); t0 = Prof.Start();
         var g = Rivers.GraphRivers(isl, beach, bog, lakes, springs, p);
+        Prof.End("rivers", t0);
         return new Result { RiverNext = g.RiverNext, Starts = g.Starts, Flow = g.Flow, Bog = bog, Lakes = lakes, Mouths = g.Mouths };
     }
 }
