@@ -298,7 +298,7 @@ public static class WorldEndpoints
     /// <summary>
     /// The islands of a world — labels, start positions and the rest are the same for everyone, but
     /// <see cref="IslandResponse.Camps"/> and <see cref="IslandResponse.Horgrs"/> ship only for islands the caller has seen part of (<see cref="SeenIslandIdsAsync"/>);
-    /// every other island answers an empty camp list.
+    /// every other island answers an empty camp list. A hörgr with an aurora over it ships on every island, seen or not.
     /// </summary>
     private static async Task<Results<Ok<IReadOnlyList<IslandResponse>>, NotFound<ProblemDetails>>> GetIslands(
         Guid worldId,

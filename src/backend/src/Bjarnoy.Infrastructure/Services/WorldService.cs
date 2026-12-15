@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Runes;
 using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
@@ -1158,7 +1159,7 @@ public sealed class WorldService(
     /// <summary>
     /// Starts the midgame of every world whose <see cref="WorldEntity.MidgameAt"/> has come and has not fired yet. Same scan as
     /// <see cref="TriggerDueEndbossesAsync"/> and run by the same hosted service loop; <see cref="WorldEntity.MidgameStartedAt"/>
-    /// is the idempotency marker. Firing records the start and places the world's hörgr (<see cref="MidgameHorgr"/>); the Bifröst follows in a later change.
+    /// is the idempotency marker. Firing records the start and places the world's hörgr (<see cref="MidgameHorgr"/>); the Bifröst advances them (<see cref="AdvanceBifrostAsync"/>).
     /// </summary>
     /// <returns>The worlds whose midgame just started.</returns>
     public async Task<IReadOnlyList<WorldEntity>> TriggerDueMidgamesAsync(
@@ -1197,6 +1198,83 @@ public sealed class WorldService(
         }
 
         return due;
+    }
+
+    /// <summary>
+    /// Runs the Bifröst of every world whose midgame has started and that still has a sleeping hörgr (<see cref="Bifrost"/>): stands the
+    /// auroras that are due by the world's game clock over a seeded sleeping circle each, and wakes the circles whose lead time is over.
+    /// Same loop as the endboss and midgame scans (<c>WorldPhaseTriggerHostedService</c>), because nothing else reads a world nobody
+    /// looks at. Idempotent and catch-up safe: it derives how many auroras are due from the game time and the circles' own
+    /// <see cref="HorgrEntity.AuroraAt"/>, so a late scan or a frozen world (the clock stands still) gives the same result as a timely one.
+    /// </summary>
+    /// <returns>The ids of the worlds whose circles changed.</returns>
+    public async Task<IReadOnlyList<Guid>> AdvanceBifrostAsync(CancellationToken cancellationToken = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+
+        var sleepingIn = await _dbContext.Horgrs
+            .Where(h => h.State == HorgrState.Sleeping)
+            .Select(h => h.WorldId).Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (sleepingIn.Count == 0)
+        {
+            return [];
+        }
+
+        var worlds = await _dbContext.Worlds
+            .Where(w => sleepingIn.Contains(w.Id) && w.MidgameStartedGameAt != null
+                && w.BifrostWakeIntervalTicks != null && w.BifrostLeadTimeTicks != null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var changed = new List<Guid>();
+        foreach (var world in worlds)
+        {
+            var horgrs = await _dbContext.Horgrs.Where(h => h.WorldId == world.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var gameNow = world.ToClock().ToGameTime(now);
+            var start = world.MidgameStartedGameAt!.Value;
+            var interval = TimeSpan.FromTicks(world.BifrostWakeIntervalTicks!.Value);
+            var lead = TimeSpan.FromTicks(world.BifrostLeadTimeTicks!.Value);
+
+            var touched = false;
+            var due = Bifrost.AurorasDue(start, interval, gameNow);
+            var stood = horgrs.Count(h => h.AuroraAt is not null);
+            while (stood < due)
+            {
+                var candidates = horgrs.Where(h => h.State == HorgrState.Sleeping && h.AuroraAt is null).ToList();
+                var pick = Bifrost.PickHorgr([.. candidates.Select(h => new HexCoord(h.Q, h.R))], world.Seed, stood);
+                if (pick is not { } coord)
+                {
+                    break;
+                }
+
+                var horgr = candidates.First(h => h.Q == coord.Q && h.R == coord.R);
+                horgr.AuroraAt = Bifrost.AuroraAt(start, interval, stood);
+                horgr.WakesAt = Bifrost.WakesAt(horgr.AuroraAt.Value, lead);
+                stood++;
+                touched = true;
+            }
+
+            foreach (var horgr in horgrs.Where(h => h.State == HorgrState.Sleeping && h.WakesAt is { } wakes && wakes <= gameNow))
+            {
+                horgr.State = HorgrState.Awake;
+                horgr.StateChangedAt = now;
+                touched = true;
+            }
+
+            if (touched)
+            {
+                // The aurora and the awake circle's fog hole change what every client of the world shows.
+                _dbContext.Outbox.AddBroadcast(world.Id, PushKind.Resync);
+                changed.Add(world.Id);
+            }
+        }
+
+        if (changed.Count > 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return changed;
     }
 
     /// <summary>The hörgr of a world by island; empty until its midgame has started.</summary>

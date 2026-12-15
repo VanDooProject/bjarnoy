@@ -277,8 +277,11 @@ public sealed record IslandResponse(
     IReadOnlyList<HorgrResponse> Horgrs)
 {
     /// <param name="island">The island summary (no terrain columns).</param>
-    /// <param name="includeCamps">Whether the island's camps and hörgr ship; false answers empty lists (the island is not one the caller has seen).</param>
-    /// <param name="horgrs">The island's hörgr; they ship under the same rule as the camps.</param>
+    /// <param name="includeCamps">Whether the island's camps and sleeping hörgr ship; false answers empty lists (the island is not one the caller has seen).</param>
+    /// <param name="horgrs">
+    /// The island's hörgr. They ship under the camps' fog rule, except a circle with an aurora over it (and one that has woken since):
+    /// the Bifröst is visible to every player of the world, fog or not (<c>runes.md</c>, "The loop" steps 1 and 2).
+    /// </param>
     public static IslandResponse From(IslandSummary island, bool includeCamps = true, IReadOnlyList<HorgrEntity>? horgrs = null)
     {
         ArgumentNullException.ThrowIfNull(island);
@@ -295,21 +298,27 @@ public sealed record IslandResponse(
             [.. (includeCamps ? island.Camps : []).Select(CampResponse.From)],
             [.. island.UtgardWalls.Select(UtgardWallResponse.From)],
             [.. island.JotunTowers.Select(JotunTowerResponse.From)],
-            [.. (includeCamps ? horgrs ?? [] : []).Select(HorgrResponse.From)]);
+            [.. (horgrs ?? []).Where(h => includeCamps || h.AuroraAt is not null).Select(HorgrResponse.From)]);
     }
 }
 
 /// <summary>
-/// A hörgr (stone circle) of the midgame — <c>docs/design/runes.md</c>, "Hörgr". Where it stands and whether it sleeps; the rune
-/// it holds is not sent.
+/// A hörgr (stone circle) of the midgame — <c>docs/design/runes.md</c>, "Hörgr" and "The loop". Where it stands, whether it sleeps,
+/// and when its aurora appeared and its circle wakes. The rune it holds ships only once the circle is awake.
 /// </summary>
 /// <param name="State">The state's wire name: <c>sleeping</c>, <c>awake</c> or <c>empty</c>.</param>
-public sealed record HorgrResponse(int Q, int R, string State)
+/// <param name="AuroraAt">The game instant the aurora over the circle appeared; null while none stands over it.</param>
+/// <param name="WakesAt">The game instant the circle wakes (or woke); null while no aurora stands over it.</param>
+/// <param name="Rune">The rune's wire name while the circle is awake; null otherwise.</param>
+public sealed record HorgrResponse(
+    int Q, int R, string State, DateTimeOffset? AuroraAt, DateTimeOffset? WakesAt, string? Rune)
 {
     public static HorgrResponse From(HorgrEntity horgr)
     {
         ArgumentNullException.ThrowIfNull(horgr);
-        return new HorgrResponse(horgr.Q, horgr.R, HorgrStates.WireName(horgr.State));
+        return new HorgrResponse(
+            horgr.Q, horgr.R, HorgrStates.WireName(horgr.State), horgr.AuroraAt, horgr.WakesAt,
+            horgr.State == HorgrState.Awake ? RuneFacts.WireName(horgr.Rune) : null);
     }
 }
 
