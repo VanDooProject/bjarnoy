@@ -14,12 +14,14 @@ function opt(name: string, fallback: string): string {
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1]! : fallback;
 }
 
+const R4A = { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16 };
+const R4B = { ...R4A, cellSpacing: 12, mossRadius: 2 };
 const VARIANTS: { id: string; label: string; note: string; params: Partial<V3Params> }[] = [
-  { id: 'a', label: 'V3 A: 2× springs, cells 16', note: 'one spring per 250 land hexes (max 48, spacing 6), bog cells 16, lake pull 30', params: { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16 } },
-  { id: 'b', label: 'V3 B: 2× springs, cells 12', note: 'as A, bog cells 12', params: { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 12, mossRadius: 2, cellTries: 16 } },
-  { id: 'c', label: 'V3 C: 3× springs, cells 16', note: 'one spring per 170 land hexes (max 72, spacing 5), bog cells 16', params: { tilesPerSpring: 170, maxSprings: 72, springSpacing: 5, cellSpacing: 16, mossRadius: 3, cellTries: 16 } },
-  { id: 'd', label: 'V3 D: as A, lake pull 60', note: 'stronger pull toward the lakes', params: { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16, lakePull: 60 } },
-  { id: 'r3', label: 'Round 3 A (for comparison)', note: 'one spring per 500 land hexes, cells 22, lake pull 30', params: {} },
+  { id: 'a', label: 'V3 A: round 4 A + fixes', note: '2× springs, cells 16; lake entered once, lowland springs, grown lakes and moss', params: { ...R4A } },
+  { id: 'b', label: 'V3 B: round 4 B + fixes', note: '2× springs, cells 12; same fixes', params: { ...R4B } },
+  { id: 'c', label: 'V3 C: B with bigger bogs', note: 'cells 14, moss reach 5', params: { ...R4B, cellSpacing: 14, mossRadius: 5 } },
+  { id: 'd', label: 'V3 D: A with bigger bogs', note: 'cells 18, moss reach 6', params: { ...R4A, cellSpacing: 18, mossRadius: 6 } },
+  { id: 'e', label: 'V3 E: B without lowland springs', note: 'for comparison: springs only from the peak plan', params: { ...R4B, lowlandSprings: false } },
 ];
 
 interface PanelOut {

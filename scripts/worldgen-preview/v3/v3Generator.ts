@@ -38,6 +38,8 @@ export interface V3Params {
   meanderMaxStretch: number;
   /** how much cheaper the way to the sea gets through a lake: a river detours to a lake when that saves it more than this costs */
   lakePull: number;
+  /** add springs on inland ground where the peak plan has none */
+  lowlandSprings: boolean;
   /** share of river-less lakes that spawn a river, and of rivers that end (sink) in a lake they reach */
   spawnChance: number;
   sinkChance: number;
@@ -63,6 +65,7 @@ export const V3_DEFAULTS: V3Params = {
   meanderMinStretch: 5,
   meanderMaxStretch: 10,
   lakePull: 30,
+  lowlandSprings: true,
   spawnChance: 0.1,
   sinkChance: 0.05,
   tilesPerSpring: 500,
@@ -199,6 +202,52 @@ function cellOf(q: number, r: number, S: number, ox: number, oy: number): [numbe
   return best;
 }
 
+/**
+ * Grows a lake of `size` tiles from `anchor` in seeded random order, then fills every notch (a tile touching 4+ lake tiles,
+ * or lake tiles in more than one run: rule R1), so the outline is irregular but every shore tile can be drawn.
+ */
+function growLake(isl: IslandInput, anchor: number, size: number, fits: (i: number) => boolean, seed: number): number[] {
+  const lake = new Set([anchor]);
+  for (let step = 0; lake.size < size && step < size * 4; step++) {
+    let best = -1;
+    let bestV = Infinity;
+    for (const t of lake) {
+      for (let d = 0; d < 6; d++) {
+        const j = isl.nb[t * 6 + d]!;
+        if (j < 0 || lake.has(j) || !fits(j)) continue;
+        const v = hash2(isl.tiles[j]!.q + step, isl.tiles[j]!.r, seed);
+        if (v < bestV) {
+          bestV = v;
+          best = j;
+        }
+      }
+    }
+    if (best < 0) break;
+    lake.add(best);
+  }
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    const ring = new Set<number>();
+    for (const t of lake) for (let d = 0; d < 6; d++) { const j = isl.nb[t * 6 + d]!; if (j >= 0 && !lake.has(j)) ring.add(j); }
+    for (const j of ring) {
+      let mask = 0;
+      for (let d = 0; d < 6; d++) if (lake.has(isl.nb[j * 6 + d]!)) mask |= 1 << d;
+      let count = 0;
+      let runs = 0;
+      for (let d = 0; d < 6; d++) {
+        if (mask & (1 << d)) count++;
+        if (mask & (1 << d) && !(mask & (1 << ((d + 5) % 6)))) runs++;
+      }
+      if (count >= 4 || runs > 1) {
+        lake.add(j);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return [...lake];
+}
+
 export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params): { bog: Map<number, BogKind>; lakes: V3Lake[]; mossPatches: number } {
   const index = new Map<string, number>();
   isl.tiles.forEach((t, i) => index.set(`${t.q},${t.r}`, i));
@@ -222,7 +271,7 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
     const cq = a * S + ox;
     const cr = b * S + oy;
     // the site footprint (anchor + moss radius + 1 padding) stays inside the cell's core
-    const core = Math.max(0, Math.floor(S / 2) - p.mossRadius - 2);
+    const core = Math.max(1, Math.floor(S / 2) - 3);
     let placed = false;
     const mossAt: number[] = [];
     for (let k = 0; k < p.cellTries && !placed; k++) {
@@ -233,9 +282,7 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
       const ar = cr + jr;
       const anchor = at(aq, ar);
       if (!fits(anchor)) continue;
-      const shape = LAKE_SHAPES[Math.floor(hash2(aq, ar, isl.seed + 711) * LAKE_SHAPES.length)]!;
-      const rot = Math.floor(hash2(ar, aq, isl.seed + 713) * 6);
-      const lake = shape.map(([q, r]) => rotate(q, r, rot)).map(([q, r]) => at(aq + q, ar + r));
+      const lake = growLake(isl, anchor, 3 + Math.floor(hash2(aq, ar, isl.seed + 711) * 8), fits, isl.seed + 713 + k);
       const lakeSet = new Set(lake);
       // lake plus its shore ring plus one ring of moss must all fit (R7, R12)
       const need = new Set<number>();
@@ -268,14 +315,34 @@ export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params):
         if (mossAt.length === 0) mossAt.push(aq, ar);
         continue;
       }
-      // noisy moss around it
-      for (let q = -p.mossRadius; q <= p.mossRadius; q++) {
-        for (let r = Math.max(-p.mossRadius, -q - p.mossRadius); r <= Math.min(p.mossRadius, -q + p.mossRadius); r++) {
-          const j = at(aq + q, ar + r);
-          if (!fits(j) || bog.has(j)) continue;
-          const d = hexDist({ q: 0, r: 0 }, { q, r });
-          if (d <= p.mossRadius - 1 || hash2(aq + q, ar + r, isl.seed + 717) > 0.45) bog.set(j, 'moss');
+      // moss: grown outward from the shore over fitting ground, each tile costing 1 plus smooth noise, up to a reach
+      // drawn per site, so the outline is irregular and one side can run out further than the other
+      {
+        const reach = p.mossRadius * (0.8 + 1.2 * hash2(aq + 5, ar - 3, isl.seed + 723));
+        // each bog leans along its own axis: steps across it cost more, so the moss runs out in a lobe, not a ring
+        const axis = Math.floor(hash2(aq - 7, ar + 11, isl.seed + 727) * 3);
+        const cost = new Map<number, number>();
+        const open: number[] = [];
+        for (const j of need) if (bog.get(j) !== 'lake') {
+          cost.set(j, 0);
+          open.push(j);
         }
+        while (open.length) {
+          open.sort((x, y) => cost.get(y)! - cost.get(x)!);
+          const i = open.pop()!;
+          const ci = cost.get(i)!;
+          for (let d = 0; d < 6; d++) {
+            const j = isl.nb[i * 6 + d]!;
+            if (j < 0 || !fits(j)) continue;
+            const t = isl.tiles[j]!;
+            const across = d % 3 === axis ? 0 : 1.2;
+            const nc = ci + 0.6 + across + 5 * valueNoise(t.q, t.r, isl.seed + 721, 2.5) ** 2;
+            if (nc > reach || nc >= (cost.get(j) ?? Infinity)) continue;
+            cost.set(j, nc);
+            open.push(j);
+          }
+        }
+        for (const j of cost.keys()) if (!bog.has(j)) bog.set(j, 'moss');
       }
       placed = true;
     }
@@ -469,6 +536,27 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
     if (springs.length >= planned) break;
     if (springs.every((o) => hexDist(isl.tiles[s]!, isl.tiles[o]!) >= p.springSpacing)) springs.push(s);
   }
+  // lowland springs: where the peak plan has no spring (no mountains), fill the rest of the planned count with springs on
+  // inland ground, each the tile farthest from every spring so far, so dry stretches get rivers too
+  if (p.lowlandSprings) {
+    const cand: number[] = [];
+    for (let i = 0; i < isl.tiles.length; i++) {
+      if (beach[i]! >= 5 && !bog.has(i) && isl.terrain[i] !== 'sand') cand.push(i);
+    }
+    const near = new Float64Array(isl.tiles.length).fill(Infinity);
+    const mark = (s: number) => {
+      for (const c of cand) near[c] = Math.min(near[c]!, hexDist(isl.tiles[c]!, isl.tiles[s]!));
+    };
+    for (const s of springs) mark(s);
+    // beyond the planned count too: any inland spot more than 2 spacings from every spring gets one, up to half as many again
+    while (springs.length < Math.max(planned, Math.ceil(planned * 1.5))) {
+      let best = -1;
+      for (const c of cand) if (best < 0 || near[c]! > near[best]! || (near[c] === near[best] && beach[c]! > beach[best]!)) best = c;
+      if (best < 0 || near[best]! < p.springSpacing * 2) break;
+      springs.push(best);
+      mark(best);
+    }
+  }
   let riverNext = new Map<number, number>();
   let flow = new Map<number, number>();
   let riverStarts: number[] = [];
@@ -541,6 +629,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
 
     const walk = (start: number, rng: number, steer: boolean): number[] | null => {
       D = lakeOf.has(start) ? dist : pull;
+      const leftLake = new Set<number>();
       const path = [start];
       const onPath = new Set([start]);
       let side = hash2(isl.tiles[start]!.q, isl.tiles[start]!.r, rng + 113) < 0.5 ? 1 : -1;
@@ -554,6 +643,14 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
         const lake = lakeOf.get(cur);
         if (lake) {
           D = dist; // past a lake: the plain sea field
+          // the lake and its shore are closed to this river once it leaves: a river enters a lake once
+          for (const t of lake.tiles) {
+            leftLake.add(t);
+            for (let e = 0; e < 6; e++) {
+              const n = isl.nb[t * 6 + e]!;
+              if (n >= 0 && bog.get(n) === 'shore') leftLake.add(n);
+            }
+          }
           // through the lake: leave from its lowest tile's best neighbour
           let low = cur;
           for (const t of lake.tiles) if (dist[t]! < dist[low]!) low = t;
@@ -575,6 +672,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
         for (let d = 0; d < 6; d++) {
           const j = isl.nb[cur * 6 + d]!;
           if (j < 0 || onPath.has(j)) continue;
+          if (leftLake.has(j) && !lakeOf.has(cur)) continue;
           if (isl.coastal[j] && !field.outlets.includes(j)) continue;
           if (!Number.isFinite(D[j]!) && !field.outlets.includes(j)) continue;
           // never beside its own earlier course (except the last two tiles)
