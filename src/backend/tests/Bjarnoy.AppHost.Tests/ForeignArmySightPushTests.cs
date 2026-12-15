@@ -93,7 +93,6 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             """);
         await page.GotoAsync($"{frontendUrl}settlement", new PageGotoOptions { Timeout = 120_000 });
         await page.Locator("canvas").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
-        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         List<string> Polled()
         {
@@ -103,6 +102,8 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             }
         }
 
+        // No wait for network idle here: the page holds its push stream open from the moment the renderer has framed the view, and
+        // an open stream never lets the network go idle, so that wait only passed when the view framed after the art had loaded.
         // The stream's first event refetches everything shown: wait until that burst has started (a read after the stream's open:
         // the map page opens it once the renderer has framed the view, which can be after the page's own first reads) and is over
         // (nothing new for 3 s).
