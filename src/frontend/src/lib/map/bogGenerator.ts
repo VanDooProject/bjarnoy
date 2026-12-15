@@ -1846,35 +1846,51 @@ export class BogGenerator {
 
   /** Every bog tile classified by what art it needs, sorted by (q, r) — mirrors `Classify`. */
   classify(): BogTile[] {
-    const tiles: BogTile[] = [];
-    for (const t of sorted(this.lake)) {
-      tiles.push({ q: t.q, r: t.r, kind: 'lake', inDirections: [], outDirection: null, waterEdges: [] });
-    }
-
-    for (const t of sorted(this.bog)) {
-      if (this.lake.has(t)) continue;
-
-      const k = coordKey(t);
-      const mask = this.lakeMask(t, this.lake);
-      const edges = waterRun(mask);
-      const m = this.mouth.get(k);
-      const c = this.creek.get(k);
-      const s = this.spring.get(k);
-      if (m !== undefined) {
-        tiles.push({ q: t.q, r: t.r, kind: 'mouth', inDirections: [TILE_ORIENTATIONS[m.in]!], outDirection: TILE_ORIENTATIONS[m.out]!, waterEdges: [TILE_ORIENTATIONS[m.water]!] });
-      } else if (c !== undefined) {
-        tiles.push({ q: t.q, r: t.r, kind: 'creek', inDirections: [TILE_ORIENTATIONS[c.in]!], outDirection: TILE_ORIENTATIONS[c.out]!, waterEdges: [] });
-      } else if (s !== undefined) {
-        tiles.push({ q: t.q, r: t.r, kind: 'creekspring', inDirections: [], outDirection: TILE_ORIENTATIONS[s]!, waterEdges: [] });
-      } else {
-        const kind: BogTileKind = edges.length === 0 ? 'bog' : edges.length === 1 ? 'inlet' : edges.length === 2 ? 'shore' : 'half';
-        tiles.push({ q: t.q, r: t.r, kind, inDirections: [], outDirection: null, waterEdges: edges.map((d) => TILE_ORIENTATIONS[d]!) });
-      }
-    }
-
-    tiles.sort((a, b) => a.q - b.q || a.r - b.r);
-    return tiles;
+    return classifyBog(this.lake, this.bog, this.creek, this.mouth, this.spring);
   }
+}
+
+/**
+ * Classifies a bog by what art each tile needs, sorted by (q, r): a lake tile, a mouth (in, out, water), a creek (in, out), a
+ * creek spring (out), otherwise a bog tile or a shore by how many lake edges it has. Shared by `BogGenerator` and the V3 water
+ * generator; mirrors `BogGenerator.Classify` (backend).
+ */
+export function classifyBog(
+  lake: HexSet,
+  bog: HexSet,
+  creek: ReadonlyMap<string, { in: number; out: number }>,
+  mouth: ReadonlyMap<string, { in: number; out: number; water: number }>,
+  spring: ReadonlyMap<string, number>,
+): BogTile[] {
+  const tiles: BogTile[] = [];
+  for (const t of sorted(lake)) {
+    tiles.push({ q: t.q, r: t.r, kind: 'lake', inDirections: [], outDirection: null, waterEdges: [] });
+  }
+
+  for (const t of sorted(bog)) {
+    if (lake.has(t)) continue;
+
+    const k = coordKey(t);
+    let mask = 0;
+    for (let d = 0; d < 6; d++) if (lake.has(nb(t, d))) mask |= 1 << d;
+    const edges = waterRun(mask);
+    const m = mouth.get(k);
+    const c = creek.get(k);
+    const s = spring.get(k);
+    if (m !== undefined) {
+      tiles.push({ q: t.q, r: t.r, kind: 'mouth', inDirections: [TILE_ORIENTATIONS[m.in]!], outDirection: TILE_ORIENTATIONS[m.out]!, waterEdges: [TILE_ORIENTATIONS[m.water]!] });
+    } else if (c !== undefined) {
+      tiles.push({ q: t.q, r: t.r, kind: 'creek', inDirections: [TILE_ORIENTATIONS[c.in]!], outDirection: TILE_ORIENTATIONS[c.out]!, waterEdges: [] });
+    } else if (s !== undefined) {
+      tiles.push({ q: t.q, r: t.r, kind: 'creekspring', inDirections: [], outDirection: TILE_ORIENTATIONS[s]!, waterEdges: [] });
+    } else {
+      const kind: BogTileKind = edges.length === 0 ? 'bog' : edges.length === 1 ? 'inlet' : edges.length === 2 ? 'shore' : 'half';
+      tiles.push({ q: t.q, r: t.r, kind, inDirections: [], outDirection: null, waterEdges: edges.map((d) => TILE_ORIENTATIONS[d]!) });
+    }
+  }
+
+  tiles.sort((a, b) => a.q - b.q || a.r - b.r);
+  return tiles;
 }
 
 function pathCount(bp: BogPaths): Map<string, number> {
