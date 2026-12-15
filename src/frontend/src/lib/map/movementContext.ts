@@ -9,7 +9,8 @@ import { isWideRiverTile } from './riverGenerator';
 import type { RiverTile, Terrain } from './types';
 
 export interface MovementWorldView {
-  getTile(q: number, r: number): { terrain: Terrain };
+  /** The hex's terrain without materialising its whole tile (`WorldModel.terrainOf`): a route search asks it for tens of thousands of hexes. */
+  terrainOf(q: number, r: number): Terrain;
   getRiverTile(q: number, r: number): RiverTile | undefined;
   /** The standing palisade hexes with their owners (`WorldModel.standingPalisadeWalls`); a view with none leaves it out. */
   standingPalisadeWalls?(): PalisadeWalls;
@@ -33,7 +34,7 @@ export function gamePathContext(
 ): PathContext {
   const riverAt = (c: AxialCoord) => world.getRiverTile(c.q, c.r);
   const wide = new Map<string, boolean>();
-  const terrainAt = (c: AxialCoord): Terrain => world.getTile(c.q, c.r).terrain;
+  const terrainAt = (c: AxialCoord): Terrain => world.terrainOf(c.q, c.r);
   const isWideRiver = (c: AxialCoord): boolean => {
     const key = coordKey(c);
     let isWide = wide.get(key);

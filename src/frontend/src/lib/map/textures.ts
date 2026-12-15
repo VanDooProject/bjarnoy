@@ -31,8 +31,12 @@
 // so it's exercised directly rather than only through a loaded atlas).
 import { Texture } from 'pixi.js';
 import {
+  animUnit,
+  animUnitPages,
   loadAtlasCategory,
   loadAtlasPackCategory,
+  loadAtlasPages,
+  pagesOfAnimUnit,
   loadOptionalAtlasCategory,
   unloadAtlasCategory,
   type AtlasClip,
@@ -76,6 +80,7 @@ import {
   tributaryOrientationOf,
   widenStraightOrientationOf,
 } from './types';
+import { TILE_ART_TOPFACE_H_FRAC } from './tileSize';
 
 export const TILE_ART_NATIVE_W = 200;
 export const TILE_ART_NATIVE_H = 300;
@@ -93,7 +98,7 @@ export const TILE_ART_NATIVE_H = 300;
 /** Fraction of the tile width down to where the flat top face begins (140 / 200). */
 export const TILE_ART_TOPFACE_Y_FRAC = 140 / 200;
 /** Top-face height as a fraction of the tile width (92 / 200). */
-export const TILE_ART_TOPFACE_H_FRAC = 92 / 200;
+export { TILE_ART_TOPFACE_H_FRAC };
 /**
  * How far lower, as a fraction of the tile width, the sea art's top face starts than land's (12 / 200): measured on the art, the
  * watertile, coastalwatertile and taintedwater top faces start at native y 152, the river and bog art at 140 like land. Realm borders
@@ -1181,7 +1186,7 @@ export function buildTileTextures(atlases: LoadedAtlas[], animAtlas?: LoadedAtla
 /**
  * `buildTileTextures` without an anim atlas: everything classified from the
  * static frames, `animTop`/`giantAnims` empty. Nothing in it depends on the
- * anim atlas, so `loadAnimAtlases` builds it once and attaches each partial's
+ * anim atlas, so `requestAnimUnits` builds it once and attaches each partial's
  * clips with `withAnimClips` instead of reclassifying every static frame per
  * page.
  */
@@ -1542,7 +1547,7 @@ let buildingLoading: Promise<TileTextures> | null = null;
  * rather than using this result standalone.
  *
  * `buildings-anim` used to load unconditionally alongside this (see
- * `loadAnimAtlases` below for why it's now separate and conditional): every
+ * `requestAnimUnits` below for why it's now separate and conditional): every
  * `buildings-anim`/`wasted-buildings-anim-*` clip also has a static frame
  * in this atlas, so the map renders correctly — `topAnimFor` just returns
  * undefined and the static texture draws instead — without ever loading
@@ -1592,97 +1597,189 @@ function buildAnimTextures(statics: AnimStatics, animAtlas: LoadedAtlas): TileTe
   return mergeTileTextures(withAnimClips(statics.terrain, animAtlas), withAnimClips(statics.buildings, animAtlas));
 }
 
-/** The two static pools `buildAnimTextures` resolves clips against, classified once per `loadAnimAtlases` load. */
+/** The two static pools `buildAnimTextures` resolves clips against, classified once per loader. */
 interface AnimStatics {
   terrain: TileTextures;
   buildings: TileTextures;
 }
 
-let animLoading: Promise<TileTextures> | null = null;
 /**
- * `buildings-anim`'s clips, as a `TileTextures` carrying `animTop` (plus the
- * `base`/`top`/`baseIndexed` `buildTileTextures` derives from
- * `buildings-static`/`buildings-level1` along the way — harmless, already-
- * loaded duplicates of what `loadBuildingAtlases`/`loadLevel1Atlases`
- * produced, and simplest to just re-merge via `mergeTileTextures` rather
- * than hand-building a sparser shape). Loaded only while
- * `animationPreference.effective` is true (see
- * `HexMapRenderer.setAnimationsEnabled`) — this is the ~319 MB piece that
- * staying off entirely means never paying for.
+ * Loads one animation category (`buildings-anim`, `${pack}-buildings-anim`) page by page, only for the units (`animUnit`: a family in
+ * one orientation) the map actually draws. A page stays loaded until `reset` (animations turned off): a unit's pages are never dropped
+ * while it may still be on screen.
  *
- * `buildings-level1` is merged into the same `buildTileTextures` call as
- * `buildings-static` here (rather than loaded and merged separately, the
- * way `HexMapRenderer` stages the plain static load) — both are folded into
- * one frame pool *before* classification runs, so it has no real gaps and
- * can use strict (non-`sparse`) classification, same as `loadTileTextures`.
- *
- * `loadAtlasCategory('buildings-static')` here reuses atlas.ts's own
- * per-category cache — by the time animations turn on, `loadBuildingAtlases`
- * has almost always already resolved it, so this only actually loads
- * `buildings-anim`'s own pages (`buildings-level1` likewise, via
- * `loadLevel1Atlases`'s own cache).
+ * Every result handed to `onTextures` is built from all the pages loaded so far, so each is a superset of the one before (a clip is only
+ * ever handed out complete, the classifiers drop one whose frames are not all on the loaded pages). Results share one promise chain, so
+ * they reach `onTextures` in the order the pages arrived. The static pools `build` resolves the clips against are classified once and
+ * shared by every result: only the clips change page by page.
  */
-export function loadAnimAtlases(
-  onPartial?: (textures: TileTextures) => void,
-  onPage?: AtlasPageProgress,
-): Promise<TileTextures> {
-  if (!animLoading) {
-    // A clip whose frames aren't all on the pages loaded so far is dropped by
-    // the classifiers, so a partial only ever carries complete clips.
-    // A partial waits on the static atlases asynchronously; one landing after
-    // the full result would overwrite it with fewer clips (`mergeTileTextures`'
-    // animTop lets the later merge win). Microtask timing happens to keep them
-    // in order today, so partials and the full result share one chain to make
-    // that a guarantee: the full result is always handed out last.
-    //
-    // The static pools are classified once and shared by every partial and the
-    // full result: only the clips change page by page, so rebuilding the static
-    // classification per page made a 25-page load cost 25 full classifications.
-    let chain: Promise<unknown> = Promise.resolve();
-    let staticsLoading: Promise<AnimStatics> | null = null;
-    const statics = () =>
-      (staticsLoading ??= Promise.all([
-        loadAtlasCategory('buildings-static'),
-        loadOptionalAtlasCategory('buildings-level1'),
-        loadAtlasCategory('terrain'),
-      ]).then(([staticAtlas, level1Atlas, terrainAtlas]) => ({
-        terrain: buildTileTextures([terrainAtlas]),
-        buildings: buildTileTextures([staticAtlas, level1Atlas]),
-      })));
-    const onAnimPartial =
-      onPartial &&
-      ((partial: LoadedAtlas) => {
-        chain = chain
-          .then(statics)
-          .then((pools) => onPartial(buildAnimTextures(pools, partial)))
-          .catch(() => {}); // The full load's own rejection is what callers handle.
-      });
-    const promise = Promise.all([statics(), loadAtlasCategory('buildings-anim', onPage, onAnimPartial)]).then(
-      async ([pools, animAtlas]) => {
-        await chain;
-        return buildAnimTextures(pools, animAtlas);
-      },
-    );
-    animLoading = evictOnReject(promise, () => {
-      if (animLoading === promise) animLoading = null;
+interface AnimLoader {
+  /**
+   * Loads the pages of `units` that no earlier request asked for, and waits for those an earlier request is still loading. Hands out a
+   * result after each of them; when all are loaded already, hands out the current result once (another map may be asking). Resolves
+   * once everything is handed out. `onPage` counts this loader's own page loads cumulatively (loaded, requested).
+   */
+  request(units: Iterable<string>, onTextures: (textures: TileTextures) => void, onPage?: AtlasPageProgress): Promise<void>;
+  /** Forgets every request and releases the pages' GPU textures (the caller points its sprites back at static art first). A request still in flight stops handing out results. */
+  reset(): void;
+}
+
+function createAnimLoader<S>(
+  category: string,
+  statics: () => Promise<S>,
+  build: (statics: S, atlas: LoadedAtlas) => TileTextures,
+): AnimLoader {
+  let epoch = 0;
+  // Every page asked for, with a promise that settles once it is loaded (or failed).
+  let requestedPages = new Map<number, Promise<void>>();
+  let loadedPages = new Map<number, LoadedAtlas>();
+  let loaded = 0;
+  let total = 0;
+  let chain: Promise<unknown> = Promise.resolve();
+  let staticsLoading: Promise<S> | null = null;
+  const memoStatics = () => {
+    const promise = (staticsLoading ??= statics());
+    promise.catch(() => {
+      if (staticsLoading === promise) staticsLoading = null;
     });
-  }
-  return animLoading;
+    return promise;
+  };
+  const unionOfLoaded = (): LoadedAtlas => {
+    const atlas: LoadedAtlas = { textures: {}, frameMeta: {}, clips: {} };
+    for (const page of loadedPages.values()) {
+      Object.assign(atlas.textures, page.textures);
+      Object.assign(atlas.frameMeta, page.frameMeta);
+      Object.assign(atlas.clips, page.clips);
+    }
+    return atlas;
+  };
+
+  return {
+    async request(units, onTextures, onPage) {
+      const myEpoch = epoch;
+      const [pools, unitPages] = await Promise.all([memoStatics(), animUnitPages(category)]);
+      if (epoch !== myEpoch) return;
+      const needed = new Set<number>();
+      for (const unit of units) for (const page of pagesOfAnimUnit(unitPages, unit)) needed.add(page);
+      if (needed.size === 0) return;
+      const handOut = () => {
+        chain = chain
+          .then(() => {
+            if (epoch === myEpoch) onTextures(build(pools, unionOfLoaded()));
+          })
+          .catch(() => {}); // The request's own rejection is what callers handle.
+      };
+      const fresh = [...needed].filter((page) => !requestedPages.has(page)).sort((a, b) => a - b);
+      // Pages an earlier request is still loading: this caller waits for them too (it may be another map, which also needs them).
+      const inFlight = [...needed].filter((page) => requestedPages.has(page) && !loadedPages.has(page));
+      if (fresh.length === 0 && inFlight.length === 0) {
+        // Everything is loaded already: hand out what there is, once.
+        handOut();
+        await chain;
+        return;
+      }
+      const settled = new Map<number, { promise: Promise<void>; resolve: () => void; reject: (err: unknown) => void }>();
+      for (const page of fresh) {
+        let resolve!: () => void;
+        let reject!: (err: unknown) => void;
+        const promise = new Promise<void>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        promise.catch(() => {}); // Rejected for whoever waits on it; nobody may.
+        settled.set(page, { promise, resolve, reject });
+        requestedPages.set(page, promise);
+      }
+      total += fresh.length;
+      const loadFresh = async () => {
+        for (const page of fresh) {
+          const atlas = await loadAtlasPages(category, [page]);
+          if (epoch !== myEpoch) {
+            // Reset meanwhile: let whoever waits on these pages go (they check the epoch and hand out nothing).
+            for (const { resolve } of settled.values()) resolve();
+            return;
+          }
+          loadedPages.set(page, atlas);
+          settled.get(page)!.resolve();
+          onPage?.(++loaded, total);
+          handOut();
+        }
+      };
+      const waitInFlight = inFlight.map((page) =>
+        requestedPages.get(page)!.then(() => {
+          if (epoch === myEpoch) handOut();
+        }),
+      );
+      // Both run to their end before a failure is reported, so no page is still loading when the failed ones are forgotten.
+      const failure = (await Promise.allSettled([loadFresh(), ...waitInFlight])).find((r) => r.status === 'rejected');
+      if (failure) {
+        for (const { reject } of settled.values()) reject(failure.reason); // a no-op for the pages that loaded
+        if (epoch === myEpoch) {
+          // What this request did not get is asked for again by the next one.
+          for (const page of fresh) {
+            if (loadedPages.has(page)) continue;
+            requestedPages.delete(page);
+            total -= 1;
+          }
+        }
+        throw failure.reason;
+      }
+      await chain;
+    },
+    reset() {
+      epoch += 1;
+      requestedPages = new Map();
+      loadedPages = new Map();
+      loaded = 0;
+      total = 0;
+      chain = Promise.resolve();
+      staticsLoading = null;
+      void unloadAtlasCategory(category);
+    },
+  };
+}
+
+const coreAnimLoader = createAnimLoader<AnimStatics>(
+  'buildings-anim',
+  () =>
+    Promise.all([
+      loadAtlasCategory('buildings-static'),
+      loadOptionalAtlasCategory('buildings-level1'),
+      loadAtlasCategory('terrain'),
+    ]).then(([staticAtlas, level1Atlas, terrainAtlas]) => ({
+      terrain: buildTileTextures([terrainAtlas]),
+      buildings: buildTileTextures([staticAtlas, level1Atlas]),
+    })),
+  buildAnimTextures,
+);
+
+/**
+ * `buildings-anim`'s clips for `units` (`animUnit`), as `TileTextures` carrying `animTop`/`giantAnims` (plus the
+ * `base`/`top`/... `buildTileTextures` derives from `buildings-static`/`buildings-level1`/`terrain` along the way - harmless, already
+ * loaded duplicates, simplest to re-merge via `mergeTileTextures`). Only the pages that hold those clips are loaded, once each:
+ * the whole category is ~750 MiB, so what the map does not draw is never paid for. Each call hands `onTextures` everything loaded so far
+ * (a superset of the previous result); a call whose pages are all loaded already gets that result once. Used only while
+ * `animationPreference.effective` is true (see `HexMapRenderer.syncAnimationAtlases`).
+ *
+ * `buildings-static`, `buildings-level1` and `terrain` come from atlas.ts's own per-category cache: by the time animations turn on they
+ * have almost always loaded already.
+ */
+export function requestAnimUnits(
+  units: Iterable<string>,
+  onTextures: (textures: TileTextures) => void,
+  onPage?: AtlasPageProgress,
+): Promise<void> {
+  return coreAnimLoader.request(units, onTextures, onPage);
 }
 
 /**
- * Releases `buildings-anim`'s decoded GPU textures (see
- * `atlas.ts`'s `unloadAtlasCategory`) and drops this module's own memoised
- * promise, so a later `loadAnimAtlases` call actually reloads rather than
- * replaying a reference to now-destroyed textures. The caller (
- * `HexMapRenderer.setAnimationsEnabled`) is responsible for first pointing
- * every sprite that was showing an anim texture back at its static one
- * (`releaseTopAnim`/`syncTopAnim`) — this only frees the GPU memory, it
- * doesn't touch anything still drawing with it.
+ * Releases the loaded `buildings-anim` pages' decoded GPU textures (see `atlas.ts`'s `unloadAtlasCategory`) and forgets which units were
+ * requested, so a later `requestAnimUnits` loads again instead of finding the pages "already loaded". The caller (
+ * `HexMapRenderer.syncAnimationAtlases`) is responsible for first pointing every sprite that was showing an anim texture back at its
+ * static one (`releaseTopAnim`/`syncTopAnim`) - this only frees the GPU memory, it doesn't touch anything still drawing with it.
  */
 export function unloadAnimAtlases(): void {
-  animLoading = null;
-  void unloadAtlasCategory('buildings-anim');
+  coreAnimLoader.reset();
 }
 
 const packLoading = new Map<AtlasPack, Promise<TileTextures>>();
@@ -1690,7 +1787,7 @@ const packLoading = new Map<AtlasPack, Promise<TileTextures>>();
  * One pack's own terrain/building-static/building-level1 atlases
  * (`${pack}-terrain`, `${pack}-buildings-static`, `${pack}-buildings-level1`)
  * — no `${pack}-buildings-anim`, same static-only split as
- * `loadBuildingAtlases` vs. `loadAnimAtlases` above, see `loadPackAnimAtlases`
+ * `loadBuildingAtlases` vs. `requestAnimUnits` above, see `requestPackAnimUnits`
  * for the animated half. Built into a `TileTextures` the same shape
  * `loadTerrainAtlas`/`loadBuildingAtlases` produce — merge it in with
  * `mergeTileTextures` once the world reveals that pack (see
@@ -1723,55 +1820,43 @@ export function loadPackAtlases(pack: AtlasPack): Promise<TileTextures> {
   });
 }
 
-const packAnimLoading = new Map<AtlasPack, Promise<TileTextures>>();
-/**
- * `${pack}-buildings-anim`'s clips — the pack half of `loadAnimAtlases`,
- * loaded only once that pack is both revealed (`maybeLoadWastedPack`) and
- * animations are enabled. Reuses `loadAtlasPackCategory`'s own per-key cache
- * for `terrain`/`buildings-static`/`buildings-level1`, so — same as
- * `loadAnimAtlases` — calling this after `loadPackAtlases(pack)` has already
- * resolved only actually loads the pack's `buildings-anim` pages.
- */
-export function loadPackAnimAtlases(pack: AtlasPack, onPartial?: (textures: TileTextures) => void): Promise<TileTextures> {
-  const cached = packAnimLoading.get(pack);
-  if (cached) return cached;
-
-  // Partials and the full result share one chain — see loadAnimAtlases.
-  let chain: Promise<unknown> = Promise.resolve();
-  const statics = () =>
-    Promise.all([
-      loadAtlasPackCategory(pack, 'terrain'),
-      loadAtlasPackCategory(pack, 'buildings-static'),
-      loadAtlasPackCategory(pack, 'buildings-level1'),
-    ]);
-  const onAnimPartial =
-    onPartial &&
-    ((partial: LoadedAtlas) => {
-      chain = chain
-        .then(statics)
-        .then(([terrain, buildings, level1]) => onPartial(buildTileTextures([terrain, buildings, level1], partial)))
-        .catch(() => {});
-    });
-  const promise = Promise.all([
-    loadAtlasPackCategory(pack, 'terrain'),
-    loadAtlasPackCategory(pack, 'buildings-static'),
-    loadAtlasPackCategory(pack, 'buildings-level1'),
-    loadAtlasPackCategory(pack, 'buildings-anim', onAnimPartial),
-  ]).then(async ([terrain, buildings, level1, animAtlas]) => {
-    await chain;
-    return buildTileTextures([terrain, buildings, level1], animAtlas);
-  });
-
-  packAnimLoading.set(pack, promise);
-  return evictOnReject(promise, () => {
-    if (packAnimLoading.get(pack) === promise) packAnimLoading.delete(pack);
-  });
+type PackStatics = [LoadedAtlas, LoadedAtlas, LoadedAtlas];
+const packAnimLoaders = new Map<AtlasPack, AnimLoader>();
+function packAnimLoader(pack: AtlasPack): AnimLoader {
+  let loader = packAnimLoaders.get(pack);
+  if (!loader) {
+    loader = createAnimLoader<PackStatics>(
+      `${pack}-buildings-anim`,
+      () =>
+        Promise.all([
+          loadAtlasPackCategory(pack, 'terrain'),
+          loadAtlasPackCategory(pack, 'buildings-static'),
+          loadAtlasPackCategory(pack, 'buildings-level1'),
+        ]),
+      ([terrain, buildings, level1], atlas) => buildTileTextures([terrain, buildings, level1], atlas),
+    );
+    packAnimLoaders.set(pack, loader);
+  }
+  return loader;
 }
 
-/** The pack-scoped mirror of `unloadAnimAtlases` — see its own doc comment. */
+/**
+ * `${pack}-buildings-anim`'s clips for `units` - the pack half of `requestAnimUnits`, same page-by-page contract. Used only once that
+ * pack is revealed (`maybeLoadWastedPack`) and animations are enabled. Reuses `loadAtlasPackCategory`'s own per-key cache for
+ * `terrain`/`buildings-static`/`buildings-level1`, so calling this after `loadPackAtlases(pack)` has resolved only loads the pack's
+ * `buildings-anim` pages for the units.
+ */
+export function requestPackAnimUnits(
+  pack: AtlasPack,
+  units: Iterable<string>,
+  onTextures: (textures: TileTextures) => void,
+): Promise<void> {
+  return packAnimLoader(pack).request(units, onTextures);
+}
+
+/** The pack-scoped mirror of `unloadAnimAtlases` - see its own doc comment. */
 export function unloadPackAnimAtlases(pack: AtlasPack): void {
-  packAnimLoading.delete(pack);
-  void unloadAtlasCategory(`${pack}-buildings-anim`);
+  packAnimLoaders.get(pack)?.reset();
 }
 
 let combinedLoading: Promise<TileTextures> | null = null;
@@ -1779,7 +1864,7 @@ let combinedLoading: Promise<TileTextures> | null = null;
  * All four atlases (terrain, `buildings-static`, `buildings-level1`,
  * `buildings-anim`), merged. Existing callers that don't need staged loading
  * keep using this — `buildings-level1`/`buildings-static` merge into the
- * same `buildTileTextures` call, same reasoning as `loadAnimAtlases`/
+ * same `buildTileTextures` call, same reasoning as `requestAnimUnits`/
  * `loadPackAtlases`: one complete frame pool, so strict classification is
  * safe.
  */
@@ -2269,6 +2354,26 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
  * given tile is showing.
  */
 export function topAnimFor(textures: TileTextures, tile: Tile, riverArt?: RiverArt): TileAnimClip | undefined {
+  const slot = resolveTopAnimSlot(textures, tile, riverArt);
+  return slot && textures.animTop[slot.key]?.[slot.orientation]?.[slot.index];
+}
+
+/**
+ * The load unit (`animUnit`) of the clip `topAnimFor` would play for this tile, whether or not that clip is loaded yet - what the
+ * map asks the animation atlases for. `undefined` when the tile's art has no animation family at all.
+ */
+export function animUnitFor(textures: TileTextures, tile: Tile, riverArt?: RiverArt): string | undefined {
+  const slot = resolveTopAnimSlot(textures, tile, riverArt);
+  const family = slot && KEY_FAMILY[slot.key];
+  return slot && family ? animUnit(family, slot.orientation) : undefined;
+}
+
+/** The key, orientation and level index of the top art `topAnimFor`/`animUnitFor` look at, or `undefined` when this tile has no top art to animate. */
+function resolveTopAnimSlot(
+  textures: TileTextures,
+  tile: Tile,
+  riverArt?: RiverArt,
+): { key: TextureKey; orientation: TileOrientation; index: number } | undefined {
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
   const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
@@ -2277,12 +2382,11 @@ export function topAnimFor(textures: TileTextures, tile: Tile, riverArt?: RiverA
   if (BOG_TEXTURE_KEYS.has(key)) return undefined;
   // Resolved through the same `pickIndexedEntry` walk as `topTextureFor`
   // (not a plain `clampIndex`) so the two always agree on which rung is
-  // actually showing — including while only `buildings-level1` has loaded
+  // actually showing - including while only `buildings-level1` has loaded
   // and every requested level resolves to index 1's art (see
   // `pickIndexedEntry`'s own doc comment).
   const resolved = pickIndexedEntry(arr, index);
-  if (!resolved) return undefined;
-  return textures.animTop[key]?.[orientation]?.[resolved.index];
+  return resolved ? { key, orientation, index: resolved.index } : undefined;
 }
 
 /**

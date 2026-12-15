@@ -43,7 +43,8 @@ declare global {
     whenFrameRendered(): Promise<void>;
     forceRebuild(opts?: { transition?: { durationMs: number; delayMs?: (coord: AxialCoord) => number } }): void;
     lastArmyOverlayFrame(): ArmyOverlayFrameSnapshot;
-    readonly renderedFrames: number;
+    /** Structural copy of `MapLoadState`'s phase: `'ready'` once the building art has finished loading. */
+    getLoadState(): { phase: 'terrain' | 'buildings' | 'ready' };
     readonly drawnFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };

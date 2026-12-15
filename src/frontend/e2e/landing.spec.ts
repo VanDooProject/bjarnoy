@@ -2,7 +2,7 @@ import type { Route } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { RING_TIP_GAP_PX } from '../src/lib/map/guidanceArrowGeometry';
-import { waitForMapReady, waitForSettlementRoute } from './support/render';
+import { waitForBuildingArt, waitForMapReady, waitForSettlementRoute } from './support/render';
 import { OnboardingComponent, SettlementPage } from './pages';
 
 test('landing page is the village view, not a marketing page in front of it', { tag: '@g3' }, async ({ page }) => {
@@ -107,6 +107,9 @@ test('onboarding build step uses the map\'s two-lane ring, and the pointer walks
   // dimmed or explained away; a building that can't stand on the hex is simply not there.
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
   const settlement = await SettlementPage.openLanding(page);
+  // The rim checks below read the page in 5 s polls; while building art is still streaming in, each arriving page
+  // redraws the map and can hold the page for longer than that on a software-rendered runner (see waitForBuildingArt).
+  await waitForBuildingArt(page);
   await settlement.onboarding.claimLandfall();
 
   // Frame 2: the landfall banner and the map pointer, right after founding and before the ring has ever opened.

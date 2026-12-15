@@ -155,12 +155,21 @@ class CandidateQueue {
   }
 }
 
-/** The hexes of `discs` as a set of keys, minus the ones of a giant whose 7 hexes are not all inside the discs. */
-function coveredHexes(discs: readonly ClaimDisc[], giantAt: (c: AxialCoord) => AxialCoord | null): Set<string> {
+/**
+ * The hexes of `discs` as a set of keys, minus the ones of a giant whose 7 hexes are not all inside the discs. A hex the ground
+ * does not make claimable (open sea: water with no land neighbour) is never covered.
+ */
+function coveredHexes(
+  discs: readonly ClaimDisc[],
+  giantAt: (c: AxialCoord) => AxialCoord | null,
+  isClaimable: (c: AxialCoord) => boolean,
+): Set<string> {
   const raw = new Set<string>();
   for (const { q, r, radius } of discs) {
     for (let dq = -radius; dq <= radius; dq++) {
-      for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) raw.add(hexKey(q + dq, r + dr));
+      for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
+        if (isClaimable({ q: q + dq, r: r + dr })) raw.add(hexKey(q + dq, r + dr));
+      }
     }
   }
   const result = new Set<string>();
@@ -183,13 +192,15 @@ function discsOfState(st: RealmState): ClaimDisc[] {
 
 /**
  * Resolves every realm of the island (or world) at once: a best-first flood (docs/tech/realm-claims.md, "Calculation"). Hexes
- * are handed out in rank order and never taken back, so it ends after one pass.
+ * are handed out in rank order and never taken back, so it ends after one pass. A disc covers only what `isClaimable` accepts
+ * (`claimGround.ts`: land and the coastal ring); the backend's `IClaimGround` is the same rule.
  */
 export function resolveClaims(
   realms: readonly ClaimRealmInput[],
   previous: readonly ClaimCoverage[],
   now: number,
-  giantAt: (c: AxialCoord) => AxialCoord | null = () => null,
+  giantAt: (c: AxialCoord) => AxialCoord | null,
+  isClaimable: (c: AxialCoord) => boolean,
 ): ClaimResolution {
   const states: RealmState[] = realms
     .filter((r) => r.settlements.length > 0)
@@ -227,7 +238,7 @@ export function resolveClaims(
         if (t.level >= 1 && !st.towersByHex.has(key)) st.towersByHex.set(key, { id: s.id, q: t.q, r: t.r, level: t.level });
       }
     }
-    st.covered = coveredHexes(discsOfState(st), giantAt);
+    st.covered = coveredHexes(discsOfState(st), giantAt, isClaimable);
   }
 
   const sinceOf = (st: RealmState, key: string) => prevSince.get(`${st.realm.key}|${key}`) ?? now;
@@ -273,7 +284,7 @@ export function resolveClaims(
         // the whole footprint, so a giant that becomes fully covered has all its hexes newly covered.
         st.activeTowers.add(towerId);
         const before = st.covered;
-        st.covered = coveredHexes(discsOfState(st), giantAt);
+        st.covered = coveredHexes(discsOfState(st), giantAt, isClaimable);
         const touches = (c: AxialCoord) => neighbors(c).some((n) => mine.has(hexKey(n.q, n.r)));
         const giantsDone = new Set<string>();
         for (const k of st.covered) {

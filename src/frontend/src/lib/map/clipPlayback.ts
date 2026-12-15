@@ -64,7 +64,9 @@ function frameIndexAtStep(clip: ClipTiming, step: number): number {
 export function clipFrameIndex(clip: ClipTiming, elapsedMs: number): number {
   if (clip.frameCount <= 0) return 0;
   const total = stepsPerCycle(clip);
-  const step = Math.floor(elapsedMs / (1000 / clip.fps)) % total;
+  // The tolerance (a millionth of a frame) keeps float error in a sum of step lengths (2 x 1000/12 vs 1000/6) from flooring onto the
+  // frame before.
+  const step = Math.floor(elapsedMs / (1000 / clip.fps) + 1e-6) % total;
   return frameIndexAtStep(clip, step);
 }
 

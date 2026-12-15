@@ -27,6 +27,13 @@ public readonly record struct ClaimCoverage(RealmKey Realm, HexCoord Hex, DateTi
 /// </remarks>
 public sealed class RealmClaims
 {
+    /// <summary>
+    /// The only buildings a realm's claim reads: the centre building (<see cref="BuildingType.Longhouse"/> or
+    /// <see cref="BuildingType.BeachCamp"/>) and the towers. A caller that loads realms from storage loads just these; in an EF query
+    /// use it with <c>Contains</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<BuildingType> ClaimingTypes = [BuildingType.Longhouse, BuildingType.BeachCamp, BuildingType.Tower];
+
     private readonly Dictionary<HexCoord, (RealmKey Realm, Guid SettlementId)> _holders;
     private readonly Dictionary<Guid, List<(HexCoord Centre, int Radius)>> _discs;
     private readonly HashSet<(Guid SettlementId, HexCoord Tower)> _connectedTowers;
@@ -131,16 +138,21 @@ public sealed class RealmClaims
         }
     }
 
-    /// <summary>Resolves every realm of the world (or island) at once.</summary>
+    /// <summary>
+    /// Resolves every realm of the world (or island) at once. A disc covers only what <paramref name="ground"/> says is claimable
+    /// (land and the coastal ring): any other hex is never covered, so never assigned, held or counted for connectivity.
+    /// </summary>
     public static RealmClaims Resolve(
         IReadOnlyList<ClaimRealm> realms,
         IReadOnlyCollection<ClaimCoverage> previous,
         DateTimeOffset now,
-        IGiantIndex giants)
+        IGiantIndex giants,
+        IClaimGround ground)
     {
         ArgumentNullException.ThrowIfNull(realms);
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(giants);
+        ArgumentNullException.ThrowIfNull(ground);
 
         var states = realms
             .Where(r => r.Settlements.Count > 0)
@@ -196,7 +208,7 @@ public sealed class RealmClaims
                 for (var dr = Math.Max(-radius, -dq - radius); dr <= Math.Min(radius, -dq + radius); dr++)
                 {
                     var h = new HexCoord(centre.Q + dq, centre.R + dr);
-                    if (st.Raw.Add(h))
+                    if (ground.Claimable(h) && st.Raw.Add(h))
                     {
                         added.Add(h);
                     }

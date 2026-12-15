@@ -103,7 +103,25 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             }
         }
 
-        // The stream's first event refetches everything shown: wait until that burst is over (nothing new for 3 s).
+        // The stream's first event refetches everything shown: wait until that burst has started (a read after the stream's open:
+        // the map page opens it once the renderer has framed the view, which can be after the page's own first reads) and is over
+        // (nothing new for 3 s).
+        bool BurstStarted()
+        {
+            lock (requests)
+            {
+                var opened = requests.FindLastIndex(url => url.Contains($"/api/v1/worlds/{world.Id}/events", StringComparison.Ordinal));
+                return opened >= 0 && requests.Skip(opened + 1).Any(url => url.Contains("/api/v1/", StringComparison.Ordinal) && FormerlyPolled.Any(path => url.Contains(path, StringComparison.Ordinal)));
+            }
+        }
+
+        var burstDeadline = DateTime.UtcNow + PushDeadline;
+        while (!BurstStarted())
+        {
+            Assert.True(DateTime.UtcNow < burstDeadline, "The page's push stream never delivered its first refetch.");
+            await Task.Delay(100, cancellationToken);
+        }
+
         var afterLoad = Polled().Count;
         for (var stable = 0; stable < 6; stable++)
         {

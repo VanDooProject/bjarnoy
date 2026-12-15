@@ -334,14 +334,16 @@ public class ConnectedRealmTests
             [new ClaimRealm(first, [firstSettlement])],
             [],
             DateTimeOffset.UnixEpoch,
-            GiantIndex.Empty);
+            GiantIndex.Empty,
+            ClaimGround.Everywhere);
 
         // The older realm arrives later and covers ground the first one already holds (x = 3 is inside both discs).
         var claims = RealmClaims.Resolve(
             [new ClaimRealm(older, [olderSettlement]), new ClaimRealm(first, [firstSettlement])],
             claimed.Coverage,
             DateTimeOffset.UnixEpoch.AddMinutes(5),
-            GiantIndex.Empty);
+            GiantIndex.Empty,
+            ClaimGround.Everywhere);
         var olderRealm = ConnectedRealm.FromClaims(claims, older, [olderSettlement]);
         var firstRealm = ConnectedRealm.FromClaims(claims, first, [firstSettlement]);
 

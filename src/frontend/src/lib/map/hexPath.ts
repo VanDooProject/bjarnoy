@@ -7,7 +7,7 @@
 // (leave price of the hex left + enter price of the hex entered) / 2. `rules` always comes from the backend
 // (`WorldResponse.movement`), never a hardcoded literal here, so this and the
 // server can't quietly drift apart — see hexPath.golden.test.ts.
-import { coordKey, hexDistance, hexLine, neighbors, type AxialCoord } from '../hex/coords';
+import { coordKey, hexDistance, hexLine, neighbors, NEIGHBOR_DIRS, type AxialCoord } from '../hex/coords';
 import type { Terrain } from './types';
 
 export interface MovementRules {
@@ -165,7 +165,9 @@ class MinHeap<T, P = number> {
     while (i > 0) {
       const parent = (i - 1) >> 1;
       if (!this.less(this.items[i].priority, this.items[parent].priority)) break;
-      [this.items[parent], this.items[i]] = [this.items[i], this.items[parent]];
+      const tmp = this.items[parent];
+      this.items[parent] = this.items[i];
+      this.items[i] = tmp;
       i = parent;
     }
   }
@@ -184,7 +186,9 @@ class MinHeap<T, P = number> {
         if (l < this.items.length && this.less(this.items[l].priority, this.items[smallest].priority)) smallest = l;
         if (r < this.items.length && this.less(this.items[r].priority, this.items[smallest].priority)) smallest = r;
         if (smallest === i) break;
-        [this.items[smallest], this.items[i]] = [this.items[i], this.items[smallest]];
+        const tmp = this.items[smallest];
+        this.items[smallest] = this.items[i];
+        this.items[i] = tmp;
         i = smallest;
       }
     }
@@ -305,7 +309,7 @@ export function findPath(from: AxialCoord, to: AxialCoord, ctx: PathContext): Ax
   return drain(findPathSteps(from, to, ctx));
 }
 
-/** `findPath` as a generator: yields every `SLICE_EXPANSIONS` expansions so a caller can spread the search over time; returns the route. */
+/** `findPath` as a generator: yields whenever a step has worked `STEP_MS` so a caller can spread the search over time; returns the route. */
 export function findPathSteps(from: AxialCoord, to: AxialCoord, ctx: PathContext): PathSearch {
   if (ctx.rules.land[ctx.terrainAt(from)] === undefined || ctx.rules.land[ctx.terrainAt(to)] === undefined) return doneSearch(null);
   return aStar(from, to, (a, b) => halfAndHalf(a, b, ctx));
@@ -314,8 +318,32 @@ export function findPathSteps(from: AxialCoord, to: AxialCoord, ctx: PathContext
 /** A route search that can be paused: yields now and then, returns the route (or `null`) when finished. */
 export type PathSearch = Generator<void, AxialCoord[] | null, void>;
 
-/** Expansions between two yields of a sliced search. */
-export const SLICE_EXPANSIONS = 1024;
+/** A step of a sliced search (probe, A*, smoothing) works at most about this long (ms) before it yields, so the route queue's `SLICE_MS` holds. */
+export const STEP_MS = 4;
+
+/** Loop iterations between two looks at the clock: `performance.now()` is only read this often. */
+export const CLOCK_CHECK_EVERY = 64;
+
+type StepClock = { due(): boolean; reset(): void };
+
+/** Time budget of one step of a search; one per search, shared by the probe, the A* loop and the smoothing. */
+function stepClock(): StepClock {
+  let start = performance.now();
+  let count = 0;
+  return {
+    /** True once `STEP_MS` have passed since the last `reset` (the clock is only read every `CLOCK_CHECK_EVERY` calls). */
+    due() {
+      if (++count < CLOCK_CHECK_EVERY) return false;
+      count = 0;
+      return performance.now() - start >= STEP_MS;
+    },
+    /** Call after resuming from a yield. */
+    reset() {
+      start = performance.now();
+      count = 0;
+    },
+  };
+}
 
 /** Hexes the reverse reachability probe visits at most before it gives up and lets the real search decide. */
 export const REVERSE_PROBE_NODES = 4096;
@@ -350,39 +378,53 @@ function* aStar(
   // Fail fast for an unreachable goal (an inland hex for a fleet, a walled-in camp): a small flood fill backwards from the goal over
   // the same box. The search below never leaves that box, so if the flood runs dry without meeting `from`, no route exists and the
   // 250,000-node search would only prove it slowly. A flood that hits its cap says nothing, and the real search decides.
-  if (!reverseProbeMayReach(from, to, step, qMin, qMax, rMin, rMax)) return null;
+  const clock = stepClock();
+  if (!(yield* reverseProbeMayReach(from, to, step, qMin, qMax, rMin, rMax, clock))) return null;
 
+  // Search-internal maps use numeric box-local keys (the search never leaves the box); a string key per hex cost ~20 µs a hex.
+  const H = rMax - rMin + 1;
   const open = new MinHeap<AxialCoord, OpenKey>(openKeyLess);
-  const g = new Map<string, number>([[coordKey(from), 0]]);
-  const cameFrom = new Map<string, AxialCoord>();
-  const closed = new Set<string>();
+  const fromIdx = (from.q - qMin) * H + (from.r - rMin);
+  const g = new Map<number, number>([[fromIdx, 0]]);
+  const cameFrom = new Map<number, number>();
+  const closed = new Set<number>();
   open.push(from, openKey(from, 0, from, to));
   let expanded = 0;
 
   for (let current = open.pop(); current; current = open.pop()) {
-    const currentKey = coordKey(current);
-    if (closed.has(currentKey)) continue;
-    closed.add(currentKey);
+    const currentIdx = (current.q - qMin) * H + (current.r - rMin);
+    if (closed.has(currentIdx)) continue;
+    closed.add(currentIdx);
 
     if (current.q === to.q && current.r === to.r) {
       const path = [current];
-      for (let k = cameFrom.get(currentKey); k; k = cameFrom.get(coordKey(k))) path.push(k);
-      return smooth(path.reverse(), step);
+      for (let k = cameFrom.get(currentIdx); k !== undefined; k = cameFrom.get(k)) {
+        path.push({ q: Math.floor(k / H) + qMin, r: (k % H) + rMin });
+      }
+      return yield* smooth(path.reverse(), step, clock);
     }
     if (++expanded > MAX_EXPANDED_NODES) return null;
-    if (expanded % SLICE_EXPANSIONS === 0) yield;
+    if (clock.due()) {
+      yield;
+      clock.reset();
+    }
 
-    for (const n of neighbors(current)) {
-      if (n.q < qMin || n.q > qMax || n.r < rMin || n.r > rMax) continue;
-      const nKey = coordKey(n);
-      if (closed.has(nKey)) continue;
+    const gCurrent = g.get(currentIdx)!;
+    for (let d = 0; d < NEIGHBOR_DIRS.length; d++) {
+      const dir = NEIGHBOR_DIRS[d]!;
+      const nq = current.q + dir.q;
+      const nr = current.r + dir.r;
+      if (nq < qMin || nq > qMax || nr < rMin || nr > rMax) continue;
+      const nIdx = (nq - qMin) * H + (nr - rMin);
+      if (closed.has(nIdx)) continue;
+      const n: AxialCoord = { q: nq, r: nr };
       const cost = step(current, n);
       if (cost === null) continue;
-      const tentative = g.get(currentKey)! + cost;
-      const existing = g.get(nKey);
+      const tentative = gCurrent + cost;
+      const existing = g.get(nIdx);
       if (existing !== undefined && tentative >= existing) continue;
-      g.set(nKey, tentative);
-      cameFrom.set(nKey, current);
+      g.set(nIdx, tentative);
+      cameFrom.set(nIdx, currentIdx);
       open.push(n, openKey(n, tentative, from, to));
     }
   }
@@ -395,10 +437,11 @@ function* aStar(
  * The result is still hex by hex, never dearer than `path`, and on open sea one straight line instead of two legs with a corner.
  * Stops at the first later hex that fails, so it stays O(n * stretch).
  */
-function smooth(
+function* smooth(
   path: AxialCoord[],
   step: (a: AxialCoord, b: AxialCoord) => number | null,
-): AxialCoord[] {
+  clock: StepClock,
+): Generator<void, AxialCoord[], void> {
   const n = path.length;
   if (n < 3) return path;
   const prefix: number[] = [0];
@@ -412,7 +455,12 @@ function smooth(
       const line = hexLine(path[i]!, path[j]!);
       let c = 0;
       let ok = true;
+      // A line can be hundreds of hexes long, so the clock is checked per hex of the line, not per line.
       for (let k = 1; k < line.length; k++) {
+        if (clock.due()) {
+          yield;
+          clock.reset();
+        }
         const s = step(line[k - 1]!, line[k]!);
         if (s === null) {
           ok = false;
@@ -433,7 +481,7 @@ function smooth(
 }
 
 /** False only when a flood backwards from `to` (edge n to cur priced by `step(n, cur)`) runs dry inside the box without reaching `from`. */
-function reverseProbeMayReach(
+function* reverseProbeMayReach(
   from: AxialCoord,
   to: AxialCoord,
   step: (a: AxialCoord, b: AxialCoord) => number | null,
@@ -441,16 +489,27 @@ function reverseProbeMayReach(
   qMax: number,
   rMin: number,
   rMax: number,
-): boolean {
-  const seen = new Set<string>([coordKey(to)]);
+  clock: StepClock,
+): Generator<void, boolean, void> {
+  const H = rMax - rMin + 1;
+  const seen = new Set<number>([(to.q - qMin) * H + (to.r - rMin)]);
   const queue: AxialCoord[] = [to];
   for (let i = 0; i < queue.length; i++) {
+    if (clock.due()) {
+      yield;
+      clock.reset();
+    }
     const cur = queue[i]!;
-    for (const n of neighbors(cur)) {
-      if (n.q < qMin || n.q > qMax || n.r < rMin || n.r > rMax) continue;
-      const k = coordKey(n);
-      if (seen.has(k) || step(n, cur) === null) continue;
-      if (n.q === from.q && n.r === from.r) return true;
+    for (let d = 0; d < NEIGHBOR_DIRS.length; d++) {
+      const dir = NEIGHBOR_DIRS[d]!;
+      const nq = cur.q + dir.q;
+      const nr = cur.r + dir.r;
+      if (nq < qMin || nq > qMax || nr < rMin || nr > rMax) continue;
+      const k = (nq - qMin) * H + (nr - rMin);
+      if (seen.has(k)) continue;
+      const n: AxialCoord = { q: nq, r: nr };
+      if (step(n, cur) === null) continue;
+      if (nq === from.q && nr === from.r) return true;
       seen.add(k);
       if (seen.size >= REVERSE_PROBE_NODES) return true;
       queue.push(n);

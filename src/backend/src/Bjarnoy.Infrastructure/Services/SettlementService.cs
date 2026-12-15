@@ -138,23 +138,6 @@ public sealed record AdminSetBuildingLevelResult(
     public bool Accepted => Outcome == SetBuildingLevelOutcome.Applied && Settlement is not null;
 }
 
-/// <summary>Outcome of a rune grant, slot, or unslot (issue #53).</summary>
-public enum RuneOutcome
-{
-    Applied,
-    SettlementNotFound,
-    RuneNotFound,
-    RuneAlreadySlotted,
-    RuneNotSlotted,
-    NoShrineOnHex,
-    ShrineSlotsFull,
-}
-
-public sealed record RuneResult(RuneOutcome Outcome, SettlementEntity? Settlement = null, GameClock? Clock = null)
-{
-    public bool Accepted => Outcome == RuneOutcome.Applied && Settlement is not null;
-}
-
 /// <summary>How an admin god-mode edit ended.</summary>
 public enum AdminEditOutcome
 {
@@ -377,8 +360,9 @@ public sealed class SettlementService(
         //      candidate phase 1 would have waved through.
         // Only a candidate clearing both phases against every neighbour is
         // accepted.
+        // Only the founding island's settlements are neighbours (realms are per island).
         var neighbours = await _dbContext.Settlements
-            .Where(s => s.WorldId == worldId)
+            .Where(s => s.WorldId == worldId && s.IslandId == islandId)
             .Select(s => new
             {
                 s.Id,
@@ -398,12 +382,12 @@ public sealed class SettlementService(
                 n.Id, n.UserId, n.OwnerId, n.IslandId, new HexCoord(n.CentreQ, n.CentreR),
                 [.. n.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        // The claims resolve over the whole world (realms of other islands compete too); only this island's settlements are neighbours.
+        // The claims of this island only (realms of other islands do not compete).
         var neighbourRealms = (await PlayerRealms.ResolveStoredAsync(
             _dbContext, worldId, neighbourRows,
             await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
             giants: null, cancellationToken).ConfigureAwait(false)).Realms;
-        var snapshots = neighbourRows.Where(n => n.IslandId == islandId).Select(n => new Founding.NeighbourSnapshot(
+        var snapshots = neighbourRows.Select(n => new Founding.NeighbourSnapshot(
             n.Centre, n.Buildings, neighbourRealms[n.Id].DiscsOf(n.Id)));
 
         switch (Founding.CheckSpacing(coord, snapshots, MinimumSpacing, FoundingSafetyMargin))
@@ -668,27 +652,28 @@ public sealed class SettlementService(
             cancellationToken);
 
     /// <summary>
-    /// Every claim disc in <paramref name="worldId"/> that belongs to a realm other than the founding player's (<paramref name="foundingUserId"/> and <paramref name="foundingOwnerId"/>, see <see cref="PlayerRealms.PlayerKey"/>) —
+    /// Every claim disc on the island <paramref name="target"/> would be founded on (<see cref="NearestIslandIdAsync"/>, the island a convoy
+    /// arriving there founds on) that belongs to a realm other than the founding player's (<paramref name="foundingUserId"/> and <paramref name="foundingOwnerId"/>, see <see cref="PlayerRealms.PlayerKey"/>) —
     /// another player's, allies included: Longhouse discs and tower discs alike (connected towers, as <see cref="PlayerRealms"/>
-    /// resolves them) — as (centre, radius) pairs, for <c>Settlers.Founding.IsHexFoundable</c> (issue #55 §4). The founding
-    /// player's own discs are left out: settlers may found on a free hex inside their own claim.
+    /// resolves them) — as (centre, radius) pairs, for <c>Settlers.Founding.IsHexFoundable</c> (issue #55 §4). Realms are per island, so
+    /// only that island is resolved. The founding player's own discs are left out: settlers may found on a free hex inside their own claim.
     /// </summary>
     public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
-        Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
+        Guid worldId, Guid foundingUserId, string foundingOwnerId, HexCoord target, CancellationToken cancellationToken = default)
     {
-        var realms = await PlayerRealms.ForWorldAsync(
-            _dbContext, worldId,
+        var islandId = await NearestIslandIdAsync(worldId, target, cancellationToken).ConfigureAwait(false);
+        var realms = (await PlayerRealms.ResolveIslandsAsync(
+            _dbContext, worldId, [islandId],
             await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken).ConfigureAwait(false)).Realms;
         // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
-        var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
-        var owners = await _dbContext.Settlements
+        var anonymous = foundingUserId == SystemUserIds.Abandoned;
+        var own = (await _dbContext.Settlements
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.Id, s.UserId, s.OwnerId })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var own = owners.Where(o => PlayerRealms.PlayerKey(o.UserId, o.OwnerId) == founder).Select(o => o.Id).ToHashSet();
+            .Where(s => s.WorldId == worldId && s.IslandId == islandId
+                && (anonymous ? s.UserId == SystemUserIds.Abandoned && s.OwnerId == foundingOwnerId : s.UserId == foundingUserId))
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
         return [.. realms.Where(r => !own.Contains(r.Key)).SelectMany(r => r.Value.DiscsOf(r.Key))];
     }
 
@@ -841,102 +826,6 @@ public sealed class SettlementService(
             "Admin set building at {Coord} in settlement {Id} to level {Level}.", coord, settlementId, level);
 
         return new AdminSetBuildingLevelResult(SetBuildingLevelOutcome.Applied, session.Anchor, session.Clock);
-    }
-
-    /// <summary>
-    /// Admin/dev god-mode: grants a rune of the given type and rarity to a
-    /// settlement's storage, unslotted. Stand-in for a real acquisition
-    /// source (hex finds, raid loot, offerings — issue #53), which does not
-    /// exist yet.
-    /// </summary>
-    public async Task<RuneResult> GrantRuneAsync(
-        Guid settlementId, RuneType type, RuneRarity rarity, CancellationToken cancellationToken = default)
-    {
-        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
-        if (session is null)
-        {
-            return new RuneResult(RuneOutcome.SettlementNotFound);
-        }
-
-        var granted = session.View(settlementId).GrantRune(new RuneInstance { Id = Guid.CreateVersion7(), Type = type, Rarity = rarity });
-        session.Apply(settlementId, granted);
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        _logger.LogInformation(
-            "Granted a {Rarity} {Type} rune to settlement {Id}.", rarity, type, settlementId);
-
-        return new RuneResult(RuneOutcome.Applied, session.Anchor, session.Clock);
-    }
-
-    /// <summary>Slots an unslotted rune into the shrine standing on <paramref name="shrineCoord"/>.</summary>
-    public async Task<RuneResult> SlotRuneAsync(
-        Guid settlementId, Guid runeId, HexCoord shrineCoord, CancellationToken cancellationToken = default)
-    {
-        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
-        if (session is null)
-        {
-            return new RuneResult(RuneOutcome.SettlementNotFound);
-        }
-
-        var result = session.View(settlementId).SlotRune(
-            runeId, shrineCoord, session.Now, session.SpeedFactor, session.GuestStacksOf(settlementId), session.TerrainAt);
-
-        if (!result.Accepted)
-        {
-            var outcome = result.Rejection switch
-            {
-                SlotRuneRejection.RuneNotFound => RuneOutcome.RuneNotFound,
-                SlotRuneRejection.RuneAlreadySlotted => RuneOutcome.RuneAlreadySlotted,
-                SlotRuneRejection.NoShrineOnHex => RuneOutcome.NoShrineOnHex,
-                SlotRuneRejection.ShrineSlotsFull => RuneOutcome.ShrineSlotsFull,
-                _ => RuneOutcome.RuneNotFound,
-            };
-
-            // A rejected slot may still have completed due builds while
-            // settling, which is a real change worth keeping.
-            await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
-            return new RuneResult(outcome);
-        }
-
-        session.Apply(settlementId, result.Settlement!);
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new RuneResult(RuneOutcome.Applied, session.Anchor, session.Clock);
-    }
-
-    /// <summary>Returns a slotted rune to storage.</summary>
-    public async Task<RuneResult> UnslotRuneAsync(
-        Guid settlementId, Guid runeId, CancellationToken cancellationToken = default)
-    {
-        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
-        if (session is null)
-        {
-            return new RuneResult(RuneOutcome.SettlementNotFound);
-        }
-
-        var result = session.View(settlementId).UnslotRune(
-            runeId, session.Now, session.SpeedFactor, session.GuestStacksOf(settlementId), session.TerrainAt);
-
-        if (!result.Accepted)
-        {
-            var outcome = result.Rejection switch
-            {
-                UnslotRuneRejection.RuneNotFound => RuneOutcome.RuneNotFound,
-                UnslotRuneRejection.RuneNotSlotted => RuneOutcome.RuneNotSlotted,
-                _ => RuneOutcome.RuneNotFound,
-            };
-
-            await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
-            return new RuneResult(outcome);
-        }
-
-        session.Apply(settlementId, result.Settlement!);
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new RuneResult(RuneOutcome.Applied, session.Anchor, session.Clock);
     }
 
     /// <summary>
@@ -1124,6 +1013,76 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken);
 
     /// <summary>
+    /// The settlements of one player in the world with their buildings: those of <paramref name="realmOwnerId"/>, plus, when
+    /// <paramref name="userId"/> is given, every one that account owns (the rule of <c>RivalVisibility.IsMine</c>). Filtered in
+    /// the database, so a caller that only shows its own settlements does not read the whole world.
+    /// </summary>
+    public Task<List<SettlementEntity>> GetOwnForWorldAsync(
+        Guid worldId, string? realmOwnerId, Guid? userId, CancellationToken cancellationToken = default) =>
+        _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => s.WorldId == worldId
+                && ((realmOwnerId != null && s.OwnerId == realmOwnerId) || (userId != null && s.UserId == userId)))
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>The ids of the islands that hold a settlement <see cref="GetOwnForWorldAsync"/> would return (the same owner/user rule), without loading any buildings.</summary>
+    public async Task<HashSet<Guid>> GetOwnIslandIdsAsync(
+        Guid worldId, string? realmOwnerId, Guid? userId, CancellationToken cancellationToken = default) =>
+        [.. await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId
+                && ((realmOwnerId != null && s.OwnerId == realmOwnerId) || (userId != null && s.UserId == userId)))
+            .Select(s => s.IslandId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false)];
+
+    /// <summary>The settlements <paramref name="ids"/> as plain rows (no buildings), for callers that only read their scalar fields (name, realm).</summary>
+    public Task<List<SettlementEntity>> GetLightByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var wanted = ids.ToArray();
+        return _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => wanted.Contains(s.Id))
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The ids of the settlements <see cref="GetOwnForWorldAsync"/> would return (the same owner/user rule, filtered in the database),
+    /// without loading any buildings or other columns.
+    /// </summary>
+    public async Task<List<Guid>> GetOwnIdsAsync(
+        Guid worldId, string? realmOwnerId, Guid? userId, CancellationToken cancellationToken = default) =>
+        await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId
+                && ((realmOwnerId != null && s.OwnerId == realmOwnerId) || (userId != null && s.UserId == userId)))
+            .OrderBy(s => s.Id)
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The settlements standing on <paramref name="islandIds"/> with their buildings: what a client that shows those islands reads
+    /// of the rivals, instead of the whole world (<c>docs/tech/backend.md</c>, "Island subscriptions").
+    /// </summary>
+    public Task<List<SettlementEntity>> GetOnIslandsAsync(
+        Guid worldId, IReadOnlyCollection<Guid> islandIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(islandIds);
+        var ids = islandIds.ToArray();
+        return _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => s.WorldId == worldId && ids.Contains(s.IslandId))
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Every settlement of the world as plain rows, without buildings or any other navigation: for callers that only read its scalar
     /// fields (owner, user, id) to pick out some of them before loading the ones they need in full.
     /// </summary>
@@ -1223,7 +1182,7 @@ public sealed class SettlementService(
             shrineGodsElsewhereOnIsland: shrineGodsElsewhereOnIsland,
             islandSoil: islandSoil,
             giants: buildGiants,
-            camps: await LoadCampIndexAsync(booking.WorldId, now, cancellationToken).ConfigureAwait(false),
+            camps: await LoadCampIndexAsync(booking.WorldId, coord, now, cancellationToken).ConfigureAwait(false),
             endgameSites: await LoadEndgameSiteIndexAsync(booking.WorldId, cancellationToken).ConfigureAwait(false),
             bogKindAt: await WorldTerrain.BogKindAtAsync(_dbContext, booking.WorldId, coord, cancellationToken).ConfigureAwait(false),
             palisades: type is BuildingType.Palisade or BuildingType.PalisadeGate
@@ -1747,21 +1706,15 @@ public sealed class SettlementService(
     private async Task<(RiverTileShape? BuildableShape, bool OnRiverTile)> RiverSiteAsync(
         Guid worldId, HexCoord coord, CancellationToken cancellationToken)
     {
-        var riverTileLists = await _dbContext.Islands
-            .Where(i => i.WorldId == worldId)
-            .Select(i => i.RiverTiles)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        foreach (var tile in riverTileLists.SelectMany(tiles => tiles))
+        // The world's cached river index (WorldRivers), not every island's river column: reading and deserialising all of
+        // them on every build order was most of a build's cost under load.
+        var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        if (rivers.TileAt(coord) is not { } tile)
         {
-            if (tile.Q == coord.Q && tile.R == coord.R)
-            {
-                return (tile.Width == (int)RiverWidth.River ? (RiverTileShape)tile.Shape : null, true);
-            }
+            return (null, false);
         }
 
-        return (null, false);
+        return (tile.Width == RiverWidth.River ? tile.Shape : null, true);
     }
 
     /// <summary>
@@ -1828,33 +1781,23 @@ public sealed class SettlementService(
 
     /// <summary>
     /// Every giant across every island of <paramref name="worldId"/> (the
-    /// territory rule), built into one lookup — mirrors
-    /// <see cref="RiverSiteAsync"/>'s own whole-world scan, and
-    /// <c>ArmyService.LoadGiantIndexAsync</c> for the same reason.
+    /// territory rule), built into one lookup (<see cref="WorldGiants"/>, which
+    /// the army and field-battle services read too).
     /// </summary>
     public Task<IGiantIndex> LoadGiantIndexAsync(Guid worldId, CancellationToken cancellationToken = default) =>
         WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
-    /// The world's <em>blocking</em> wildlife camps as of <paramref name="now"/>, built into one lookup for the build rule:
-    /// camps that still have beasts (a cleared camp's hex is buildable) plus Fenrir's brood always — see
-    /// <see cref="CampIndex.Blocking"/>.
+    /// The <em>blocking</em> wildlife camp on <paramref name="coord"/> as of <paramref name="now"/>, as a lookup for the build rule
+    /// (which only asks about the build hex): a camp that still has beasts (a cleared camp's hex is buildable) or Fenrir's brood
+    /// always — see <see cref="CampIndex.Blocking"/>.
     /// </summary>
-    public Task<ICampIndex> LoadCampIndexAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-        _campService.LoadBlockingIndexAsync(worldId, now, cancellationToken);
+    public Task<ICampIndex> LoadCampIndexAsync(Guid worldId, HexCoord coord, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        _campService.LoadBlockingIndexAtAsync(worldId, coord, now, cancellationToken);
 
     /// <summary>The world's Utgard wall hexes (rubble included) and Jötun watchtowers as one lookup for the build rule.</summary>
-    public async Task<IEndgameSiteIndex> LoadEndgameSiteIndexAsync(Guid worldId, CancellationToken cancellationToken = default)
-    {
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId && i.IsWasted)
-            .Select(i => new { i.UtgardWalls, i.JotunTowers })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        return new EndgameSiteIndex(islands.SelectMany(i =>
-            i.UtgardWalls.Select(w => new HexCoord(w.Q, w.R)).Concat(i.JotunTowers.Select(t => new HexCoord(t.Q, t.R)))));
-    }
+    public Task<IEndgameSiteIndex> LoadEndgameSiteIndexAsync(Guid worldId, CancellationToken cancellationToken = default) =>
+        WorldEndgameSites.IndexAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
     /// Loads the player's settlements on <paramref name="settlementId"/>'s island as one group, tracked and settled together
@@ -1921,13 +1864,14 @@ public sealed class SettlementService(
     /// </summary>
     public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsOfWorldOfAsync(Guid settlementId, CancellationToken cancellationToken = default)
     {
-        var worldId = await _dbContext.Settlements
+        // Only the settlement's own island: a realm that changed reaches nothing on another island.
+        var where = await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.Id == settlementId)
-            .Select(s => (Guid?)s.WorldId)
+            .Select(s => new { s.WorldId, s.IslandId })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return worldId is { } id
-            ? await TakeOverOwnerlessBuildingsAsync(id, cancellationToken).ConfigureAwait(false)
+        return where is not null
+            ? await TakeOverOwnerlessBuildingsAsync(where.WorldId, cancellationToken, where.IslandId).ConfigureAwait(false)
             : [];
     }
 
@@ -1935,10 +1879,11 @@ public sealed class SettlementService(
     /// Hands the buildings of <paramref name="worldId"/> that belong to no one to the settlement whose realm reaches them
     /// (<see cref="OwnerlessBuildingSweep.RunAsync"/>, no decay) and brings those settlements' realm state up to date.
     /// </summary>
+    /// <param name="islandId">Limits it to the buildings on that island; null covers the whole world.</param>
     /// <returns>The settlements that took a building over.</returns>
-    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsAsync(Guid worldId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsAsync(Guid worldId, CancellationToken cancellationToken = default, Guid? islandId = null)
     {
-        if (!await OwnerlessBuildingSweep.AnyAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false))
+        if (!await OwnerlessBuildingSweep.AnyAsync(_dbContext, worldId, cancellationToken, islandId).ConfigureAwait(false))
         {
             return [];
         }
@@ -1951,7 +1896,7 @@ public sealed class SettlementService(
 
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
         var now = world.ToClock().ToGameTime(_timeProvider.GetUtcNow());
-        return await OwnerlessBuildingSweep.RunAsync(_dbContext, worldId, giants, now, world.SpeedFactor, decay: false, cancellationToken).ConfigureAwait(false);
+        return await OwnerlessBuildingSweep.RunAsync(_dbContext, worldId, giants, now, world.SpeedFactor, decay: false, cancellationToken, islandId).ConfigureAwait(false);
     }
 
     /// <summary>

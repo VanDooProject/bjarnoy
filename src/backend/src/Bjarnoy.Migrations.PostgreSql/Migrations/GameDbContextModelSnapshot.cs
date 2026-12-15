@@ -1757,7 +1757,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("IslandId");
+                    b.HasIndex("IslandId", "Type");
+
+                    b.HasIndex("IslandId", "Q", "R");
 
                     b.HasIndex("SettlementId", "Q", "R")
                         .IsUnique();
@@ -1792,6 +1794,31 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.HasKey("WorldId", "OwnerId", "ChunkU", "ChunkV");
 
                     b.ToTable("player_explored_chunks", (string)null);
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.PlayerRenownEntity", b =>
+                {
+                    b.Property<Guid>("WorldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("SettledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double>("Total")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("WorldId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("player_renown", (string)null);
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RealmClaimCoverageEntity", b =>
@@ -1917,38 +1944,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.ToTable("reports", (string)null);
                 });
 
-            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RuneInstanceEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("BuildingId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Rarity")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid?>("SettlementId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("SlottedAtQ")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("SlottedAtR")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Type")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("BuildingId");
-
-                    b.HasIndex("SettlementId");
-
-                    b.ToTable("runes", (string)null);
-                });
-
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.SettlementEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2022,6 +2017,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<double>("RateWood")
                         .HasColumnType("double precision");
+
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("SettledAt")
                         .HasColumnType("timestamp with time zone");
@@ -2442,12 +2440,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset?>("PremiumUntil")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTimeOffset>("RenownSettledAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<double>("RenownTotal")
-                        .HasColumnType("double precision");
-
                     b.Property<int>("Role")
                         .HasColumnType("integer");
 
@@ -2495,8 +2487,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                             IsSystem = true,
                             NormalizedUserName = "abandoned",
                             PasswordHash = "SYSTEM-ACCOUNT-NO-LOGIN",
-                            RenownSettledAt = new DateTimeOffset(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            RenownTotal = 0.0,
                             Role = 0,
                             Status = 0,
                             UserName = "Abandoned"
@@ -2510,8 +2500,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                             IsSystem = true,
                             NormalizedUserName = "barbarians",
                             PasswordHash = "SYSTEM-ACCOUNT-NO-LOGIN",
-                            RenownSettledAt = new DateTimeOffset(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            RenownTotal = 0.0,
                             Role = 0,
                             Status = 0,
                             UserName = "Barbarians"
@@ -2525,8 +2513,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                             IsSystem = true,
                             NormalizedUserName = "endboss",
                             PasswordHash = "SYSTEM-ACCOUNT-NO-LOGIN",
-                            RenownSettledAt = new DateTimeOffset(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            RenownTotal = 0.0,
                             Role = 0,
                             Status = 0,
                             UserName = "Endboss"
@@ -2635,11 +2621,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("WorldId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
-                    b.HasKey("WorldId");
+                    b.HasKey("WorldId", "IslandId");
 
                     b.ToTable("world_claim_state", (string)null);
                 });
@@ -2651,6 +2640,12 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<double>("BeachThreshold")
                         .HasColumnType("double precision");
+
+                    b.Property<long?>("BifrostLeadTimeTicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("BifrostWakeIntervalTicks")
+                        .HasColumnType("bigint");
 
                     b.Property<long>("ClockOffsetTicks")
                         .HasColumnType("bigint");
@@ -2743,6 +2738,15 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("MaxPlayers")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("MidgameAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MidgameStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("MidgameStartedGameAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("integer");
 
@@ -2771,6 +2775,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<DateTimeOffset>("RunStateSince")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("RuneCopies")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Seed")
                         .HasColumnType("integer");
@@ -3216,6 +3223,23 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("World");
                 });
 
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.PlayerRenownEntity", b =>
+                {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
+                        .WithMany()
+                        .HasForeignKey("WorldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("World");
+                });
+
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RealmClaimCoverageEntity", b =>
                 {
                     b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
@@ -3262,23 +3286,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("Reporter");
 
                     b.Navigation("ResolvedBy");
-                });
-
-            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RuneInstanceEntity", b =>
-                {
-                    b.HasOne("Bjarnoy.Infrastructure.Entities.PlacedBuildingEntity", "Building")
-                        .WithMany()
-                        .HasForeignKey("BuildingId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
-                    b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
-                        .WithMany("Runes")
-                        .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
-                    b.Navigation("Building");
-
-                    b.Navigation("Settlement");
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.SettlementEntity", b =>
@@ -3519,8 +3526,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("Garrison");
 
                     b.Navigation("Queue");
-
-                    b.Navigation("Runes");
 
                     b.Navigation("TrainingQueue");
                 });

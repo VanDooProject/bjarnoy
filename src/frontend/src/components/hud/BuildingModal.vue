@@ -13,7 +13,7 @@ import type { MessageSchema } from '../../i18n/schema';
 import { formatStatsModifiers } from '../../lib/map/buildingStatsText';
 import BuildingOutputText from './BuildingOutputText.vue';
 import ResourceCost from '../ResourceCost.vue';
-import { buildingName, terrainName, runeTypeName, runeRarityName } from '../../i18n/catalogueNames';
+import { buildingName, terrainName } from '../../i18n/catalogueNames';
 import { DEMO_MODE } from '../../config';
 import { apiErrorMessage } from '../../i18n/apiErrors';
 import { FEAST_HOURS, feastCost, feastRenown } from '../../lib/economy/feasts';
@@ -24,7 +24,6 @@ import { isOutsideRealm, secondsToNextLevelLoss, formatDecayWait } from '../../l
 import {
   buildingStatsAt,
   scaleOutput,
-  SHRINE_BUILDING_TYPES,
 } from '../../lib/map/buildingEconomy';
 
 const world = useWorldStore();
@@ -44,58 +43,10 @@ const emit = defineEmits<{ close: [] }>();
 // A layer on the phone stack: shows alone while mounted, hides under a layer opened above it.
 const layer = usePhoneLayer();
 
-// Issue #53: shrine slots by level, mirroring ShrineCatalogue.Slots.cs.
-function shrineSlotsFor(level: number): number {
-  const clamped = Math.min(Math.max(level, 1), 5);
-  if (clamped >= 5) return 3;
-  if (clamped >= 3) return 2;
-  return 1;
-}
-
 // A building outside the realm has no function and loses levels (docs/design/economy.md section 5). The server marks it
-// (`outsideRealmSince`); this window only shows the state, and offers nothing that state refuses (no upgrade, no runes, no feast).
+// (`outsideRealmSince`); this window only shows the state, and offers nothing that state refuses (no upgrade, no feast).
 const placedHere = computed(() => world.hud.buildings.find((b) => b.q === props.tile.q && b.r === props.tile.r));
 const outsideRealm = computed(() => props.mine && !!props.tile.buildingType && isOutsideRealm(placedHere.value));
-
-const isShrine = computed(() => SHRINE_BUILDING_TYPES.has(props.tile.buildingType ?? ''));
-// Level 0 is the foundation stub while the shrine is still under
-// construction (Enqueue) — it grants no favour and has no slots yet, mirrored
-// by Settlement.SlotRune/ActiveEffect rejecting it backend-side.
-const shrineBuilt = computed(() => (props.tile.buildingLevel ?? 0) >= 1);
-const shrineSlots = computed(() => shrineSlotsFor(props.tile.buildingLevel ?? 1));
-const slottedRunes = computed(() =>
-  world.hud.runes.filter((r) => r.slottedAtQ === props.tile.q && r.slottedAtR === props.tile.r),
-);
-// A rune slotted into a *different* shrine can't be slotted here too — only
-// storage (slottedAtQ === null) is offered as a candidate for this shrine.
-const storedRunes = computed(() => world.hud.runes.filter((r) => r.slottedAtQ === null));
-
-const runeBusy = ref(false);
-const runeError = ref<string | null>(null);
-
-async function slotHere(runeId: string) {
-  runeBusy.value = true;
-  runeError.value = null;
-  try {
-    await world.slotRuneLive(runeId, { q: props.tile.q, r: props.tile.r });
-  } catch {
-    runeError.value = t('hud.buildingModal.slotRuneError');
-  } finally {
-    runeBusy.value = false;
-  }
-}
-
-async function unslot(runeId: string) {
-  runeBusy.value = true;
-  runeError.value = null;
-  try {
-    await world.unslotRuneLive(runeId);
-  } catch {
-    runeError.value = t('hud.buildingModal.unslotRuneError');
-  } finally {
-    runeBusy.value = false;
-  }
-}
 
 // Town Square feast (economy.md section 6). Live worlds only: the local demo
 // WorldModel has no renown, so demo mode shows the action but disabled, with
@@ -288,38 +239,8 @@ const currentStats = computed(() =>
           </template>
         </dl>
 
-        <div v-if="isShrine && mine && shrineBuilt && !outsideRealm" class="runes">
-          <div class="runes-head">
-            {{ t('hud.buildingModal.runesSlotted', { slotted: slottedRunes.length, total: shrineSlots }) }}
-          </div>
-          <p v-if="runeError" class="rune-error">{{ runeError }}</p>
-
-          <ul v-if="slottedRunes.length" class="rune-list">
-            <li v-for="rune in slottedRunes" :key="rune.id">
-              <span>{{ runeTypeName(rune.type) }} ({{ runeRarityName(rune.rarity) }})</span>
-              <button class="ghost" :disabled="runeBusy" @click="unslot(rune.id)">{{ t('hud.buildingModal.unslot') }}</button>
-            </li>
-          </ul>
-
-          <template v-if="storedRunes.length">
-            <div class="runes-head">{{ t('hud.buildingModal.inStorage') }}</div>
-            <ul class="rune-list">
-              <li v-for="rune in storedRunes" :key="rune.id">
-                <span>{{ runeTypeName(rune.type) }} ({{ runeRarityName(rune.rarity) }})</span>
-                <button
-                  class="ghost"
-                  :disabled="runeBusy || slottedRunes.length >= shrineSlots"
-                  @click="slotHere(rune.id)"
-                >
-                  {{ t('hud.buildingModal.slotHere') }}
-                </button>
-              </li>
-            </ul>
-          </template>
-        </div>
-
         <div v-if="isTownSquare && mine && !outsideRealm" class="feast" data-testid="feast">
-          <div class="runes-head">{{ t('hud.buildingModal.feastTitle') }}</div>
+          <div class="section-head">{{ t('hud.buildingModal.feastTitle') }}</div>
           <p class="desc feast-desc">{{ t('hud.buildingModal.feastDesc') }}</p>
           <dl class="stats">
             <dt>{{ t('hud.buildingModal.feastCost') }}</dt>
@@ -531,49 +452,12 @@ const currentStats = computed(() =>
 .feast .primary {
   margin-top: 4px;
 }
-.runes {
-  margin: 16px 0 0;
-  max-width: 380px;
-  font-size: 13px;
-}
-.runes-head {
+.section-head {
   color: var(--muted);
   margin: 10px 0 6px;
 }
-.runes-head:first-child {
+.section-head:first-child {
   margin-top: 0;
-}
-.rune-error {
-  color: #e07a5f;
-  margin: 4px 0;
-}
-.rune-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.rune-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--text);
-}
-.ghost {
-  padding: 4px 10px;
-  background: transparent;
-  border: 1px solid var(--muted);
-  border-radius: 6px;
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-.ghost:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 /* Mobile-readiness audit: the fixed 280px `.art` column left only ~87px for
    `.body` at a 367px content width, so this stacks art above body and lets

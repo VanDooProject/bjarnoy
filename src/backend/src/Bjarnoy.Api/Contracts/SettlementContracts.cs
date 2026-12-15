@@ -40,9 +40,6 @@ public sealed record QueueBuildRequest(
     int Q,
     int R);
 
-/// <param name="Q">The hex a shrine stands on, to slot this rune into.</param>
-public sealed record SlotRuneRequest(int Q, int R);
-
 /// <param name="Q">The building the order is placed from (the one whose window the player is in).</param>
 /// <param name="R">See <paramref name="Q"/>.</param>
 /// <param name="Split">"here" (default), "evenly" or "fastest" (premium).</param>
@@ -110,19 +107,24 @@ public sealed record ResourceLine(double Wood, double Stone, double Food, double
 /// (<see cref="OutsideRealmSince"/> plus <see cref="BuildingCatalogue.DecayInterval(BuildingType, double)"/> at the world speed, which the server advances by
 /// every level lost). Null while the building is inside, while the world's clock is frozen, and in a rival's fog-gated view.
 /// </param>
+/// <param name="SettlementId">
+/// The linked-realm member the building belongs to. Set in the settlement read, where the oldest member's list carries every
+/// member's buildings; per-member effects (Odin's Ravens) follow it. Null in a rival's fog-gated view.
+/// </param>
 public sealed record PlacedBuildingResponse(
     int Q, int R, string Type, int Level, string? Orientation = null,
-    DateTimeOffset? OutsideRealmSince = null, double? NextLevelLossInSeconds = null)
+    DateTimeOffset? OutsideRealmSince = null, double? NextLevelLossInSeconds = null, Guid? SettlementId = null)
 {
     /// <summary>The response for a stored building, with the realm decay fields filled from it.</summary>
     /// <param name="gameNow">The settlement's game time now, for <see cref="NextLevelLossInSeconds"/>; null leaves that out.</param>
     public static PlacedBuildingResponse From(
         PlacedBuilding b, string? orientation = null, DateTimeOffset? gameNow = null, bool freezesTime = false,
-        double speedFactor = 1.0) => new(
+        double speedFactor = 1.0, Guid? settlementId = null) => new(
         b.Coord.Q, b.Coord.R, b.Type.ToWireName(), b.Level, orientation, b.OutsideRealmSince,
         b.OutsideRealmSince is { } since && gameNow is { } now && !freezesTime
             ? Math.Max(0, (since + BuildingCatalogue.DecayInterval(b.Type, speedFactor) - now).TotalSeconds)
-            : null);
+            : null,
+        settlementId);
 }
 
 /// <param name="State">
@@ -173,14 +175,6 @@ public sealed record BuildOrderResponse(
     string Kind);
 
 public sealed record UnitStackResponse(string Unit, int Count);
-
-/// <param name="SlottedAtQ">
-/// The shrine hex this rune is slotted into, or <see langword="null"/> if it
-/// is sitting unslotted in storage (issue #53). <see cref="SlottedAtR"/> is
-/// always set alongside it.
-/// </param>
-public sealed record RuneInstanceResponse(
-    Guid Id, string Type, string Rarity, int? SlottedAtQ, int? SlottedAtR);
 
 /// <param name="CompletedCount">
 /// How many units of the batch are done so far. Each finished unit has
@@ -313,7 +307,6 @@ public sealed record SettlementResponse(
     IReadOnlyList<UnitStackResponse> Garrison,
     IReadOnlyList<GarrisonSpotResponse> GarrisonSpots,
     IReadOnlyList<TrainingOrderResponse> TrainingQueue,
-    IReadOnlyList<RuneInstanceResponse> Runes,
     FeastResponse? Feast,
     FeastOfferResponse? NextFeast,
     IReadOnlyList<QuestResponse> Quests,
@@ -353,7 +346,7 @@ public sealed record SettlementResponse(
         var component = store.ComponentOf(id);
         var domain = session.View(id);
 
-        // Garrison, training, feast, quests and runes stay the member's own; the group view only widens buildings and queue.
+        // Garrison, training, feast and quests stay the member's own; the group view only widens buildings and queue.
         var shown = realmId == id ? component : [id];
         var members = shown.Select(m => (Entity: session.EntityOf(m), Domain: store.Outcome(m).Settlement)).ToList();
 
@@ -394,7 +387,7 @@ public sealed record SettlementResponse(
                 domain.TowerLimit,
                 domain.TowersHeld(store.Realm)),
             [.. members.SelectMany(m => m.Domain.Buildings.Select(b =>
-                PlacedBuildingResponse.From(b, OrientationFor(m.Entity, b.Type, b.Coord), gameNow, clock.FreezesTime, speedFactor)))],
+                PlacedBuildingResponse.From(b, OrientationFor(m.Entity, b.Type, b.Coord), gameNow, clock.FreezesTime, speedFactor, m.Entity.Id)))],
             [.. queue.Select(o => new BuildOrderResponse(
                 o.Id,
                 o.Coord.Q,
@@ -421,8 +414,6 @@ public sealed record SettlementResponse(
                 spot.HoldsLand,
                 spot.HoldsShips))],
             [.. domain.TrainingQueue.Select(o => TrainingOrderResponse.From(o, clock, gameNow))],
-            [.. domain.Runes.Select(r => new RuneInstanceResponse(
-                r.Id, r.Type.ToWireName(), r.Rarity.ToWireName(), r.SlottedAt?.Q, r.SlottedAt?.R))],
             domain.Feast is { } feast && !feast.IsComplete(gameNow) ? FeastResponse.From(feast, clock, gameNow) : null,
             domain.TownSquareLevel > 0
                 ? new FeastOfferResponse(
@@ -642,7 +633,7 @@ public static class SettlementRelations
         WorldDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
     {
         var guildRelation = callerUserId is not null
-            ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)
+            ? await GuildRelations.LoadForAsync(db, worldId, [callerUserId.Value], cancellationToken)
             : null;
 
         return userId =>
@@ -665,7 +656,7 @@ public static class SettlementRelations
 /// <paramref name="Buildings"/> only (the ones standing on a hex they see, plus the towers and Longhouse whose claim disc reaches
 /// ground they see; the read exists once the centre, a standing building's hex or a hex of a claim disc is visible). Deliberately missing everything
 /// <see cref="SettlementResponse"/> carries beyond that: no stock, rates,
-/// construction queue, garrison, training queue or runes — none of that is
+/// construction queue, garrison, training queue — none of that is
 /// something a rival's own map view could ever have told them, so none of it
 /// belongs in a read that answers for anyone but the owner.
 /// </summary>

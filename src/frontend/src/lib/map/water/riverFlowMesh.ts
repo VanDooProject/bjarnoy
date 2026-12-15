@@ -17,7 +17,7 @@ import { WATER_VERTEX } from './waterShader';
 export const RIVER_COLOR = 0xcce9ff;
 export const RIVER_ALPHA = 0.5;
 export const RIVER_NOISE_PER_TILE = 6;
-export const RIVER_SPEED_TURNS_PER_SECOND = 0.8;
+export const RIVER_SPEED_TURNS_PER_SECOND = 0.4;
 /** How many periods the crests lag at the banks (at 1x of the debug knob), so a crest bows downstream in the middle. */
 const RIVER_ARC_PERIODS = 0.35;
 

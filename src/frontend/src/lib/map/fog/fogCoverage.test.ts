@@ -264,3 +264,52 @@ describe('FogCoverage', () => {
     });
   });
 });
+
+describe('FogCoverage.allFogFreeIn', () => {
+  // Hexes are addressed by column q and offset row (v = 2 * row + (q & 1)), like anyClearIn.
+  function clearMask(fog: Array<{ q: number; row: number; channel: 0 | 1 }>): Uint8ClampedArray {
+    const pixels = new Uint8ClampedArray(BOUNDS.width * BOUNDS.height * 4);
+    for (const { q, row, channel } of fog) {
+      const v = 2 * row + (q & 1);
+      pixels[((v - BOUNDS.minV) * BOUNDS.width + (q - BOUNDS.minU)) * 4 + channel] = 200;
+    }
+    return pixels;
+  }
+
+  it('is true on the interior of an all-clear window', () => {
+    const c = new FogCoverage(BOUNDS, clearMask([]));
+    expect(c.allFogFreeIn(-5, 5, -5, 5)).toBe(true);
+  });
+
+  it('is false while a dark (G) or mist (R) texel lies within 2 hex steps of the range', () => {
+    // Column 0, row 0 has fog; a range ending 2 steps (rows) away still counts it.
+    for (const channel of [0, 1] as const) {
+      const c = new FogCoverage(BOUNDS, clearMask([{ q: 0, row: 0, channel }]));
+      expect(c.allFogFreeIn(0, 0, 2, 2)).toBe(false);
+      expect(c.allFogFreeIn(0, 0, 1, 1)).toBe(false);
+      expect(c.allFogFreeIn(0, 0, -2, -2)).toBe(false);
+    }
+  });
+
+  it('is true again 3 or more hex steps from the fogged texel', () => {
+    const c = new FogCoverage(BOUNDS, clearMask([{ q: 0, row: 0, channel: 1 }]));
+    expect(c.allFogFreeIn(0, 0, 3, 5)).toBe(true);
+    expect(c.allFogFreeIn(0, 0, -5, -3)).toBe(true);
+    expect(c.allFogFreeIn(3, 6, -5, 5)).toBe(true);
+    expect(c.allFogFreeIn(-6, -3, -5, 5)).toBe(true);
+  });
+
+  it('is false at and past the window edge', () => {
+    const c = new FogCoverage(BOUNDS, clearMask([]));
+    expect(c.allFogFreeIn(BOUNDS.maxU - 1, BOUNDS.maxU - 1, 0, 0)).toBe(false);
+    expect(c.allFogFreeIn(0, BOUNDS.maxU + 5, 0, 0)).toBe(false);
+    expect(c.allFogFreeIn(BOUNDS.minU, BOUNDS.minU, 0, 0)).toBe(false);
+    expect(c.allFogFreeIn(0, 0, 0, 100)).toBe(false);
+    expect(c.allFogFreeIn(0, 0, -100, 0)).toBe(false);
+  });
+
+  it('counts overview-only ground as fog', () => {
+    const c = new FogCoverage(BOUNDS, clearMask([]));
+    expect(c.allFogFreeIn(500, 500, 0, 0)).toBe(false);
+  });
+});

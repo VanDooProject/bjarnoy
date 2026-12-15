@@ -57,6 +57,13 @@ public sealed class UserActivityQueryService(GameDbContext dbContext)
 
     private readonly GameDbContext _dbContext = dbContext;
 
+    /// <summary>When the user was last active, or null if no activity was ever recorded for them (never active).</summary>
+    public async Task<DateTimeOffset?> GetLastActiveAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await _dbContext.UserActivities.AsNoTracking()
+            .Where(a => a.UserId == userId)
+            .Select(a => (DateTimeOffset?)a.LastActiveAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public static TimeSpan MaxRangeFor(ActivityBucketSize bucket) =>
         bucket == ActivityBucketSize.Day ? MaxDayRange : MaxHourRange;
 

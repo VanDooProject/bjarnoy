@@ -6,8 +6,8 @@ settlement) and `docs/design/economy.md` (towers connect through hexes the realm
 ## Domain
 
 `RealmClaims.Resolve(realms, previous, now, giants)` (`Bjarnoy.Domain/Buildings/RealmClaims.cs`) is the one place the rule
-lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of the world
-(all islands: realms of different islands simply compete like any other realms, also over sea hexes) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
+lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of one island
+(one island: a claim covers only its realm's island (land, bog lakes and inland lakes) and the sea hexes bordering it, so realms of different islands never compete and an island resolves on its own) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
 
 - A coverage row `(realm, hex, since, held)` exists for every hex the realm's *connected* discs cover, held or not. `held` says the
   realm held the hex when the row was written (the resolve that wrote it).
@@ -51,6 +51,18 @@ new realm's rows at the founding instant (`FoundAsync`, `FoundFromConvoyAsync`, 
 
 A resolve that only reads (the initial `Relink` of `LinkedStore.Create`, every reader) never writes rows.
 
+## When it resolves
+
+A resolve only has to run when its input changed: a member's centre, or a claiming building (Longhouse, beach camp, Tower:
+`RealmClaims.ClaimingTypes`) that appears, changes level or goes. Everything else an order or a settle step does leaves the claims
+as they are, so:
+
+- `LinkedStore.Relink` keeps the claims of its last resolve while the members' claim input is the same and the coverage it holds is
+  that resolve's result (after a resolve that wrote rows, or after the read-only first resolve when the stored rows already are its
+  result). The linked components are still rebuilt at every step, since a member joins the replay at its own `SettledAt`.
+- `WorldClaimsState.Settled` leaves the state untouched for a store that still holds the claims it was created with and kept all its
+  members, and `Write` returns at once when nothing changed since the last write: no merged resolve, no row diff, no push.
+
 ## Per request
 
 One request can settle more than one group (trade accept: acceptor and poster; world speed retune: every realm). All of
@@ -64,14 +76,23 @@ gets its rows, a disc it lost loses them). A row keeps the instant it had in the
 
 ## Cache
 
-Readers do not resolve the world on every request. The resolved claims of a world are kept in memory with the
-`world_claim_state.version` they were resolved from; a reader loads the version (one row) and resolves only when it changed.
+Readers do not resolve the world on every request. The resolved claims of each island are kept in memory with the
+`world_claim_state.version` of that island's row they were resolved from; a reader loads the island versions (one small query) and
+resolves only the islands whose version changed. A write on one island leaves the cached claims of every other island valid.
 
-`PlayerRealms.ResolveWorldAsync` (and so every reader that goes through it, the `claim-holders` endpoint among them) reads the world's
-`world_claim_state` row first, then looks the world up in `ResolvedClaimsCache` (singleton in the process, one entry per world, at most 64
-worlds, the one used longest ago is dropped). Same version: the cached `ResolvedClaims` are returned and nothing else is read. Another
-version: the world is resolved and stored under the version read before the rows. A world without a state row is not cached. Readers that
-hand in their own settlement rows (`ResolveStoredAsync`) do not use it.
+`PlayerRealms.ResolveWorldAsync` (and so every reader that goes through it) reads the
+`(island_id, version)` rows of the world, plus the islands that have settlements, before the rows they vouch for. An island without a
+state row has version `Guid.Empty` and is cached under it; its first write creates the row with a fresh version, which invalidates the
+entry. `ResolvedClaimsCache` (singleton in the process) holds per world one entry per island (version and that island's `ResolvedClaims`)
+and the merged world result with the exact `(island, version)` pairs it was built from, at most 64 worlds, the one used longest ago is
+dropped. All pairs equal: the merged `ResolvedClaims` are returned and nothing else is read. Otherwise each island with a changed version is
+resolved on its own (`PlayerRealms.ResolveIslandAsync`: its settlements with the claiming buildings, its coverage rows) and stored under the
+version read before the rows; the world result is the union of the islands' `Realms` and `ClaimHolders.Merge` of their holders. Readers that
+hand in their own settlement rows (`ResolveStoredAsync`) do not use the cache; they resolve per island too, through the same function.
+
+A reader that needs only some islands calls `PlayerRealms.ResolveIslandsAsync(worldId, islandIds, ...)`: it reads the versions of just those
+islands, resolves the stale ones through the same per-island cache entries (one shared loop with `ResolveWorldAsync`) and merges them. It
+does not read or resolve any other island and does not use the merged world entry.
 
 ## Push
 
@@ -83,10 +104,12 @@ changed, through `db.Outbox` (`docs/tech/backend.md`, "How an event gets out"). 
 
 - `realm_claim_coverage (world_id, island_id, player_key, q, r, since, held)`, primary key `(world_id, island_id, q, r, player_key)`
   (`island_id` is the island of the realm; a player's realms on two islands can cover the same sea hex).
-- `world_claim_state (world_id, version)`: the concurrency token of one world's coverage. Every write of a world's rows bumps
-  it; two requests recomputing the same world conflict and `ConcurrentWriteExecutor` retries the loser.
-- A reseed (`WorldService`, which deletes the world's settlements) deletes the world's coverage rows and gives its `world_claim_state` a new
-  version in the same transaction, so readers resolve again and the new map starts with no rows.
+- `world_claim_state (world_id, island_id, version)`, primary key `(world_id, island_id)`: the concurrency token of one island's coverage and
+  the key of the readers' cache. Every write of an island's rows bumps its row (created on the first write); two requests recomputing the
+  same island conflict and `ConcurrentWriteExecutor` retries the loser, while writes on different islands of one world do not touch each
+  other's row.
+- A reseed (`WorldService`, which deletes the world's settlements) deletes the world's coverage rows and gives every `world_claim_state` row of
+  the world a new version in the same transaction, so readers resolve again and the new map starts with no rows.
 - Existing worlds: the tables start empty. The first write of a world fills them with `since` = that instant for every
   realm and `held` = false, so settlement age decides every overlap once; first claim from then on.
 
@@ -98,8 +121,8 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
 
 ## Wiring (settle path)
 
-- `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) is scoped: one `WorldClaimsState` per world and request, loaded on first
-  use (its `world_claim_state` row first, then the world's coverage rows, tracked: a write in between makes the save conflict). The state keeps, per realm, the latest realm input and the coverage
+- `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) is scoped: one `WorldClaimsState` per island and request, loaded on first
+  use (the island's `world_claim_state` row first, then its coverage rows, tracked: a write in between makes the save conflict). The state keeps, per realm, the latest realm input and the coverage
   rows a group settled (`Settled` replaces only the realms of that group). It is dropped when the context's tracking is cleared through `BjarnoyDbContext.ClearTracking()` (the one way to clear
   it: a `ConcurrentWriteExecutor` retry, a scheduler's next item, a lost write race), so the next use loads the stored rows again; rows that merely leave the
   tracker (a deleted settlement after its save) do not drop it. `WorldClaimsStore` is the read side: the realms of a world
@@ -112,11 +135,11 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   After the settle the group hands its result to the state, so the next group of the request starts from it.
 - `LinkedGroupSession.WriteBackAsync` hands the store to the state again and calls `WorldClaimsState.Write`: the tracked rows are made equal
   to the latest coverage (removed rows deleted, new rows inserted, changed `since` updated, unchanged rows kept), and
-  `world_claim_state.version` gets a fresh value once, when the rows, a holder or a connected tower changed, or when a settled realm no longer has
+  the island's `world_claim_state.version` gets a fresh value (the row is created when missing) once, when the rows, a holder or a connected tower changed, or when a settled realm no longer has
   the members, centre levels or tower positions and levels it was loaded with, or a settlement was founded (readers' resolved claims hold the
   members and disc radii too, and a change inside ground the realm already holds moves no row and no holder). Calling it again after another group
   wrote back, or after the first write was saved, changes and pushes nothing more (what was pushed becomes the new "before", what was
-  written the new "loaded"). A concurrent writer of the same world from the same stored state fails the `UPDATE ... WHERE version = old`
+  written the new "loaded"). A concurrent writer of the same island from the same stored state fails the `UPDATE ... WHERE version = old`
   (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key violation, listed in
   `ConcurrentWriteExecutor.WorldClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
 - Founding (`SettlementService.FoundAsync`, `FoundFromConvoyAsync`, `FoundCampFromConvoyAsync`) calls `WorldClaims.FoundAsync` before the save:
@@ -128,11 +151,11 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   save.
 - A change to the world's settlements that no settled group carries writes the rows itself: a settlement that ended (`ArmyService`, a razed
   Longhouse or a fallen camp) is dropped from its group (`Drop`) after the group's store kept the claims as loaded, ended settlement included
-  (`WorldClaimsState.Settled`); once the delete is saved `SettlementService.RecomputeClaimsAsync` resolves the whole world at the instant it ended (the battle instant, not the
+  (`WorldClaimsState.Settled`); once the delete is saved `SettlementService.RecomputeClaimsAsync` resolves every island with settlements or coverage rows, one at a time, at the instant it ended (the battle instant, not the
   request's clock) and saves rows and version; the push goes to the owners whose held hexes changed, the ended settlement's owner included.
   Settlements handed to an account (`GuestIslandClaim`, the realm key changes) move the realm's coverage rows and give
-  the world a new version in the same save (the tracked `world_claim_state` row, its version being the concurrency token), so
-  cached claims are resolved again and a writer of the same world in between makes the save retry.
+  the islands of those settlements a new version in the same save (the tracked `world_claim_state` rows, created when missing, the version
+  being the concurrency token), so cached claims are resolved again and a writer of the same island in between makes the save retry.
 - `PlayerRealms.ForSettlementAsync` / `ForStoredSettlementAsync` / `ForWorldAsync` / `DueForRealmStepAsync` resolve read-only against the
   stored coverage with `now` = the game time of the request.
 - `ConnectedRealm.FromClaims` is the view; `Holds` replaces "inside a disc" in `Settlement.PlanBuild`, `Settlement.PlaceBuilding`,
@@ -165,7 +188,10 @@ same first-claim rule as any overlap; there is no tie rule across islands.
 ## For the map
 
 - `GET /worlds/{worldId}/claim-holders` (caller must resolve to a realm): the holder of every held hex in the caller's visible area (the
-  `RivalVisibility` rule: `ExploredAreaService.VisibleAmongAsync`), the caller's own ground included. Shape:
+  `RivalVisibility` rule: `ExploredAreaService.VisibleAmongAsync`), the caller's own ground included. The optional `islands` query
+  (`IslandScope`, narrowed to the islands the caller has seen) limits the read: only those islands and the islands of the caller's own
+  settlements are resolved (`ResolveIslandsAsync`), and only the holder settlements that show are loaded for the realm labels. The client
+  sends its subscribed islands. Shape:
 
   ```json
   { "holders": [ { "settlementId": "...", "realmId": "...", "runs": [ { "q": -3, "r": 0, "length": 7 } ] } ] }

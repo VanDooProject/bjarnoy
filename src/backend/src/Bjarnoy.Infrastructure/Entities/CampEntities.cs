@@ -50,6 +50,13 @@ public class CampStateEntity
     /// </summary>
     public Guid Version { get; set; } = Guid.NewGuid();
 
+    /// <summary>
+    /// The island the camp stands on. Never stored (the layout in <c>islands.Camps</c> knows it): <see cref="Services.CampService.UpsertStateAsync"/>
+    /// sets it so the push outbox can announce the change to that island's viewers only.
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public Guid? IslandId { get; set; }
+
     public CampState ToDomain() => new(
         new CampGarrison(Young, Adult, Alpha),
         SnapshotAt,

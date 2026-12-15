@@ -42,7 +42,7 @@ const setPaintDragEnabled = vi.hoisted(() => vi.fn());
 /** The renderer the view reaches into: every call does nothing, but the ghost's are recorded. */
 const stubRenderer = new Proxy(
   {},
-  { get: (_t, key) => (key === 'setBuildGhosts' ? setBuildGhosts : key === 'shakeBuildGhost' ? shakeBuildGhost : key === 'setPaintDragEnabled' ? setPaintDragEnabled : key === 'hexCenterScreen' ? (c: { q: number; r: number }) => ({ x: 0, y: c.q === 5 ? 100 : 0 }) : () => undefined) },
+  { get: (_t, key) => (key === 'cameraFrame' ? { camera: { x: 0, y: 0, zoom: 1 }, viewport: { width: 0, height: 0 } } : key === 'setBuildGhosts' ? setBuildGhosts : key === 'shakeBuildGhost' ? shakeBuildGhost : key === 'setPaintDragEnabled' ? setPaintDragEnabled : key === 'hexCenterScreen' ? (c: { q: number; r: number }) => ({ x: 0, y: c.q === 5 ? 100 : 0 }) : () => undefined) },
 );
 
 const CanvasStub = defineComponent({

@@ -93,13 +93,15 @@ describe('WorldModel.findLandfall', () => {
 describe('WorldModel.registerSettlement / claimTerritory', () => {
   it('registerSettlement alone paints nothing; claimTerritory paints, idempotently', () => {
     const model = new WorldModel();
+    // A claim covers land and its coastal ring only: found on the nearest land, not at the origin's open sea.
+    const land = model.findLandfall({ q: 0, r: 0 })!;
     const rival = model.registerSettlement({
       id: 'rival-1',
       ownerId: 'rival-1',
       ownerName: 'Astrid',
       name: "Astrid's realm",
-      q: 0,
-      r: 0,
+      q: land.q,
+      r: land.r,
       level: 1,
       resources: { wood: 0, stone: 0, food: 0, iron: 0 },
       rates: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -109,13 +111,13 @@ describe('WorldModel.registerSettlement / claimTerritory', () => {
 
     expect(model.countBuildings(rival.id)).toBe(0);
     expect(model.claimedHexCount(rival.id)).toBe(0);
-    expect(model.getTile(0, 0).ownerId).toBeUndefined();
+    expect(model.getTile(land.q, land.r).ownerId).toBeUndefined();
 
     model.claimTerritory(rival.id);
     const claimedAfterFirst = model.claimedHexCount(rival.id);
     expect(model.countBuildings(rival.id)).toBe(1);
     expect(claimedAfterFirst).toBeGreaterThan(0);
-    expect(model.getTile(0, 0).ownerId).toBe(rival.id);
+    expect(model.getTile(land.q, land.r).ownerId).toBe(rival.id);
 
     model.claimTerritory(rival.id);
     expect(model.countBuildings(rival.id)).toBe(1);
@@ -124,13 +126,15 @@ describe('WorldModel.registerSettlement / claimTerritory', () => {
 
   it('claimTerritoryOnIsland only paints settlements on the given island', () => {
     const model = new WorldModel();
+    // A claim covers land and its coastal ring only: found on the nearest land, not at the origin's open sea.
+    const land = model.findLandfall({ q: 0, r: 0 })!;
     const home = model.registerSettlement({
       id: 'home-1',
       ownerId: 'home-1',
       ownerName: 'Ulf',
       name: "Ulf's realm",
-      q: 0,
-      r: 0,
+      q: land.q,
+      r: land.r,
       level: 1,
       resources: { wood: 0, stone: 0, food: 0, iron: 0 },
       rates: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -3055,9 +3059,10 @@ describe('overlayRevision', () => {
 // backend's ConnectedRealm): a tower claims and sees only while it is connected to one of the player's longhouses.
 describe('WorldModel chained towers', () => {
   type Hex = { q: number; r: number };
-  // Longhouse level 2 claims radius 3; a level-2 tower claims radius 2 (a straight line of towers every 2 hexes chains).
+  // Longhouse level 2 claims radius 3; a level-2 tower claims radius 2 (a straight line of towers every 2 hexes chains). Seed 1:
+  // the landfall island runs straight east for 17 hexes, so the chain's discs stay on land and its coastal ring (open sea is never claimed).
   const setup = () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement, at } = foundLandedSettlement(model);
     settlement.level = 2;
     const along = (k: number, from: Hex = at): Hex => ({ q: from.q + k, r: from.r });
@@ -3248,6 +3253,80 @@ describe('WorldModel server-resolved realm', () => {
     return { model, a, b, at, along, snap, owner, landOnlyIn };
   };
 
+  // The oldest member's read lists every member's buildings; `settlementId` says whose each one is. The server gives Ravens per member
+  // (`RealmSight`: a member's own statue widens its own claim disc and its own towers), so the client must not pool them under the oldest.
+  describe('per-member Odin Statue in a linked realm', () => {
+    const linked = () => {
+      const ctx = setup();
+      const { a, b, at, along } = ctx;
+      // The server lists each member's claim discs, a connected tower's own disc included: that is what makes a tower connected.
+      // A's far tower disc reaches into B's home disc, so the two members form one connected realm.
+      const aDiscs = [{ ...at, radius: 3 }, { ...along(1), radius: 2 }, { ...along(5), radius: 2 }];
+      const bDiscs = [{ ...along(9), radius: 3 }, { ...along(8), radius: 2 }];
+      const realm = [
+        { settlementId: a.id, discs: aDiscs, held: runsOf(hexesOfDiscs(aDiscs)) },
+        { settlementId: b.id, discs: bDiscs, held: runsOf(hexesOfDiscs(bDiscs)) },
+      ];
+      const apply = (buildings: { q: number; r: number; type: string; level: number; settlementId?: string }[]) =>
+        ctx.model.applyServerSnapshot(a.id, {
+          level: a.level,
+          resources: a.resources,
+          rates: a.rates,
+          capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+          buildings,
+          realm,
+        });
+      return { ...ctx, apply };
+    };
+
+    it("gives Ravens to the member that owns the statue, not to the oldest member", () => {
+      const { model, a, b, along, apply } = linked();
+      apply([{ ...along(8), type: 'odinstatue', level: 3, settlementId: b.id }]);
+      expect(model.ravensRingsFor(b.id)).toBe(6);
+      expect(model.ravensRingsFor(a.id)).toBe(0);
+      // Wisdom keeps reading the whole read's highest statue (not changed here).
+      expect(model.wisdomFactor(a.id)).toBeCloseTo(0.94, 9);
+    });
+
+    it("adds the oldest member's own statue to its own discs only, not to a newer member's tower", () => {
+      const { model, a, b, along, apply } = linked();
+      apply([
+        { ...along(8), type: 'tower', level: 2, settlementId: b.id },
+        { ...along(2), type: 'odinstatue', level: 3, settlementId: a.id },
+        { ...along(1), type: 'tower', level: 2, settlementId: a.id },
+      ]);
+      expect(model.ravensRingsFor(a.id)).toBe(6);
+      const radiusAt = (at: { q: number; r: number }) =>
+        model.visionDiscsFor(a).find((d) => d.q === at.q && d.r === at.r)?.radius;
+      expect(radiusAt(along(1))).toBe(2 + 6);
+      expect(radiusAt(along(8))).toBe(2);
+    });
+
+    it("widens a newer member's tower by that member's own statue", () => {
+      const { model, a, b, along, apply } = linked();
+      apply([
+        { ...along(8), type: 'tower', level: 2, settlementId: b.id },
+        { ...along(10), type: 'odinstatue', level: 1, settlementId: b.id },
+      ]);
+      expect(model.visionDiscsFor(a).find((d) => d.q === along(8).q && d.r === along(8).r)?.radius).toBe(2 + 2);
+      expect(model.towerRavensRings(a.id, along(8))).toBe(2);
+    });
+
+    it('drops a member\'s Ravens once its statue is gone from the list', () => {
+      const { model, b, along, apply } = linked();
+      apply([{ ...along(8), type: 'odinstatue', level: 3, settlementId: b.id }]);
+      // Every member's longhouse is in the read, so the member is still listed once its statue is gone.
+      apply([{ ...along(9), type: 'longhouse', level: 2, settlementId: b.id }]);
+      expect(model.ravensRingsFor(b.id)).toBe(0);
+    });
+
+    it('still counts every member\'s shrine against the realm\'s one shrine (the server\'s rule)', () => {
+      const { model, a, b, along, apply } = linked();
+      apply([{ ...along(8), type: 'shrineofthor', level: 1, settlementId: b.id }]);
+      expect(model.shrineCoords(a.id)).toEqual([{ q: along(8).q, r: along(8).r }]);
+    });
+  });
+
   it("claims a tower's ground for A when the server lists the tower's disc, and releases it once the realm drops it", () => {
     const { a, at, along, snap, owner, landOnlyIn } = setup();
     const home = { ...at, radius: 3 };
@@ -3295,7 +3374,7 @@ describe('WorldModel server-resolved realm', () => {
 // both, not a line along the seam between them (or round a hex one of them owns inside the other's claim).
 describe('WorldModel linked realm border', () => {
   const setup = () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement: a, at } = foundLandedSettlement(model);
     a.level = 2;
     model.claimTerritory(a.id);
@@ -3365,7 +3444,7 @@ describe('WorldModel destroyed Longhouse vision', () => {
     });
 
   it('has no centre vision disc, no visible and no border hexes', () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement } = foundLandedSettlement(model);
     expect(model.visionDiscsFor(settlement)).toHaveLength(1);
     expect(model.visibleHexes(settlement).size).toBeGreaterThan(0);
@@ -3378,7 +3457,7 @@ describe('WorldModel destroyed Longhouse vision', () => {
   });
 
   it('a tower chained to another Longhouse of the player keeps its sight, an unchained one sees nothing', () => {
-    const model = new WorldModel(20260825);
+    const model = new WorldModel(1);
     const { settlement: razed, at } = foundLandedSettlement(model);
     const other = model.registerSettlement({ ...razed, id: 'other', q: at.q + 20, r: at.r, level: 2 });
     razed.level = 0;
@@ -3602,6 +3681,39 @@ describe('peak placements of a demo island', () => {
     const near = model.findLandfall({ q: 0, r: 0 })!;
     model.placeGiantsForIsland(near, SEED);
     for (const c of hexesInRadius(near, 60)) expect(model.peakCoverageAt(c)).toBeUndefined();
+  });
+});
+
+// docs/design/economy.md section 5: a linked realm is run from its oldest member, whose read carries every member's buildings.
+// The server lists a newer member's tower disc under that member, so the tower still counts as connected on the oldest's map.
+describe('WorldModel linked realm towers', () => {
+  it('reads a newer member\'s tower as connected, with its sight, in the oldest member\'s snapshot', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: oldest, at } = foundLandedSettlement(model);
+    oldest.level = 2;
+    const member = 'linked-member';
+    const memberCentre = { q: at.q + 6, r: at.r };
+    const tower = { q: at.q + 9, r: at.r };
+    model.applyServerSnapshot(oldest.id, {
+      level: oldest.level,
+      resources: oldest.resources,
+      rates: oldest.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      // The member's tower comes in the oldest member's list of buildings, without saying whose it is.
+      buildings: [{ ...tower, type: 'tower', level: 3 }],
+      realm: [
+        { settlementId: oldest.id, discs: [{ ...at, radius: 3 }], held: runsOf(hexesOfDiscs([{ ...at, radius: 3 }])) },
+        {
+          settlementId: member,
+          discs: [{ ...memberCentre, radius: 3 }, { ...tower, radius: 3 }],
+          held: runsOf(hexesOfDiscs([{ ...memberCentre, radius: 3 }, { ...tower, radius: 3 }])),
+        },
+      ],
+    });
+
+    expect(model.getTile(tower.q, tower.r).ownerId).toBe(oldest.id);
+    expect(model.isTowerConnected(oldest.id, tower)).toBe(true);
+    expect(model.visionDiscsFor(oldest)).toContainEqual({ ...tower, radius: 3 });
   });
 });
 

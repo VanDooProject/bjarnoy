@@ -44,7 +44,7 @@ public sealed class WorldCreationHostedService(
     }
 
     /// <summary>
-    /// Waits before touching the database, like <see cref="EndbossTriggerHostedService"/>: a hosted service starts as soon as
+    /// Waits before touching the database, like <see cref="WorldPhaseTriggerHostedService"/>: a hosted service starts as soon as
     /// the host does, in tests before the schema exists. Worlds created
     /// after <paramref name="startedAt"/> are in the queue, so only older ones count as interrupted.
     /// </summary>

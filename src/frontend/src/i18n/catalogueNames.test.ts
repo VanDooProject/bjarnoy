@@ -13,8 +13,6 @@ import {
   missionName,
   runningMissionName,
   resourceName,
-  runeRarityName,
-  runeTypeName,
   terrainName,
   unitName,
 } from './catalogueNames';
@@ -80,15 +78,6 @@ describe('catalogueNames', () => {
       expect(runningMissionName('raid')).toBe('Plünderung');
     } finally {
       i18n.global.locale.value = previous;
-    }
-  });
-
-  it('has a translated name for every rune type and rarity', () => {
-    for (const type of ['fehu', 'jera', 'othala']) {
-      expect(runeTypeName(type), type).not.toBe(type);
-    }
-    for (const rarity of ['carved', 'bound', 'blooded']) {
-      expect(runeRarityName(rarity), rarity).not.toBe(rarity);
     }
   });
 

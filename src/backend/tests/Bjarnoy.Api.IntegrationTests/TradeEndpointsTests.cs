@@ -360,6 +360,30 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_board_lists_an_open_offer_until_it_expires_and_then_leaves_it_out()
+    {
+        using var client = Client();
+        var (worldId, poster, posterOwnerId) = await FoundAsync(client);
+        var (viewer, viewerOwnerId) = await FoundAdjacentAsync(client, worldId, poster);
+
+        SetOwner(client, posterOwnerId);
+        var posted = await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{poster.Id}/trade-offers",
+            new PostTradeOfferRequest("wood", 200, "iron", 100, GuildOnly: false),
+            Ct)).ReadStrictAsync<TradeOfferResponse>(Ct);
+
+        SetOwner(client, viewerOwnerId);
+        var before = await client.GetFromJsonAsync<List<TradeOfferResponse>>(
+            $"/api/v1/settlements/{viewer.Id}/trade-offers/board", ApiFixture.StrictJson, Ct);
+        Assert.Contains(before!, o => o.Id == posted.Id);
+
+        _factory.Time.Advance(Bjarnoy.Domain.Trade.TradeOffer.DefaultLifetime + TimeSpan.FromMinutes(1));
+        var after = await client.GetFromJsonAsync<List<TradeOfferResponse>>(
+            $"/api/v1/settlements/{viewer.Id}/trade-offers/board", ApiFixture.StrictJson, Ct);
+        Assert.DoesNotContain(after!, o => o.Id == posted.Id);
+    }
+
+    [Fact]
     public async Task Accepting_a_nonexistent_offer_is_not_found()
     {
         using var client = Client();

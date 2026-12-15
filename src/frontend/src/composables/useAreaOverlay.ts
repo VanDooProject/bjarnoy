@@ -41,7 +41,7 @@ export function useAreaOverlay(
       ? towerAreaFor(coord.value, tile.value, {
           isOwn: (ownerId) => world.isRealmSettlement(ownerId),
           isConnected: (settlementId, at) => world.model.isTowerConnected(settlementId, at),
-          ravensRings: (settlementId) => world.model.ravensRingsFor(settlementId),
+          ravensRings: (settlementId, at) => world.model.towerRavensRings(settlementId, at),
         })
       : null,
   );

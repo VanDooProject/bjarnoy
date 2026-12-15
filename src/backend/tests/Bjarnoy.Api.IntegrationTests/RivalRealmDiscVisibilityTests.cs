@@ -6,6 +6,8 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
 
@@ -55,6 +57,14 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        // Claims cover land and the coastal ring only: lay land under the rival's centre and every building it plants.
+        var island = await db.Islands.SingleAsync(i => i.Id == islandId, Ct);
+        island.WithLandAround(centre, 6);
+        foreach (var (at, _, _) in others)
+        {
+            island.WithLandAround(at, 6);
+        }
+
         var settlement = new SettlementEntity
         {
             WorldId = worldId,
@@ -75,6 +85,8 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
 
         db.Settlements.Add(settlement);
         await db.SaveChangesAsync(Ct);
+        // The world's cached terrain overlay was read when the caller founded its settlement, before this land existed.
+        WorldIslandCaches.Invalidate(worldId);
         return settlement.Id;
     }
 

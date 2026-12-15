@@ -42,6 +42,7 @@ import {
   worldConfineFrame,
   previewIslandBounds,
   READY_LOAD_STATE,
+  sameTerrainEntries,
   startTextureLoad,
   terrainTitleFor,
   waypointGrabRadiusPx,
@@ -63,7 +64,8 @@ import { GIANT_MAX_NATIVE_H } from './giantTiles';
 import { StaticWorldModel } from './StaticWorldModel';
 import { PREVIEW_ISLAND_RADIUS } from './WorldModel';
 import type { CartShipment, RiverTile, Tile } from './types';
-import { palisadeArtFor, type TileTextures } from './textures';
+import { palisadeArtFor, type TileAnimClip, type TileTextures } from './textures';
+import type { Texture } from 'pixi.js';
 import { coordKey, hexesInRadius, neighbors, type AxialCoord } from '../hex/coords';
 import { isoGridPosition, isoPixelToAxial } from '../hex/geometry';
 
@@ -203,8 +205,8 @@ describe('worldLayerOrder', () => {
     // §3.3. The second half is what keeps a magictower's spire out of the
     // water: anything routed to terrainTop draws above the mesh by
     // construction, whatever the art's height (see legacyTileSplit.ts).
-    expect(indexIn('settlement', 'terrainBase')).toBeLessThan(indexIn('settlement', 'water'));
-    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'terrainTop'));
+    expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', 'water'));
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'top'));
   });
 
   it('draws the hover outline under the water mesh in settlement mode, the pinned highlight and reach wash over it', () => {
@@ -228,19 +230,16 @@ describe('worldLayerOrder', () => {
     }
   });
 
-  it('draws the river flow mesh right after the water mesh in both modes', () => {
-    // §4.4e: the river flow is its own mesh, drawn over the water mesh's beach foam and under everything after it.
+  it('has one water slot, which holds the sea and the river flow together (LayerCache)', () => {
     for (const mode of ['world', 'settlement'] as const) {
-      expect(indexIn(mode, 'riverFlow')).toBe(indexIn(mode, 'water') + 1);
+      expect(worldLayerOrder(mode).filter((name) => name === 'water')).toHaveLength(1);
+      expect(indexIn(mode, 'riverFlow')).toBe(-1);
     }
   });
 
-  it('puts the bog lake gust above the ground art and below the tall art in settlement mode', () => {
-    // So lily pads, boats and the fish weir (terrainTop) draw over the gust.
-    expect(indexIn('settlement', 'terrainBase')).toBeLessThan(indexIn('settlement', 'bogLake'));
-    // Regression: drawn after the bog edge fringe, the gust shaded the moss the fringe paints over the lake tile's rim.
-    expect(indexIn('settlement', 'bogLake')).toBeLessThan(indexIn('settlement', 'bogEdges'));
-    expect(indexIn('settlement', 'bogLake')).toBeLessThan(indexIn('settlement', 'terrainTop'));
+  it('has no slot of its own for the bog lake gust: it shades with the water', () => {
+    // The gust is a mesh in the water slot's cache; the bog edge fringe is cut out of its mask instead of the gust sitting under it.
+    for (const mode of ['world', 'settlement'] as const) expect(indexIn(mode, 'bogLake')).toBe(-1);
   });
 
   it('keeps the foam’s inward bleed clipped by real land geometry', () => {
@@ -248,7 +247,7 @@ describe('worldLayerOrder', () => {
     // channel), and in *both* views the land art draws above the mesh, so that
     // bleed is clipped for free rather than needing shader work.
     for (const mode of ['world', 'settlement'] as const) {
-      const land = mode === 'world' ? 'terrainFlat' : 'terrainTop';
+      const land = mode === 'world' ? 'terrainFlat' : 'top';
       expect(indexIn(mode, 'water')).toBeLessThan(indexIn(mode, land));
     }
   });
@@ -259,11 +258,11 @@ describe('worldLayerOrder', () => {
     // water included, has a 68px skirt, and a land tile's skirt reaches into
     // the top face of the water hex diagonally in front of it. Grouping all
     // the sea before all the land breaks that occlusion along every shore —
-    // which is exactly where the foam is.
-    for (const mode of ['world', 'settlement'] as const) {
-      const order = worldLayerOrder(mode);
-      expect(order.filter((name) => name === 'terrainBase')).toHaveLength(1);
-    }
+    // which is exactly where the foam is. In settlement mode terrainBase is
+    // one node of the cached ground slot ('ground'), in world mode its own entry.
+    expect(worldLayerOrder('world').filter((name) => name === 'terrainBase')).toHaveLength(1);
+    expect(worldLayerOrder('settlement').filter((name) => name === 'ground')).toHaveLength(1);
+    expect(worldLayerOrder('settlement')).not.toContain('terrainBase');
   });
 
   it('contains every layer exactly once in both modes', () => {
@@ -271,7 +270,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 16, settlement: 15 } as const;
+    const expectedLength = { world: 14, settlement: 10 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -279,22 +278,30 @@ describe('worldLayerOrder', () => {
     }
   });
 
-  it('draws the bog/grass edge right over the ground art, under everything else in settlement mode', () => {
+  it('draws the bog/grass edge with the ground art, under everything else in settlement mode', () => {
     // bogEdge.ts: the border only touches the ground, so the water mesh, realm
     // borders, hover outline and every topping (reeds, trees, buildings) draw over it.
-    // Only the bog lake gust sits between: it shades the ground art itself, and the fringe must cover it.
-    expect(indexIn('settlement', 'bogEdges')).toBe(indexIn('settlement', 'bogLake') + 1);
-    expect(indexIn('settlement', 'bogLake')).toBe(indexIn('settlement', 'terrainBase') + 1);
-    for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
-      expect(indexIn('settlement', 'bogEdges')).toBeLessThan(indexIn('settlement', above));
+    // In settlement mode it shares the cached ground slot with terrainBase, bog edges on top; world mode lists it right after terrainBase.
+    expect(worldLayerOrder('settlement')).not.toContain('bogEdges');
+    expect(indexIn('world', 'bogEdges')).toBe(indexIn('world', 'terrainBase') + 1);
+    for (const above of ['water', 'hover', 'top']) {
+      expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', above));
     }
   });
 
-  it('draws the realm wash right before the borders in both modes', () => {
-    for (const mode of ['world', 'settlement'] as const) {
-      expect(indexIn(mode, 'realmWash')).toBeGreaterThanOrEqual(0);
-      expect(indexIn(mode, 'realmWash')).toBe(indexIn(mode, 'borders') - 1);
-    }
+  it('draws the realm wash right before the borders in world mode', () => {
+    expect(indexIn('world', 'realmWash')).toBeGreaterThanOrEqual(0);
+    expect(indexIn('world', 'realmWash')).toBe(indexIn('world', 'borders') - 1);
+  });
+
+  it('has one top slot above the water in settlement mode, holding the realm wash, borders and buildings', () => {
+    // LayerCache: shaded into one texture. World mode lists the three directly.
+    const order = worldLayerOrder('settlement');
+    expect(order.filter((name) => name === 'top')).toHaveLength(1);
+    for (const node of ['realmWash', 'borders', 'terrainTop']) expect(order).not.toContain(node);
+    expect(order[indexIn('settlement', 'water') + 1]).toBe('top');
+    expect(indexIn('settlement', 'top')).toBeLessThan(indexIn('settlement', 'range'));
+    expect(worldLayerOrder('world')).not.toContain('top');
   });
 
   it('draws rivers above the terrain fill and below realm borders in world mode', () => {
@@ -893,6 +900,7 @@ describe('startTextureLoad', () => {
       setTextures: () => {},
       setIcons: () => {},
       rebuildAll: () => {},
+      redrawChangedArt: () => {},
       emit: () => {},
       ...overrides,
     };
@@ -1075,7 +1083,7 @@ describe('startTextureLoad', () => {
     warn.mockRestore();
   });
 
-  it('merges and redraws each building partial as it arrives, then merges the final result', async () => {
+  it('hands each building partial to redrawChangedArt and rebuilds everything only for the final result', async () => {
     const terrain = { id: 'terrain' } as unknown as TileTextures;
     const p1 = { id: 'p1' } as unknown as TileTextures;
     const p2 = { id: 'p2' } as unknown as TileTextures;
@@ -1098,6 +1106,7 @@ describe('startTextureLoad', () => {
         log.push(`set:${((t as { merged?: string[] }).merged ?? []).join('+')}`);
       },
       rebuildAll: () => log.push('rebuild'),
+      redrawChangedArt: () => log.push('redraw'),
     });
 
     const { done } = startTextureLoad(deps);
@@ -1105,9 +1114,9 @@ describe('startTextureLoad', () => {
     expect(log).toEqual([
       'set:',
       'set:p1',
-      'rebuild',
+      'redraw',
       'set:p1+p2',
-      'rebuild',
+      'redraw',
       'set:p1+p2+final',
       'rebuild',
     ]);
@@ -1117,6 +1126,7 @@ describe('startTextureLoad', () => {
     let destroyed = false;
     const setTextures = vi.fn();
     const rebuildAll = vi.fn();
+    const redrawChangedArt = vi.fn();
     const deps = fakeDeps({
       mode: 'settlement',
       loadBuildings: async (_onProgress, onPartial) => {
@@ -1127,6 +1137,7 @@ describe('startTextureLoad', () => {
       isDestroyed: () => destroyed,
       setTextures,
       rebuildAll,
+      redrawChangedArt,
     });
 
     const { done } = startTextureLoad(deps);
@@ -1134,6 +1145,7 @@ describe('startTextureLoad', () => {
     // Only the terrain assignment happened (it ran before the destroy).
     expect(setTextures).toHaveBeenCalledTimes(1);
     expect(rebuildAll).not.toHaveBeenCalled();
+    expect(redrawChangedArt).not.toHaveBeenCalled();
   });
 
   it('propagates a terrain-load rejection through terrainReady, and never narrates buildings/ready', async () => {
@@ -1150,6 +1162,56 @@ describe('startTextureLoad', () => {
     await expect(terrainReady).rejects.toThrow('terrain atlas boom');
     await done; // never itself throws — the failure is only ever observed via terrainReady.
     expect(states).toEqual([{ phase: 'terrain' }]);
+  });
+});
+
+describe('sameTerrainEntries', () => {
+  type Entries = Parameters<typeof sameTerrainEntries>[0];
+  const tex = (label: string) => ({ label }) as unknown as Texture;
+  const clip = (id: string) => ({ id }) as unknown as TileAnimClip;
+  const coord = { q: 0, r: 0 };
+  const T1 = tex('a');
+  const T2 = tex('b');
+  const entries = (...items: [string, Entries extends ReadonlyMap<string, infer E> ? E : never][]): Entries => new Map(items);
+
+  it('is true for the same art on the same hexes', () => {
+    const anim = clip('x');
+    const a = entries(['0,0', { texture: T1, coord, anim }], ['1,0', { texture: T2, coord }]);
+    const b = entries(['0,0', { texture: T1, coord, anim }], ['1,0', { texture: T2, coord }]);
+    expect(sameTerrainEntries(a, b)).toBe(true);
+  });
+
+  it('is false when a hex draws another texture', () => {
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord }]), entries(['0,0', { texture: T2, coord }]))).toBe(false);
+  });
+
+  it('is false when a hex is added or missing', () => {
+    const one = entries(['0,0', { texture: T1, coord }]);
+    const two = entries(['0,0', { texture: T1, coord }], ['1,0', { texture: T1, coord }]);
+    expect(sameTerrainEntries(one, two)).toBe(false);
+    expect(sameTerrainEntries(two, one)).toBe(false);
+    expect(sameTerrainEntries(one, entries(['1,0', { texture: T1, coord }]))).toBe(false);
+  });
+
+  it("is false when a hex's action loop is held in one and not the other (the building left or rejoined its realm)", () => {
+    const anim = clip('x');
+    expect(
+      sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim, actionHeld: true }]), entries(['0,0', { texture: T1, coord, anim, actionHeld: false }])),
+    ).toBe(false);
+  });
+
+  it('is false when a hex draws another animation clip', () => {
+    expect(
+      sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim: clip('x') }]), entries(['0,0', { texture: T1, coord, anim: clip('y') }])),
+    ).toBe(false);
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim: clip('x') }]), entries(['0,0', { texture: T1, coord }]))).toBe(false);
+  });
+
+  it('compares the crop by value, and treats two missing crops as equal', () => {
+    const crop = (nativeH: number) => ({ nativeY: 0, nativeH });
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord, crop: crop(10) }]), entries(['0,0', { texture: T1, coord, crop: crop(10) }]))).toBe(true);
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord, crop: crop(10) }]), entries(['0,0', { texture: T1, coord, crop: crop(12) }]))).toBe(false);
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord }]), entries(['0,0', { texture: T1, coord }]))).toBe(true);
   });
 });
 
