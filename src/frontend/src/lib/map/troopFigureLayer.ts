@@ -4,7 +4,7 @@
 // - `groundGrey`: one container in the ground layer cache, right over the hex grounds (HexMapRenderer's `groundCache`): per army on a
 //   building or forest hex, the ground sprites of that hex and its six neighbours again, greyed to `GREY_GROUND_VALUE` inside the grey
 //   circle and clipped to their top faces (not down their cliffs), so the hex's edge does not cut the circle off;
-// - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): that hex's top again (with an overlay clip's parts),
+// - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): that hex's top again (with its animation's overlays),
 //   greyed to `GREY_TOP_VALUE` inside the grey circle and faded with the top, then the ground ring, then the figures. So a building or
 //   a tree in front of the squad covers all of it, as it covers any other part of the hex behind it.
 import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
@@ -25,8 +25,11 @@ import {
 } from './troopGrey';
 import { TROOP_RING_ALPHA, TROOP_RING_WIDTH_PX, ellipseDashes, ringEllipse } from './troopRing';
 
-/** Above the hex's own top (0), its animation overlay (+0.5) and its front border edges (+0.6); below the next hex's top (+1). */
-export const TROOP_Z = 0.7;
+/**
+ * Above the hex's own top (0), its animation overlay (+0.5), its front border edges (+0.6) and its action loop (+0.75); below the
+ * next hex's top (+1).
+ */
+export const TROOP_Z = 0.85;
 
 const PROFILE_SIZE = 128;
 const FRAME_W = 200;
@@ -73,19 +76,19 @@ export async function loadUnitFigureAtlas(): Promise<UnitFigureAtlas> {
   };
 }
 
-/** The sprites drawing one hex: its top, an overlay clip's parts over the top, and its ground. */
+/** The sprites drawing one hex: its top, an animation's overlay sprites over the top (bottom to top), and its ground. */
 export interface HexSprites {
   top?: Sprite;
-  overlay?: Sprite;
+  overlays?: readonly Sprite[];
   base?: Sprite;
 }
 
 interface Entry {
   root: Container;
-  /** The hex's top (and overlay) again, greyed, masked by `topCircle`. */
+  /** The hex's top (and its animation's overlays) again, greyed, masked by `topCircle`. */
   greyTop: Container;
   topCopy: Sprite;
-  overlayCopy: Sprite;
+  overlayCopies: Sprite[];
   topCircle: Sprite;
   /**
    * In `groundGrey`: the grounds of the hex and its neighbours again (back to front), greyed, masked by `groundCircle`, clipped to
@@ -233,8 +236,13 @@ export class TroopFigureLayer {
       e.greyTop.visible = !!own.top;
       if (own.top) {
         copySprite(e.topCopy, own.top);
-        e.overlayCopy.visible = !!own.overlay;
-        if (own.overlay) copySprite(e.overlayCopy, own.overlay);
+        const overlays = own.overlays ?? [];
+        while (e.overlayCopies.length < overlays.length) e.overlayCopies.push(e.greyTop.addChildAt(new Sprite(), e.overlayCopies.length + 1));
+        e.overlayCopies.forEach((copy, i) => {
+          const overlay = overlays[i];
+          copy.visible = !!overlay;
+          if (overlay) copySprite(copy, overlay);
+        });
         this.placeCircle(e.topCircle, circle, d.x, d.y);
         // The grey copy fades with the top it lies on (the fade on point, a rebuild's fade-in).
         e.greyTop.alpha = d.grey * d.alpha * own.top.alpha;
@@ -280,10 +288,9 @@ export class TroopFigureLayer {
     root.label = 'troopFigure';
 
     const topCopy = new Sprite();
-    const overlayCopy = new Sprite();
     const topCircle = new Sprite(disc);
     const greyTop = new Container();
-    greyTop.addChild(topCopy, overlayCopy, topCircle);
+    greyTop.addChild(topCopy, topCircle);
     greyTop.setMask({ mask: topCircle, channel: 'alpha' });
     greyTop.filters = [filters.top];
 
@@ -300,7 +307,7 @@ export class TroopFigureLayer {
 
     const ring = new Graphics();
     root.addChild(greyTop, ring);
-    return { root, greyTop, topCopy, overlayCopy, topCircle, ground, greyGround, baseCopies: [], groundCircle, face, faceKey: '', ring, ringKey: '', figures: [] };
+    return { root, greyTop, topCopy, overlayCopies: [], topCircle, ground, greyGround, baseCopies: [], groundCircle, face, faceKey: '', ring, ringKey: '', figures: [] };
   }
 
   private destroyEntry(e: Entry) {

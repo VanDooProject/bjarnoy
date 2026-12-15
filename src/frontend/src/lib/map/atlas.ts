@@ -127,6 +127,17 @@ export interface AtlasClip {
    * render units), so a tile in map column k must show frame `(g - k * frames_per_column) mod N`. Read it through `swayFramesPerColumn`.
    */
   sway?: { wavelength: number; frames_per_column: number };
+  /**
+   * Which of its pass's two loops this clip is (3D_assets README "Two loops: ambient and action"). Absent on a pass with one
+   * clip. `"ambient"`: the pass's ordinary clip (trees, smoke), named after the static image, its action clip named in `action`.
+   * `"action"`: the action parts only (`<static>_action`, frames `<static>_action_fNN`), drawn over the ambient frame on its own
+   * clock, over the same `rest`; `ambient` names its ambient clip, or is null when the pass has none.
+   */
+  loop?: 'ambient' | 'action';
+  /** An ambient clip's action clip name (`<static>_action`). */
+  action?: string;
+  /** An action clip's ambient clip name, or null when the pass's only animated parts are action parts. */
+  ambient?: string | null;
 }
 
 /** The clip's `sway.frames_per_column` when it is a non-negative integer, else 0 (no per-column offset: a malformed `sway` is ignored). */
@@ -256,7 +267,8 @@ export function animUnit(family: string, orientation: string): string {
 
 /**
  * Which pages of `category` carry the clips of each unit (`animUnit`), built from the pages' `clips` blocks. Every unit's list also holds the
- * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are always on one page.
+ * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are on one page, except
+ * an action clip's shared rest image, which sits with its ambient clip on another page of the same unit (3D_assets README "Two loops").
  */
 export function animUnitPagesIn(index: AtlasPageIndex, category: string): Map<string, number[]> {
   const sets = new Map<string, Set<number>>();

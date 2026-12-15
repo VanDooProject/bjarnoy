@@ -17,7 +17,7 @@ vi.mock('pixi.js', () => {
 
 import { animUnit, animUnitPages, loadAtlasManifests, pagesOfAnimUnit, type AtlasManifest } from './atlas';
 import { MANIFESTS, PAGE_NAME_RE, discoveredPages } from './atlasManifests';
-import { KEY_FAMILY, animUnitFor, loadTileTextures, type TextureKey } from './textures';
+import { KEY_FAMILY, animUnitFor, loadTileTextures, topAnimFor, type TextureKey } from './textures';
 import { TILE_ORIENTATIONS, type Tile } from './types';
 
 // The vendored atlas is a gitignored submodule: absent where it was not checked out, then the checks are skipped.
@@ -36,15 +36,22 @@ function pageOfFrames(category: string): Map<string, number> {
 
 describe.skipIf(!vendored)('animation units on the vendored atlas', () => {
   for (const category of ['buildings-anim', 'wasted-buildings-anim']) {
-    it(`${category}: a clip's frames and its rest image are on one page`, async () => {
+    it(`${category}: a clip's frames and its rest image are on one page; an action clip's shared rest is in its unit`, async () => {
       await loadAtlasManifests(category);
       const pageOf = pageOfFrames(category);
+      const units = await animUnitPages(category);
       for (const [path, manifest] of Object.entries(MANIFESTS) as [string, AtlasManifest][]) {
         const match = PAGE_NAME_RE.exec(path);
         if (!match || match[1] !== category) continue;
         for (const clip of Object.values(manifest.clips ?? {})) {
-          const names = [...clip.frames, ...(clip.rest ? [clip.rest] : []), ...Object.values(clip.rest_by_camera ?? {})];
+          // An action clip shares its ambient clip's rest image (3D_assets README "Two loops"), which the packer keeps with the
+          // ambient clip: it only has to be on a page its unit loads.
+          const action = clip.loop === 'action' && clip.ambient;
+          const names = [...clip.frames, ...(clip.rest && !action ? [clip.rest] : []), ...Object.values(clip.rest_by_camera ?? {})];
           for (const name of names) expect(pageOf.get(name), `${clip.name}: ${name}`).toBe(Number(match[2]));
+          if (action && clip.rest) {
+            expect(pagesOfAnimUnit(units, animUnit(clip.family, clip.orientation)), `${clip.name}: ${clip.rest}`).toContain(pageOf.get(clip.rest));
+          }
         }
       }
     });
@@ -70,6 +77,17 @@ describe.skipIf(!vendored)('animation units on the vendored atlas', () => {
       }
     }
     expect(checked).toBeGreaterThan(0);
+  });
+
+  it("a Lumberjack in a birch forest plays its sway and, at level 4, its felling on the same rest image", async () => {
+    const textures = await loadTileTextures();
+    const lumberjack = (level: number): Tile => ({ q: 0, r: 0, terrain: 'forest', forestKind: 'birch', orientation: 'W', buildingType: 'lumberjack', buildingLevel: level }) as Tile;
+    expect(animUnitFor(textures, lumberjack(4))).toBe('lumberjack_birch/E');
+    const felling = topAnimFor(textures, lumberjack(4));
+    expect(felling?.textures.length).toBe(16);
+    expect(felling?.action?.textures.length).toBe(64);
+    expect(felling?.action?.pause).toBe(4);
+    expect(topAnimFor(textures, lumberjack(3))?.action).toBeUndefined();
   });
 
   it('animUnitFor names the unit a forest tile draws', async () => {

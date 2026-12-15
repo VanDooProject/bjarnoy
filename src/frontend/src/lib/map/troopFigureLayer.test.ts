@@ -24,7 +24,7 @@ const draw = (grey: number, ring: TroopFigureDraw['ring'] = { color: 0x3f7fe8, d
   ring,
 });
 
-function hexSprites(): Required<Omit<HexSprites, 'overlay'>> {
+function hexSprites(): Required<Omit<HexSprites, 'overlays'>> {
   const top = new Sprite();
   top.position.set(-84, -120);
   top.scale.set(0.84);
@@ -56,6 +56,24 @@ describe('TroopFigureLayer', () => {
     own.top.alpha = 1;
     layer.sync([draw(0.5)], top, () => 0, () => own);
     expect(greyTop.alpha).toBe(0.5);
+  });
+
+  it("copies the top's animation overlays over the top copy, bottom to top, under the circle, and hides a copy whose overlay is gone", () => {
+    const layer = new TroopFigureLayer(168, 97);
+    const top = new Container();
+    const ambient = new Sprite();
+    ambient.position.set(-84, -121);
+    const action = new Sprite();
+    action.position.set(-84, -122);
+    const own: HexSprites = { ...hexSprites(), overlays: [ambient, action] };
+    layer.sync([draw(1)], top, () => 0, () => own);
+    const { greyTop } = parts(layer, top);
+    const [, ambientCopy, actionCopy, circle] = greyTop.children as Sprite[];
+    expect(greyTop.children).toHaveLength(4);
+    expect([ambientCopy!.position.y, actionCopy!.position.y]).toEqual([-121, -122]);
+    expect(circle).toBe(greyTop.mask);
+    layer.sync([draw(1)], top, () => 0, () => ({ ...own, overlays: [ambient] }));
+    expect([ambientCopy!.visible, actionCopy!.visible]).toEqual([true, false]);
   });
 
   it("greys the grounds of the hex and its neighbours in the ground layer, back to front, clipped to their faces", () => {

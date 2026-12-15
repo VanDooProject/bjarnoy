@@ -8,7 +8,7 @@ import AnimatedCamp from '../components/docs/AnimatedCamp.vue';
 import AnimatedBuildingSprite from '../components/AnimatedBuildingSprite.vue';
 import AtlasSprite from '../components/AtlasSprite.vue';
 import { findAtlasFrame, type AtlasFrameRect } from '../lib/map/atlas';
-import { buildingLayers } from '../lib/map/buildingArt';
+import { buildingLayers, hasBuildingClip } from '../lib/map/buildingArt';
 import { useAnimationClock } from '../composables/useAnimationClock';
 import { visibleDocsGroups } from '../lib/docs/docsPages';
 import { useAuthStore } from '../stores/auth';
@@ -50,7 +50,7 @@ function animatedOf(art: string) {
   if (!art.startsWith('anim:')) return undefined;
   const [, family, level] = art.split(':');
   const layers = buildingLayers(family!, Number(level));
-  if (!layers.clip || !(layers.base ?? layers.top)) return undefined;
+  if (!hasBuildingClip(layers) || !(layers.base ?? layers.top)) return undefined;
   return { layers, style: { width: `${ART_BOX}px`, flex: 'none', alignSelf: 'flex-end' } };
 }
 /** The still showcase frame of an `anim:` card, for as long as its clip is not there. */
