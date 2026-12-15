@@ -7865,7 +7865,7 @@ export class HexMapRenderer {
    * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. A squad of its one land
    * unit type, or one figure of each of its three biggest stacks in a triangle (`armyFigures`), facing its direction of march; only the
    * selected army's biggest stack carries the banner bearer.
-   * On a building hex the squad stands at the front spot, on a building or forest hex it gets the ground shade; on the march both
+   * On a building hex the army stands at the front spot, on a building or forest hex it gets the ground shade; on the march both
    * blend from one end of the leg to the other.
    */
   private troopFigureOf(army: ArmyOverlayMarker, point: ReturnType<HexMapRenderer['resolveArmyPoint']>): TroopFigureDraw | null {
@@ -7896,8 +7896,7 @@ export class HexMapRenderer {
     return {
       id: army.id,
       x: point.x,
-      // A mixed army's triangle fills the hex round its centre, so only a single-type squad steps to the front spot.
-      y: point.y + (parts[0]!.slot ? 0 : (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W),
+      y: point.y + (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W,
       figures,
       meta: groupMeta(figures),
       alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,

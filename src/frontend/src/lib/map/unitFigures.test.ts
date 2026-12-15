@@ -17,7 +17,7 @@ describe('armyFigures', () => {
     ]);
   });
 
-  it('draws a mixed army as one figure of each of its three biggest stacks, a machine at the back', () => {
+  it('draws a mixed army as one figure of each of its three biggest stacks, a machine in the centre', () => {
     expect(
       armyFigures([
         { unit: 'spearman', count: 40 },
@@ -26,25 +26,25 @@ describe('armyFigures', () => {
         { unit: 'thrall', count: 2 },
       ]),
     ).toEqual([
-      { family: 'catapult', tier: 0, leader: false, slot: 'back' },
-      { family: 'spearman', tier: 0, leader: true, slot: 'frontLeft' },
-      { family: 'bowman', tier: 0, leader: false, slot: 'frontRight' },
+      { family: 'catapult', tier: 0, leader: false, slot: 'centre' },
+      { family: 'spearman', tier: 0, leader: true, slot: 'left' },
+      { family: 'bowman', tier: 0, leader: false, slot: 'right' },
     ]);
   });
 
-  it('puts the biggest stack at the back when none of the three is a machine', () => {
+  it('puts the biggest stack in the centre when none of the three is a machine', () => {
     expect(families([{ unit: 'bowman', count: 5 }, { unit: 'shieldman', count: 20 }, { unit: 'thrall', count: 9 }])).toEqual([
-      ['shieldman', 'back', true],
-      ['thrall', 'frontLeft', false],
-      ['bowman', 'frontRight', false],
+      ['shieldman', 'centre', true],
+      ['thrall', 'left', false],
+      ['bowman', 'right', false],
     ]);
   });
 
-  it('takes the biggest machine for the back slot when there are two', () => {
+  it('takes the biggest machine for the centre slot when there are two', () => {
     expect(families([{ unit: 'ram', count: 2 }, { unit: 'catapult', count: 4 }, { unit: 'spearman', count: 10 }])).toEqual([
-      ['catapult', 'back', false],
-      ['spearman', 'frontLeft', true],
-      ['ram', 'frontRight', false],
+      ['catapult', 'centre', false],
+      ['spearman', 'left', true],
+      ['ram', 'right', false],
     ]);
   });
 
@@ -52,22 +52,22 @@ describe('armyFigures', () => {
     expect(
       families([{ unit: 'axeman', count: 9 }, { unit: 'bowman', count: 8 }, { unit: 'thrall', count: 7 }, { unit: 'ram', count: 1 }]),
     ).toEqual([
-      ['axeman', 'back', true],
-      ['bowman', 'frontLeft', false],
-      ['thrall', 'frontRight', false],
+      ['axeman', 'centre', true],
+      ['bowman', 'left', false],
+      ['thrall', 'right', false],
     ]);
   });
 
-  it('fills the back and the front left for two types', () => {
+  it('fills the centre and the left for two types', () => {
     expect(families([{ unit: 'provisioner', count: 1 }, { unit: 'thrall', count: 12 }])).toEqual([
-      ['provisioner', 'back', false],
-      ['thrall', 'frontLeft', true],
+      ['provisioner', 'centre', false],
+      ['thrall', 'left', true],
     ]);
   });
 
   it('gives a tie to the unit type later in the roster, whatever order the stacks come in', () => {
-    expect(families([{ unit: 'berserker', count: 5 }, { unit: 'thrall', count: 5 }])[0]).toEqual(['berserker', 'back', true]);
-    expect(families([{ unit: 'thrall', count: 5 }, { unit: 'berserker', count: 5 }])[0]).toEqual(['berserker', 'back', true]);
+    expect(families([{ unit: 'berserker', count: 5 }, { unit: 'thrall', count: 5 }])[0]).toEqual(['berserker', 'centre', true]);
+    expect(families([{ unit: 'thrall', count: 5 }, { unit: 'berserker', count: 5 }])[0]).toEqual(['berserker', 'centre', true]);
   });
 
   it('ranks shieldmen between axemen and berserkers (Barracks level 8)', () => {
@@ -92,8 +92,8 @@ describe('partOffset', () => {
   const meta = { feet: [103.5, 181] as [number, number], box: [95, 152, 112, 190] as [number, number, number, number] };
 
   it('moves a mixed army part so its feet stand on its slot round the face centre (100, 186)', () => {
-    expect(partOffset(meta, 'back')).toEqual({ dx: 100 + MIXED_SLOTS.back.x - 103.5, dy: 186 + MIXED_SLOTS.back.y - 181 });
-    expect(partOffset(meta, 'frontRight')).toEqual({ dx: 136 - 103.5, dy: 200 - 181 });
+    expect(partOffset(meta, 'centre')).toEqual({ dx: 100 + MIXED_SLOTS.centre.x - 103.5, dy: 186 + MIXED_SLOTS.centre.y - 181 });
+    expect(partOffset(meta, 'right')).toEqual({ dx: 140 - 103.5, dy: 192 - 181 });
   });
 
   it('leaves a single-type squad where the frame puts it', () => {

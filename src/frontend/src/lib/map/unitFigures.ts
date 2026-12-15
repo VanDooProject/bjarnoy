@@ -39,12 +39,13 @@ export const MACHINE_UNITS: ReadonlySet<string> = new Set(['provisioner', 'settl
 
 /**
  * Where a mixed army's figures stand (3D_assets docs/unit-models.md, "A mixed army is one of each, in a triangle"): frame pixels
- * from the top face's centre (`UNIT_ANCHOR`), which each figure's feet are moved onto.
+ * from the top face's centre (`UNIT_ANCHOR`), which each figure's feet are moved onto. The centre figure stands furthest back,
+ * the other two a little in front of it on either side.
  */
 export const MIXED_SLOTS = {
-  back: { x: 0, y: -16 },
-  frontLeft: { x: -36, y: 14 },
-  frontRight: { x: 36, y: 14 },
+  centre: { x: 0, y: 0 },
+  left: { x: -40, y: 6 },
+  right: { x: 40, y: 6 },
 } as const;
 
 export type MixedSlot = keyof typeof MIXED_SLOTS;
@@ -62,8 +63,8 @@ export interface ArmyFigurePart {
 /**
  * What an army is drawn as, back to front (empty for an army with no land units). A single-type army is one squad of its
  * type, its tier set by how many it has. An army of several types draws one figure (or one machine) of each of its three
- * biggest stacks (a tie goes to the type later in the roster) in a triangle: a machine at the back if it has one, else the
- * biggest stack, and the others in front, left then right. Ships neither count nor show.
+ * biggest stacks (a tie goes to the type later in the roster) in a triangle: a machine in the centre if it has one, else the
+ * biggest stack, and the others either side of it, left then right. Ships neither count nor show.
  */
 export function armyFigures(stacks: ReadonlyArray<{ unit: string; count: number }>): ArmyFigurePart[] {
   const counts = new Map<string, number>();
@@ -78,10 +79,10 @@ export function armyFigures(stacks: ReadonlyArray<{ unit: string; count: number 
     return [{ family: family(unit), tier: squadTier(count), leader: true, slot: null }];
   }
   const top = ranked.slice(0, 3);
-  const back = top.find(([unit]) => MACHINE_UNITS.has(unit)) ?? top[0]!;
-  const front = top.filter((entry) => entry !== back);
-  const slots: MixedSlot[] = ['back', 'frontLeft', 'frontRight'];
-  return [back, ...front].map(([unit], i) => ({ family: family(unit), tier: 0, leader: unit === top[0]![0], slot: slots[i]! }));
+  const centre = top.find(([unit]) => MACHINE_UNITS.has(unit)) ?? top[0]!;
+  const sides = top.filter((entry) => entry !== centre);
+  const slots: MixedSlot[] = ['centre', 'left', 'right'];
+  return [centre, ...sides].map(([unit], i) => ({ family: family(unit), tier: 0, leader: unit === top[0]![0], slot: slots[i]! }));
 }
 
 /** How far (frame px) a part's frame is moved so its figures' feet stand on its slot; a single-type squad is not moved. */

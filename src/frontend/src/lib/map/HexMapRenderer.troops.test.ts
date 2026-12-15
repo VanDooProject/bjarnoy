@@ -66,7 +66,7 @@ describe('HexMapRenderer troop figures', () => {
     expect(frames).toEqual(['spearman_E_level002_variant000', 'spearman_E_level002_variant001']);
   });
 
-  it('draws a mixed army as one figure of each of its three biggest stacks, back to front, the banner on the biggest', () => {
+  it('draws a mixed army as one figure of each of its three biggest stacks, the machine in the centre, the banner on the biggest', () => {
     const { renderer, frames } = setup();
     const stacks = [
       { unit: 'bowman', count: 20 },
@@ -75,11 +75,11 @@ describe('HexMapRenderer troop figures', () => {
     ];
     const draw = renderer.troopFigureOf(army(stacks, { selected: true }), standing);
     expect(frames).toEqual(['catapult_E_level000_variant000', 'spearman_E_level000_variant001', 'bowman_E_level000_variant000']);
-    // Each frame is moved so its feet (100, 186) stand on its slot: back, front left, front right.
+    // Each frame is moved so its feet (100, 186) stand on its slot: centre, left, right.
     expect(draw?.figures.map((f) => [f.dx, f.dy])).toEqual([
-      [0, -16],
-      [-36, 14],
-      [36, 14],
+      [0, 0],
+      [-40, 6],
+      [40, 6],
     ]);
   });
 
