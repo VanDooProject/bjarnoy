@@ -8347,8 +8347,9 @@ export class HexMapRenderer {
       }
     }
 
-    this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => this.terrainTop.active.get(coordKey(c)));
+    // The fade first: the shade a squad lays over its hex's top takes that top's alpha.
     this.syncTroopTopFades(fadedTops);
+    this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => this.terrainTop.active.get(coordKey(c)));
     this.syncArmyHover(frame);
 
     // §1c: pushed every tick, independent of any mask fetch — see

@@ -4,8 +4,8 @@
 // - `ground`: the pool layer, one container between the borders and `terrainTop` in the top layer cache (HexMapRenderer's `topCache`,
 //   so over the hex grounds and the water), clipped to the land hexes' top faces round the squads;
 // - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): the pool and backdrop again over that hex's own
-//   top (masked by the top's alpha, the backdrop also by `backdropKeep`), then the figures. So a building or a tree in front of
-//   the squad covers it, as it covers any other part of the hex behind it.
+//   top (masked by the top's alpha and faded with the top, the backdrop also by `backdropKeep`), then the figures. So a building
+//   or a tree in front of the squad covers it, as it covers any other part of the hex behind it.
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { loadAtlasCategory } from './atlas';
@@ -183,6 +183,8 @@ export class TroopFigureLayer {
       const ownTop = d.shade > 0 ? topSpriteAt(d.hex) : undefined;
       e.overTop.visible = !!ownTop;
       if (ownTop) {
+        // The shade over the top darkens that top, so it fades with it (the fade on point, a rebuild's fade-in).
+        e.overTop.alpha = ownTop.alpha;
         e.topMask.texture = ownTop.texture;
         e.topMask.position.copyFrom(ownTop.position);
         e.topMask.width = ownTop.width;
