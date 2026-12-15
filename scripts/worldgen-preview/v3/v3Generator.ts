@@ -1,0 +1,572 @@
+// V3 river and bog generation, prototype for review (design: "V3 river and bog generation: design proposal").
+// Plain functions over one island's tiles and terrain, no DOM and no I/O, so the module can move into
+// src/frontend/src/lib/map once the variants are settled. Not byte-identical with anything yet.
+import { hash2, valueNoise } from '../../../src/frontend/src/lib/map/worldGenerator';
+import type { Terrain } from '../../../src/frontend/src/lib/map/types';
+
+export const DIRS: readonly [number, number][] = [
+  [1, 0],
+  [1, -1],
+  [0, -1],
+  [-1, 0],
+  [-1, 1],
+  [0, 1],
+];
+
+export interface V3Params {
+  /** lattice spacing of the bog cells, in hexes */
+  cellSpacing: number;
+  /** seeded anchor tries per cell */
+  cellTries: number;
+  /** moss radius around the lake anchor */
+  mossRadius: number;
+  /** min beach distance for any bog tile (R7: more than 2 from sand and sea) */
+  bogBeachMin: number;
+  /** drainage costs */
+  drainageNoise: number;
+  valleyNoise: number;
+  valleyScale: number;
+  shoreCost: number;
+  /** field cost of a lake/shore tile and of a moss tile (< 1 pulls rivers in) */
+  lakeCost: number;
+  mossCost: number;
+  /** meander steering (0 = follow the tree) */
+  meanderSteer: number;
+  meanderMinStretch: number;
+  meanderMaxStretch: number;
+  /** share of river-less lakes that spawn a river, and of rivers that end (sink) in a lake they reach */
+  spawnChance: number;
+  sinkChance: number;
+  /** springs: one per this many land tiles, at most maxSprings */
+  tilesPerSpring: number;
+  maxSprings: number;
+  springSpacing: number;
+}
+
+export const V3_DEFAULTS: V3Params = {
+  cellSpacing: 22,
+  cellTries: 12,
+  mossRadius: 4,
+  bogBeachMin: 3,
+  drainageNoise: 1.5,
+  valleyNoise: 6,
+  valleyScale: 4,
+  shoreCost: 6,
+  lakeCost: 0.3,
+  mossCost: 0.6,
+  meanderSteer: 16,
+  meanderMinStretch: 8,
+  meanderMaxStretch: 16,
+  spawnChance: 0.1,
+  sinkChance: 0.05,
+  tilesPerSpring: 500,
+  maxSprings: 24,
+  springSpacing: 8,
+};
+
+export type BogKind = 'moss' | 'lake' | 'shore';
+
+export interface V3Lake {
+  anchor: number;
+  tiles: number[];
+  /** 'river': a river runs through; 'still': none; 'spawn': it starts a river; 'sink': a river ends in it */
+  role: 'river' | 'still' | 'spawn' | 'sink';
+}
+
+/** The common output both v2 and V3 are reduced to for drawing and statistics (tile indices into `tiles`). */
+export interface IslandWater {
+  /** river tile -> next river tile (or -1 at a mouth / sink) */
+  riverNext: Map<number, number>;
+  /** river tiles where a river starts */
+  springs: number[];
+  /** upstream spring count per river tile, for width */
+  flow: Map<number, number>;
+  bog: Map<number, BogKind>;
+  lakes: V3Lake[];
+  mossPatches: number;
+}
+
+export interface IslandInput {
+  tiles: { q: number; r: number }[];
+  terrain: Terrain[];
+  /** for every tile, the tile index of each of its 6 neighbours on this island, -1 for sea or another island */
+  nb: Int32Array;
+  /** tile has a sea neighbour */
+  coastal: Uint8Array;
+  /** spring start tiles (indices), from the peak plan */
+  springStarts: number[];
+  seed: number;
+}
+
+export function buildIsland(
+  tiles: { q: number; r: number }[],
+  terrainOf: (q: number, r: number) => Terrain,
+  springCells: { q: number; r: number; edge: number }[],
+  seed: number,
+): IslandInput {
+  const index = new Map<string, number>();
+  tiles.forEach((t, i) => index.set(`${t.q},${t.r}`, i));
+  const terrain = tiles.map((t) => terrainOf(t.q, t.r));
+  const nb = new Int32Array(tiles.length * 6).fill(-1);
+  const coastal = new Uint8Array(tiles.length);
+  tiles.forEach((t, i) => {
+    for (let d = 0; d < 6; d++) {
+      const j = index.get(`${t.q + DIRS[d]![0]},${t.r + DIRS[d]![1]}`);
+      if (j !== undefined) nb[i * 6 + d] = j;
+      else coastal[i] = 1;
+    }
+  });
+  const springStarts: number[] = [];
+  for (const s of springCells) {
+    const j = index.get(`${s.q},${s.r}`);
+    if (j !== undefined && terrain[j] !== 'sand') springStarts.push(j);
+  }
+  return { tiles, terrain, nb, coastal, springStarts, seed };
+}
+
+function hexDist(a: { q: number; r: number }, b: { q: number; r: number }): number {
+  const dq = a.q - b.q;
+  const dr = a.r - b.r;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+}
+
+/** Distance of every tile to the beach: 0 on sand or a coastal tile, BFS over the island. */
+export function beachDistance(isl: IslandInput): Int32Array {
+  const n = isl.tiles.length;
+  const dist = new Int32Array(n).fill(-1);
+  const queue: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (isl.terrain[i] === 'sand' || isl.coastal[i]) {
+      dist[i] = 0;
+      queue.push(i);
+    }
+  }
+  for (let h = 0; h < queue.length; h++) {
+    const i = queue[h]!;
+    for (let d = 0; d < 6; d++) {
+      const j = isl.nb[i * 6 + d]!;
+      if (j >= 0 && dist[j] < 0) {
+        dist[j] = dist[i]! + 1;
+        queue.push(j);
+      }
+    }
+  }
+  return dist;
+}
+
+// ---------------------------------------------------------------- bog cells (terrain only)
+
+const LAKE_SHAPES: [number, number][][] = [
+  // 3: triangle, 4: rhombus, 7: flower; offsets from the anchor, rotated by the hash
+  [[0, 0], [1, 0], [1, -1]],
+  [[0, 0], [1, 0], [1, -1], [2, -1]],
+  [[0, 0], [1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]],
+];
+
+function rotate(q: number, r: number, times: number): [number, number] {
+  let x = q;
+  let z = r;
+  for (let k = 0; k < times; k++) {
+    const s = -x - z;
+    [x, z] = [-z, -s];
+  }
+  return [x, z];
+}
+
+/** Lattice cell id of a hex: nearest point of the world-wide lattice {(a*S + ox, b*S + oy)}. */
+function cellOf(q: number, r: number, S: number, ox: number, oy: number): [number, number] {
+  const fa = (q - ox) / S;
+  const fb = (r - oy) / S;
+  let best: [number, number] = [0, 0];
+  let bestD = Infinity;
+  for (const a of [Math.floor(fa), Math.ceil(fa)]) {
+    for (const b of [Math.floor(fb), Math.ceil(fb)]) {
+      const d = hexDist({ q, r }, { q: a * S + ox, r: b * S + oy });
+      if (d < bestD) {
+        bestD = d;
+        best = [a, b];
+      }
+    }
+  }
+  return best;
+}
+
+export function placeBogCells(isl: IslandInput, beach: Int32Array, p: V3Params): { bog: Map<number, BogKind>; lakes: V3Lake[]; mossPatches: number } {
+  const index = new Map<string, number>();
+  isl.tiles.forEach((t, i) => index.set(`${t.q},${t.r}`, i));
+  const at = (q: number, r: number) => index.get(`${q},${r}`) ?? -1;
+  const S = p.cellSpacing;
+  const ox = Math.floor(hash2(1, 2, isl.seed + 701) * S);
+  const oy = Math.floor(hash2(3, 4, isl.seed + 703) * S);
+  const cells = new Map<string, [number, number]>();
+  for (const t of isl.tiles) {
+    const c = cellOf(t.q, t.r, S, ox, oy);
+    cells.set(`${c[0]},${c[1]}`, c);
+  }
+  const bog = new Map<number, BogKind>();
+  const lakes: V3Lake[] = [];
+  let mossPatches = 0;
+  const fits = (i: number) =>
+    i >= 0 && (isl.terrain[i] === 'grass' || isl.terrain[i] === 'forest') && beach[i]! >= p.bogBeachMin;
+  const keys = [...cells.keys()].sort();
+  for (const key of keys) {
+    const [a, b] = cells.get(key)!;
+    const cq = a * S + ox;
+    const cr = b * S + oy;
+    // the site footprint (anchor + moss radius + 1 padding) stays inside the cell's core
+    const core = Math.max(0, Math.floor(S / 2) - p.mossRadius - 2);
+    let placed = false;
+    const mossAt: number[] = [];
+    for (let k = 0; k < p.cellTries && !placed; k++) {
+      const jq = Math.round((hash2(a * 31 + k, b, isl.seed + 707) * 2 - 1) * core);
+      const jr = Math.round((hash2(a, b * 37 + k, isl.seed + 709) * 2 - 1) * core);
+      if (hexDist({ q: 0, r: 0 }, { q: jq, r: jr }) > core) continue;
+      const aq = cq + jq;
+      const ar = cr + jr;
+      const anchor = at(aq, ar);
+      if (!fits(anchor)) continue;
+      const shape = LAKE_SHAPES[Math.floor(hash2(aq, ar, isl.seed + 711) * LAKE_SHAPES.length)]!;
+      const rot = Math.floor(hash2(ar, aq, isl.seed + 713) * 6);
+      const lake = shape.map(([q, r]) => rotate(q, r, rot)).map(([q, r]) => at(aq + q, ar + r));
+      const lakeSet = new Set(lake);
+      // lake plus its shore ring plus one ring of moss must all fit (R7, R12)
+      const need = new Set<number>();
+      let ok = lake.every((i) => fits(i));
+      for (const i of lake) {
+        if (!ok) break;
+        const t = isl.tiles[i]!;
+        for (let q = -2; q <= 2 && ok; q++) {
+          for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
+            const j = at(t.q + q, t.r + r);
+            if (!fits(j) || isl.terrain[j] === 'mountain') {
+              ok = false;
+              break;
+            }
+            need.add(j);
+          }
+        }
+      }
+      if (ok) {
+        for (const j of need) {
+          if (lakeSet.has(j)) bog.set(j, 'lake');
+          else {
+            const adj = [0, 1, 2, 3, 4, 5].some((d) => lakeSet.has(isl.nb[j * 6 + d]!));
+            bog.set(j, adj ? 'shore' : 'moss');
+          }
+        }
+        lakes.push({ anchor, tiles: lake, role: 'still' });
+      } else {
+        // remember the first anchor for a moss patch without water, used only if no lake fits in the cell
+        if (mossAt.length === 0) mossAt.push(aq, ar);
+        continue;
+      }
+      // noisy moss around it
+      for (let q = -p.mossRadius; q <= p.mossRadius; q++) {
+        for (let r = Math.max(-p.mossRadius, -q - p.mossRadius); r <= Math.min(p.mossRadius, -q + p.mossRadius); r++) {
+          const j = at(aq + q, ar + r);
+          if (!fits(j) || bog.has(j)) continue;
+          const d = hexDist({ q: 0, r: 0 }, { q, r });
+          if (d <= p.mossRadius - 1 || hash2(aq + q, ar + r, isl.seed + 717) > 0.45) bog.set(j, 'moss');
+        }
+      }
+      placed = true;
+    }
+    if (!placed && mossAt.length) {
+      const [mq, mr] = [mossAt[0]!, mossAt[1]!];
+      const disc: number[] = [];
+      let mossOk = true;
+      for (let q = -2; q <= 2 && mossOk; q++) {
+        for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
+          const j = at(mq + q, mr + r);
+          if (!fits(j)) {
+            mossOk = false;
+            break;
+          }
+          disc.push(j);
+        }
+      }
+      if (mossOk) {
+        for (const j of disc) bog.set(j, 'moss');
+        mossPatches++;
+      }
+    }
+  }
+  return { bog, lakes, mossPatches };
+}
+
+// ---------------------------------------------------------------- drainage field (one per island)
+
+class MinHeap {
+  private k: number[] = [];
+  private v: number[] = [];
+  get size() {
+    return this.k.length;
+  }
+  push(key: number, val: number) {
+    const k = this.k;
+    const v = this.v;
+    k.push(key);
+    v.push(val);
+    let i = k.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p]! < key || (k[p] === key && v[p]! <= val)) break;
+      k[i] = k[p]!;
+      v[i] = v[p]!;
+      i = p;
+    }
+    k[i] = key;
+    v[i] = val;
+  }
+  pop(): number {
+    const k = this.k;
+    const v = this.v;
+    const top = v[0]!;
+    const lk = k.pop()!;
+    const lv = v.pop()!;
+    if (k.length > 0) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= k.length) break;
+        if (c + 1 < k.length && (k[c + 1]! < k[c]! || (k[c + 1] === k[c] && v[c + 1]! < v[c]!))) c++;
+        if (lk < k[c]! || (lk === k[c] && lv <= v[c]!)) break;
+        k[i] = k[c]!;
+        v[i] = v[c]!;
+        i = c;
+      }
+      k[i] = lk;
+      v[i] = lv;
+    }
+    return top;
+  }
+}
+
+export interface Field {
+  /** cost to enter each tile */
+  step: Float64Array;
+  /** cheapest cost from each tile to an outlet (Infinity when none) */
+  dist: Float64Array;
+  outlets: number[];
+}
+
+export function drainageField(isl: IslandInput, beach: Int32Array, bog: Map<number, BogKind>, p: V3Params, plannedSprings: number): Field {
+  const n = isl.tiles.length;
+  const step = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = isl.tiles[i]!;
+    const b = beach[i]!;
+    const shore = isl.coastal[i] ? 0 : b === 0 ? p.shoreCost * 2 : b === 1 ? p.shoreCost : b === 2 ? p.shoreCost * 0.5 : 0;
+    const k = bog.get(i);
+    const base = k === 'lake' || k === 'shore' ? p.lakeCost : k === 'moss' ? p.mossCost : 1;
+    step[i] =
+      isl.terrain[i] === 'mountain'
+        ? Infinity
+        : base + p.drainageNoise * hash2(t.q, t.r, isl.seed + 53) * base + p.valleyNoise * valueNoise(t.q, t.r, isl.seed + 61, p.valleyScale) * base + shore;
+  }
+  // outlets: coastal non-mountain tiles on bays, farthest-point sampled
+  const cand: { i: number; score: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!isl.coastal[i] || isl.terrain[i] === 'mountain') continue;
+    let inner = 0;
+    for (let d = 0; d < 6; d++) {
+      const j = isl.nb[i * 6 + d]!;
+      if (j >= 0 && !isl.coastal[j]) inner++;
+    }
+    if (inner === 0) continue;
+    const t = isl.tiles[i]!;
+    let around = 0;
+    for (let d = 0; d < 6; d++) if (isl.nb[i * 6 + d]! >= 0) around++;
+    cand.push({ i, score: around + inner + hash2(t.q, t.r, isl.seed + 59) });
+  }
+  cand.sort((a, b) => b.score - a.score || a.i - b.i);
+  const kOut = Math.max(1, Math.min(12, Math.round(plannedSprings / 3)));
+  const outlets: number[] = [];
+  if (cand.length > 0) outlets.push(cand[0]!.i);
+  while (outlets.length < kOut) {
+    let best = -1;
+    let bestD = -1;
+    for (const c of cand) {
+      let d = Infinity;
+      for (const o of outlets) d = Math.min(d, hexDist(isl.tiles[c.i]!, isl.tiles[o]!));
+      if (d > bestD) {
+        bestD = d;
+        best = c.i;
+      }
+    }
+    if (best < 0 || bestD < 12) break;
+    outlets.push(best);
+  }
+  const dist = new Float64Array(n).fill(Infinity);
+  const heap = new MinHeap();
+  for (const o of outlets) {
+    dist[o] = 0;
+    heap.push(0, o);
+  }
+  while (heap.size > 0) {
+    const i = heap.pop();
+    const di = dist[i]!;
+    for (let d = 0; d < 6; d++) {
+      const j = isl.nb[i * 6 + d]!;
+      if (j < 0 || isl.coastal[j]) continue; // only outlets are coastal: rivers end head-on at an outlet
+      const nd = di + step[i]!;
+      if (nd < dist[j]!) {
+        dist[j] = nd;
+        heap.push(nd, j);
+      }
+    }
+  }
+  return { step, dist, outlets };
+}
+
+// ---------------------------------------------------------------- rivers: meandering walks on the field
+
+export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandWater & { outlets: number[] } {
+  const beach = beachDistance(isl);
+  const { bog, lakes, mossPatches } = placeBogCells(isl, beach, p);
+  const land = isl.terrain.filter((t) => t !== 'sea').length;
+  const planned = Math.max(1, Math.min(p.maxSprings, Math.round(land / p.tilesPerSpring)));
+  const field = drainageField(isl, beach, bog, p, planned);
+  const { dist, step } = field;
+  const lakeOf = new Map<number, V3Lake>();
+  for (const l of lakes) for (const t of l.tiles) lakeOf.set(t, l);
+
+  // springs: the peak plan's starts that drain, farthest-first, spaced
+  const starts = isl.springStarts.filter((s) => Number.isFinite(dist[s]!)).sort((a, b) => dist[b]! - dist[a]! || a - b);
+  const springs: number[] = [];
+  for (const s of starts) {
+    if (springs.length >= planned) break;
+    if (springs.every((o) => hexDist(isl.tiles[s]!, isl.tiles[o]!) >= p.springSpacing)) springs.push(s);
+  }
+
+  const riverNext = new Map<number, number>();
+  const flow = new Map<number, number>();
+  const riverStarts: number[] = [];
+  const isRiver = (i: number) => riverNext.has(i);
+
+  const natural = (i: number): number => {
+    let best = -1;
+    let bestV = Infinity;
+    for (let d = 0; d < 6; d++) {
+      const j = isl.nb[i * 6 + d]!;
+      if (j < 0) continue;
+      const v = isl.coastal[j] ? (field.outlets.includes(j) ? step[j]! : Infinity) : dist[j]! + step[j]!;
+      if (v < bestV) {
+        bestV = v;
+        best = d;
+      }
+    }
+    return best;
+  };
+
+  const walk = (start: number, rng: number, steer: boolean): number[] | null => {
+    const path = [start];
+    const onPath = new Set([start]);
+    let side = hash2(isl.tiles[start]!.q, isl.tiles[start]!.r, rng + 113) < 0.5 ? 1 : -1;
+    let stretch = 0;
+    let at = 0;
+    let len = p.meanderMinStretch + Math.floor(hash2(start, stretch, rng + 127) * (p.meanderMaxStretch - p.meanderMinStretch + 1));
+    let cur = start;
+    const limit = isl.tiles.length;
+    for (let guard = 0; guard < limit; guard++) {
+      if (field.outlets.includes(cur) || (isl.coastal[cur] && path.length > 1)) return path;
+      const lake = lakeOf.get(cur);
+      if (lake) {
+        // through the lake: leave from its lowest tile's best neighbour
+        let low = cur;
+        for (const t of lake.tiles) if (dist[t]! < dist[low]!) low = t;
+        if (low !== cur && !onPath.has(low)) {
+          path.push(low);
+          onPath.add(low);
+          cur = low;
+          continue;
+        }
+      }
+      const nat = natural(cur);
+      if (nat < 0) return null;
+      const target = steer && p.meanderSteer > 0 && at >= len * 0.25 && at < len * 0.75 ? (nat + side + 6) % 6 : nat;
+      let best = -1;
+      let bestV = Infinity;
+      for (let d = 0; d < 6; d++) {
+        const j = isl.nb[cur * 6 + d]!;
+        if (j < 0 || onPath.has(j)) continue;
+        if (isl.coastal[j] && !field.outlets.includes(j)) continue;
+        if (!Number.isFinite(dist[j]!) && !field.outlets.includes(j)) continue;
+        // never beside its own earlier course (except the last two tiles)
+        let selfTouch = false;
+        for (let e = 0; e < 6; e++) {
+          const k = isl.nb[j * 6 + e]!;
+          if (k >= 0 && onPath.has(k) && k !== cur && k !== path[path.length - 2]) selfTouch = true;
+        }
+        if (selfTouch) continue;
+        const turn = Math.min((d - target + 6) % 6, (target - d + 6) % 6);
+        const steerCost = turn === 0 ? 0 : turn === 1 ? p.meanderSteer * 0.5 : p.meanderSteer;
+        const v = (field.outlets.includes(j) ? 0 : dist[j]!) + step[j]! + (steer ? steerCost : 0);
+        if (v < bestV) {
+          bestV = v;
+          best = j;
+        }
+      }
+      if (best < 0) return null;
+      path.push(best);
+      onPath.add(best);
+      cur = best;
+      if (isRiver(best)) return path; // joined another river
+      at++;
+      if (at >= len) {
+        at = 0;
+        stretch++;
+        side = -side;
+        len = p.meanderMinStretch + Math.floor(hash2(start, stretch, rng + 127) * (p.meanderMaxStretch - p.meanderMinStretch + 1));
+      }
+    }
+    return null;
+  };
+
+  const commit = (path: number[], sinkAtLake: boolean) => {
+    riverStarts.push(path[0]!);
+    for (let k = 0; k < path.length; k++) {
+      const t = path[k]!;
+      const l = lakeOf.get(t);
+      if (l && l.role === 'still') l.role = sinkAtLake ? 'sink' : 'river';
+      if (sinkAtLake && l) {
+        if (!riverNext.has(t)) riverNext.set(t, -1);
+        flow.set(t, (flow.get(t) ?? 0) + 1);
+        return;
+      }
+      if (riverNext.has(t) && k > 0) {
+        // joined: add flow downstream
+        let x = t;
+        for (let g = 0; g < isl.tiles.length && x >= 0; g++) {
+          flow.set(x, (flow.get(x) ?? 0) + 1);
+          x = riverNext.get(x)!;
+        }
+        riverNext.set(path[k - 1]!, t);
+        return;
+      }
+      riverNext.set(t, k + 1 < path.length ? path[k + 1]! : -1);
+      flow.set(t, (flow.get(t) ?? 0) + 1);
+    }
+  };
+
+  for (const s of springs) {
+    if (isRiver(s)) continue;
+    const path = walk(s, isl.seed, true) ?? walk(s, isl.seed, false);
+    if (!path || path.length < 3) continue;
+    const sink = hash2(isl.tiles[s]!.q, isl.tiles[s]!.r, isl.seed + 131) < p.sinkChance && path.some((t) => lakeOf.has(t));
+    commit(path, sink);
+  }
+  // spawns: lakes no river reached may start one
+  for (const l of lakes) {
+    if (l.role !== 'still') continue;
+    const t = isl.tiles[l.anchor]!;
+    if (hash2(t.q, t.r, isl.seed + 137) >= p.spawnChance) continue;
+    let low = l.tiles[0]!;
+    for (const x of l.tiles) if (dist[x]! < dist[low]!) low = x;
+    const path = walk(low, isl.seed + 1, true) ?? walk(low, isl.seed + 1, false);
+    if (!path || path.length < 3) continue;
+    l.role = 'spawn';
+    commit(path, false);
+  }
+  return { riverNext, springs: riverStarts, flow, bog, lakes, mossPatches, outlets: field.outlets };
+}
