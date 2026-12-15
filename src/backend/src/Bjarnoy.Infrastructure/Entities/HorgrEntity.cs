@@ -26,6 +26,15 @@ public class HorgrEntity
 
     public HorgrState State { get; set; } = HorgrState.Sleeping;
 
+    /// <summary>
+    /// The game instant the aurora over this circle appeared (<c>runes.md</c>, "The loop" step 1); null while none stands over it.
+    /// Set by <c>WorldService.AdvanceBifrostAsync</c> to the scheduled instant, not the instant it was noticed.
+    /// </summary>
+    public DateTimeOffset? AuroraAt { get; set; }
+
+    /// <summary>The game instant the circle wakes (<see cref="AuroraAt"/> plus the world's lead time); null while no aurora stands over it.</summary>
+    public DateTimeOffset? WakesAt { get; set; }
+
     /// <summary>Wall-clock instant the circle was placed.</summary>
     public DateTimeOffset CreatedAt { get; set; }
 

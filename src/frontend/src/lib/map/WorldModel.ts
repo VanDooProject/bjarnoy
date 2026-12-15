@@ -2943,19 +2943,27 @@ export class WorldModel {
   }
 
   /**
-   * Replaces the hörgr the model knows with the server's (`IslandResponse.horgrs`, only those of islands the player has seen part of).
+   * Replaces the hörgr the model knows with the server's (`IslandResponse.horgrs`: those of islands the player has seen part of, and every circle with an aurora over it).
    * Unlike `setCamps` a repeat call overwrites: a circle's state changes while the world runs. Returns whether anything changed.
    */
   setHorgrs(horgrs: readonly HorgrResponse[]): boolean {
-    const next = new Map(horgrs.map((horgr) => [coordKey({ q: horgr.q, r: horgr.r }), { q: horgr.q, r: horgr.r, state: horgr.state }]));
+    const next = new Map(horgrs.map((horgr) => [coordKey({ q: horgr.q, r: horgr.r }), { ...horgr }]));
     const changed =
       next.size !== this.horgrByHex.size ||
-      [...next].some(([key, horgr]) => this.horgrByHex.get(key)?.state !== horgr.state);
+      [...next].some(([key, horgr]) => {
+        const known = this.horgrByHex.get(key);
+        return (
+          known?.state !== horgr.state ||
+          known.auroraAt !== horgr.auroraAt ||
+          known.wakesAt !== horgr.wakesAt ||
+          known.rune !== horgr.rune
+        );
+      });
     this.horgrByHex = next;
     return changed;
   }
 
-  /** Every hörgr the player has seen. */
+  /** Every hörgr the player has seen or an aurora stands over. */
   horgrs(): HorgrResponse[] {
     return [...this.horgrByHex.values()];
   }

@@ -1982,7 +1982,7 @@ describe('useWorldStore bootstrapLiveWorld', () => {
           tileCount: 5,
           giants: [],
           camps: [],
-          horgrs: [{ q: 4, r: -2, state: 'sleeping' }],
+          horgrs: [{ q: 4, r: -2, state: 'sleeping', auroraAt: '2026-12-01T08:00:00Z', wakesAt: '2026-12-03T08:00:00Z', rune: null }],
           wasted: false,
         },
         { id: 'unseen', index: 1, name: 'Unseen', q: 9, r: 9, tileCount: 5, giants: [], camps: [], horgrs: [], wasted: false },
@@ -1991,7 +1991,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
 
       await store.bootstrapLiveWorld();
 
-      expect(store.model!.horgrs()).toEqual([{ q: 4, r: -2, state: 'sleeping' }]);
+      expect(store.model!.horgrs()).toEqual([
+        { q: 4, r: -2, state: 'sleeping', auroraAt: '2026-12-01T08:00:00Z', wakesAt: '2026-12-03T08:00:00Z', rune: null },
+      ]);
     });
 
     it('throws when the second read misses a chunk too', async () => {

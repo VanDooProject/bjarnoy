@@ -280,11 +280,20 @@ export interface IslandResponse {
 /** Where a hörgr is in its life: it sleeps until the Bifröst wakes it, and is empty once its rune is taken. */
 export type HorgrState = 'sleeping' | 'awake' | 'empty';
 
-/** Mirrors `HorgrResponse` — a hörgr (stone circle, `docs/design/runes.md`). The rune it holds is not sent. */
+/**
+ * Mirrors `HorgrResponse` — a hörgr (stone circle, `docs/design/runes.md`). A circle with an aurora over it (and one that has
+ * woken since) ships for every island, seen or not; the rune it holds only while the circle is awake.
+ */
 export interface HorgrResponse {
   q: number;
   r: number;
   state: HorgrState;
+  /** Game instant the aurora over the circle appeared (ISO 8601); null while none stands over it. */
+  auroraAt: string | null;
+  /** Game instant the circle wakes (or woke); null while no aurora stands over it. */
+  wakesAt: string | null;
+  /** The rune's wire name (`fehu`, `thurisaz`, ...) while the circle is awake; null otherwise. */
+  rune: string | null;
 }
 
 /** Mirrors `IslandTerrainResponse`: one island's river, bog and inland-lake tiles (empty lists when it has none). */

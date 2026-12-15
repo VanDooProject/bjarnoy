@@ -66,6 +66,7 @@ import { loweredHexOutline, pickVisibleHex, seaTopFaceDrop, type HexOutline } fr
 import { createWaterlineBorders, type BorderLinePiece } from './realmBorderWaterline';
 import { addFadePolygon, addFadeSegment, RealmFadeLayer } from './realmFadeMesh';
 import { PREVIEW_ISLAND_RADIUS, type WorldModel } from './WorldModel';
+import type { HorgrState } from '../../api/types';
 import { drawsAsSea, type CartShipment, type IslandLabel, type RiverTile, type Settlement, type Terrain, type Tile } from './types';
 import { buildingStatsAt, type BuildingLevelStats } from './buildingEconomy';
 import { lerpPoint, routeProgressAt } from '../units/armyProgress';
@@ -1978,21 +1979,43 @@ export function worldPawHalfSize(zoom: number): number {
 }
 
 /**
- * PLACEHOLDER: the world-map symbol of a hörgr (stone circle) is a plain ring of stones in this colour until the 3D art for the
- * circle exists (it is made separately). Replace `drawHorgr` and this colour with the real art; the data path stays.
+ * PLACEHOLDER: the world-map symbol of a hörgr (stone circle) is a plain ring of stones in these colours until the 3D art for the
+ * circle exists (it is made separately), and the aurora over it a static green band. Replace `drawHorgr`, `drawAurora` and these
+ * colours with the real art; the data path stays.
  */
 const HORGR_PLACEHOLDER_COLOR = 0xb9c2c9;
+/** The stones of an awake (lit) circle. */
+const HORGR_AWAKE_COLOR = 0xffe9a8;
+/** The aurora band over a circle the Bifröst is about to wake. */
+const AURORA_COLOR = 0x5dffb0;
+/** The aurora band's height in half-sizes of a world-map marker (`worldPawHalfSize`). */
+const AURORA_HEIGHT_HALVES = 7;
 
 /** One hörgr symbol on the world map. */
 export interface WorldHorgrMarker {
   q: number;
   r: number;
   color: number;
+  /** The circle is awake: its stones are drawn lit. */
+  lit: boolean;
+  /** An aurora stands over the circle (it sleeps, its wake time is ahead): drawn above the fog, for every player. */
+  aurora: boolean;
 }
 
-/** The hörgr that get a symbol on the world map: every one the model knows (the server only sends those of seen islands). */
-export function worldHorgrMarkers(horgrs: readonly { q: number; r: number }[]): WorldHorgrMarker[] {
-  return horgrs.map((horgr) => ({ q: horgr.q, r: horgr.r, color: HORGR_PLACEHOLDER_COLOR }));
+/** The hörgr that get a symbol on the world map: every one the model knows (the server sends those of seen islands and every one an aurora stands over). */
+export function worldHorgrMarkers(
+  horgrs: readonly { q: number; r: number; state?: HorgrState; auroraAt?: string | null }[],
+): WorldHorgrMarker[] {
+  return horgrs.map((horgr) => {
+    const lit = horgr.state === 'awake';
+    return {
+      q: horgr.q,
+      r: horgr.r,
+      color: lit ? HORGR_AWAKE_COLOR : HORGR_PLACEHOLDER_COLOR,
+      lit,
+      aurora: horgr.state === 'sleeping' && !!horgr.auroraAt,
+    };
+  });
 }
 
 /** An army already turned around and heading home. */
@@ -7203,9 +7226,35 @@ export class HexMapRenderer {
     for (const marker of worldHorgrMarkers(worldModel.horgrs())) {
       const grid = isoGridPosition({ q: marker.q, r: marker.r }, TILE_W, TILE_H);
       const centre = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2 });
-      if (!isIslandNearViewport(centre, this.viewport, half * 2)) continue;
+      // The band is tall: keep it while its foot is just below the viewport.
+      if (!isIslandNearViewport(centre, this.viewport, half * 2 + AURORA_HEIGHT_HALVES * half)) continue;
       this.drawHorgr(centre.x, centre.y, half, marker.color);
+      if (marker.aurora) this.drawAurora(centre.x, centre.y, half);
     }
+  }
+
+  /**
+   * PLACEHOLDER aurora: a static translucent green band standing on the circle, three nested strips getting narrower and
+   * brighter towards the middle. Drawn in the marker layer, above the fog, because every player sees the Bifröst. No motion.
+   */
+  private drawAurora(x: number, y: number, half: number) {
+    const g = this.markerLayer;
+    const height = AURORA_HEIGHT_HALVES * half;
+    const strips = [
+      { width: half * 1.5, alpha: 0.16 },
+      { width: half * 1.0, alpha: 0.2 },
+      { width: half * 0.5, alpha: 0.28 },
+    ];
+    for (const strip of strips) {
+      // A slightly leaning, tapering ribbon: wide at its foot on the hex, narrowing and drifting sideways at the top.
+      g.poly([
+        x - strip.width / 2, y,
+        x + strip.width / 2, y,
+        x + strip.width * 0.2 + half * 0.4, y - height,
+        x - strip.width * 0.2 + half * 0.4, y - height,
+      ]).fill({ color: AURORA_COLOR, alpha: strip.alpha });
+    }
+    g.ellipse(x, y, half * 0.9, half * 0.45).fill({ color: AURORA_COLOR, alpha: 0.3 });
   }
 
   /** PLACEHOLDER symbol of a hörgr: six stones in a ring, on a slightly larger dark copy that reads as the rim. */

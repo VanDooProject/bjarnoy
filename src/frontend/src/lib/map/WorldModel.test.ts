@@ -15,6 +15,7 @@ import { placeLakeProps } from './lakeProps';
 import { FOG_SCOUT_RING, floodFillLandmass, PREVIEW_ISLAND_FLOOD_MAX_RADIUS, PREVIEW_ISLAND_RADIUS, WorldModel } from './WorldModel';
 import { COMPACT_GENERATION, DEFAULT_GENERATION, GENERATION_V1, GENERATION_V2, peakPlanAt, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
 import type { BogTile, RiverTile, Settlement } from './types';
+import type { HorgrResponse } from '../../api/types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
 import { ownedAcrossEdges } from './realmBorders';
@@ -1716,20 +1717,37 @@ describe('placeGiantsForIsland (demo giant placement v2)', () => {
 });
 
 describe('WorldModel hörgr', () => {
+  const circle = (q: number, r: number, patch: Partial<HorgrResponse> = {}): HorgrResponse => ({
+    q,
+    r,
+    state: 'sleeping',
+    auroraAt: null,
+    wakesAt: null,
+    rune: null,
+    ...patch,
+  });
+
   it('setHorgrs keeps the server list, overwrites on a repeat call and says whether anything changed', () => {
     const model = new WorldModel();
 
-    expect(model.setHorgrs([{ q: 1, r: 2, state: 'sleeping' }, { q: 3, r: 4, state: 'sleeping' }])).toBe(true);
-    expect(model.horgrs()).toEqual([
-      { q: 1, r: 2, state: 'sleeping' },
-      { q: 3, r: 4, state: 'sleeping' },
-    ]);
+    expect(model.setHorgrs([circle(1, 2), circle(3, 4)])).toBe(true);
+    expect(model.horgrs()).toEqual([circle(1, 2), circle(3, 4)]);
 
-    expect(model.setHorgrs([{ q: 1, r: 2, state: 'sleeping' }, { q: 3, r: 4, state: 'sleeping' }])).toBe(false);
-    expect(model.setHorgrs([{ q: 1, r: 2, state: 'awake' }])).toBe(true);
-    expect(model.horgrs()).toEqual([{ q: 1, r: 2, state: 'awake' }]);
+    expect(model.setHorgrs([circle(1, 2), circle(3, 4)])).toBe(false);
+    expect(model.setHorgrs([circle(1, 2, { state: 'awake' })])).toBe(true);
+    expect(model.horgrs()).toEqual([circle(1, 2, { state: 'awake' })]);
     expect(model.setHorgrs([])).toBe(true);
     expect(model.horgrs()).toEqual([]);
+  });
+
+  it('counts a new aurora, wake time or rune on a known circle as a change', () => {
+    const model = new WorldModel();
+    model.setHorgrs([circle(1, 2)]);
+
+    expect(model.setHorgrs([circle(1, 2, { auroraAt: '2026-12-01T08:00:00Z', wakesAt: '2026-12-03T08:00:00Z' })])).toBe(true);
+    expect(model.setHorgrs([circle(1, 2, { auroraAt: '2026-12-01T08:00:00Z', wakesAt: '2026-12-03T08:00:00Z' })])).toBe(false);
+    expect(model.setHorgrs([circle(1, 2, { state: 'awake', auroraAt: '2026-12-01T08:00:00Z', wakesAt: '2026-12-03T08:00:00Z', rune: 'fehu' })])).toBe(true);
+    expect(model.horgrs()[0].rune).toBe('fehu');
   });
 });
 

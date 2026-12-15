@@ -1,4 +1,5 @@
 using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Runes;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
@@ -29,7 +30,10 @@ public readonly record struct ExploredDisc(HexCoord Centre, int Radius);
 /// army's walked-over radius. The only discs ever OR-ed into the persisted chunks (<see cref="ExploredAreaService"/>), so ground the
 /// viewer sees only through a guildmate never becomes their own history.
 /// </param>
-/// <param name="GuildmateDiscs">The same kind of discs, of the guildmates' realms. Empty outside a guild; never persisted for the viewer.</param>
+/// <param name="GuildmateDiscs">
+/// The same kind of discs, of the guildmates' realms, plus the discs of the world's awake hörgr (<see cref="Bifrost.AwakeVisionSource"/>), which every
+/// player of the world shares. Empty outside a guild while no circle is awake; never persisted for the viewer.
+/// </param>
 /// <param name="LiveArmyDiscs">
 /// The ground each in-transit army of the viewer and of their guildmates sees right now: the disc around its current hex (not the trail it walked).
 /// Together with the settlement and tower sources' visible rings this is <see cref="SightDiscs"/>.
@@ -221,6 +225,20 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
             sources.AddRange(vision.Sources);
             (member == ownerId ? ownDiscs : guildmateDiscs).AddRange(vision.Discs);
             liveArmyDiscs.AddRange(vision.LiveArmyDiscs);
+        }
+
+        // An awake hörgr clears the fog around it for every player of the world until its rune is taken (runes.md, "The loop" step 2):
+        // a source of the mask and a disc of current sight, shared like a guildmate's: laid over in memory, never stored for the viewer.
+        var awakeHorgrs = await _dbContext.Horgrs
+            .AsNoTracking()
+            .Where(h => h.WorldId == worldId && h.State == HorgrState.Awake)
+            .Select(h => new { h.Q, h.R })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var horgr in awakeHorgrs)
+        {
+            var source = Bifrost.AwakeVisionSource(new HexCoord(horgr.Q, horgr.R));
+            sources.Add(source);
+            guildmateDiscs.Add(new ExploredDisc(source.Coord, source.ExploredRadius));
         }
 
         // Only the viewer's own discs are ever written: what a guildmate shows them stays the guildmate's history.

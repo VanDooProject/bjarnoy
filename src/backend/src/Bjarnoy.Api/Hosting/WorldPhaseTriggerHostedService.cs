@@ -13,7 +13,7 @@ namespace Bjarnoy.Api.Hosting;
 /// </summary>
 /// <remarks>
 /// The scans themselves live in <see cref="WorldService.TriggerDueEndbossesAsync"/>
-/// and <see cref="WorldService.TriggerDueMidgamesAsync"/> so they can be tested (and driven from an integration test) without waiting on
+/// <see cref="WorldService.TriggerDueMidgamesAsync"/> and <see cref="WorldService.AdvanceBifrostAsync"/> (auroras and waking circles) so they can be tested (and driven from an integration test) without waiting on
 /// this timer; this class is only the loop around it.
 /// </remarks>
 public sealed class WorldPhaseTriggerHostedService(
@@ -43,12 +43,13 @@ public sealed class WorldPhaseTriggerHostedService(
                 var worlds = scope.ServiceProvider.GetRequiredService<WorldService>();
                 await worlds.TriggerDueEndbossesAsync(stoppingToken).ConfigureAwait(false);
                 await worlds.TriggerDueMidgamesAsync(stoppingToken).ConfigureAwait(false);
+                await worlds.AdvanceBifrostAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // One bad poll (a transient DB hiccup) must not stop the loop —
                 // the next tick tries again.
-                _logger.LogError(ex, "Endboss/midgame trigger poll failed; will retry next tick.");
+                _logger.LogError(ex, "Endboss/midgame/Bifröst poll failed; will retry next tick.");
             }
         }
     }

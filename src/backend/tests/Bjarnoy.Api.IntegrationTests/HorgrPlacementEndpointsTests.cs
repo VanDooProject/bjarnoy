@@ -7,6 +7,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.World;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -192,6 +193,169 @@ public sealed class HorgrPlacementEndpointsTests : IAsyncLifetime
         var raw = await client.GetStringAsync($"/api/v1/worlds/{worldId}/islands", Ct);
         using var json = JsonDocument.Parse(raw);
         var circle = json.RootElement.EnumerateArray().First(i => i.GetProperty("id").GetGuid() == circleIsland).GetProperty("horgrs")[0];
-        Assert.Equal(["q", "r", "state"], circle.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["auroraAt", "q", "r", "rune", "state", "wakesAt"], circle.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(JsonValueKind.Null, circle.GetProperty("rune").ValueKind);
+    }
+
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(12);
+    private static readonly TimeSpan Lead = TimeSpan.FromHours(48);
+
+    private async Task AdvanceBifrostAsync()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<WorldService>().AdvanceBifrostAsync(Ct);
+    }
+
+    /// <summary>Starts the midgame, advances the Bifröst once and returns the started world.</summary>
+    private async Task<(Guid WorldId, Guid HomeId, string Owner, DateTimeOffset Start)> BifrostWorldAsync()
+    {
+        var (worldId, homeId, owner) = await StartedWorldAsync();
+        await TriggerAsync(worldId);
+        await AdvanceBifrostAsync();
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var start = (await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct))
+            .MidgameStartedGameAt!.Value;
+        return (worldId, homeId, owner, start);
+    }
+
+    [Fact]
+    public async Task The_first_aurora_stands_at_the_midgame_start_and_wakes_its_circle_after_the_lead_time()
+    {
+        var (worldId, _, _, start) = await BifrostWorldAsync();
+
+        var stood = Assert.Single(await StoredAsync(worldId), h => h.AuroraAt is not null);
+        Assert.Equal(start, stood.AuroraAt);
+        Assert.Equal(start + Lead, stood.WakesAt);
+        Assert.Equal(HorgrState.Sleeping, stood.State);
+
+        _factory.Time.Advance(Lead - TimeSpan.FromMinutes(1));
+        await AdvanceBifrostAsync();
+        Assert.Equal(HorgrState.Sleeping, (await StoredAsync(worldId)).Single(h => h.Id == stood.Id).State);
+
+        _factory.Time.Advance(TimeSpan.FromMinutes(1));
+        await AdvanceBifrostAsync();
+        Assert.Equal(HorgrState.Awake, (await StoredAsync(worldId)).Single(h => h.Id == stood.Id).State);
+    }
+
+    [Fact]
+    public async Task The_next_aurora_follows_after_the_wake_interval_over_the_seeded_pick_and_a_second_scan_changes_nothing()
+    {
+        var (worldId, _, _, start) = await BifrostWorldAsync();
+        var first = Assert.Single(await StoredAsync(worldId), h => h.AuroraAt is not null);
+
+        _factory.Time.Advance(Interval - TimeSpan.FromMinutes(1));
+        await AdvanceBifrostAsync();
+        Assert.Single(await StoredAsync(worldId), h => h.AuroraAt is not null);
+
+        _factory.Time.Advance(TimeSpan.FromMinutes(1));
+        await AdvanceBifrostAsync();
+        await AdvanceBifrostAsync();
+
+        var stored = await StoredAsync(worldId);
+        var second = Assert.Single(stored, h => h.AuroraAt is not null && h.Id != first.Id);
+        Assert.Equal(start + Interval, second.AuroraAt);
+        Assert.Equal(start + Interval + Lead, second.WakesAt);
+
+        var seed = (await StoredWorldAsync(worldId)).Seed;
+        var remaining = stored.Where(h => h.Id != first.Id).Select(h => new HexCoord(h.Q, h.R)).ToList();
+        Assert.Equal(Bifrost.PickHorgr(remaining, seed, 1), new HexCoord(second.Q, second.R));
+    }
+
+    [Fact]
+    public async Task A_late_scan_catches_up_every_due_aurora_and_when_no_circle_sleeps_any_more_no_aurora_follows()
+    {
+        var (worldId, _, _, _) = await BifrostWorldAsync();
+
+        _factory.Time.Advance(Interval * 200);
+        await AdvanceBifrostAsync();
+
+        var stored = await StoredAsync(worldId);
+        Assert.Equal(Copies * RuneFacts.Count, stored.Count);
+        Assert.All(stored, h => Assert.NotNull(h.AuroraAt));
+        Assert.All(stored, h => Assert.Equal(HorgrState.Awake, h.State));
+        Assert.Equal(stored.Count, stored.Select(h => h.AuroraAt).Distinct().Count());
+
+        await AdvanceBifrostAsync();
+        Assert.Equal(stored.Select(h => (h.Id, h.AuroraAt)).Order(), (await StoredAsync(worldId)).Select(h => (h.Id, h.AuroraAt)).Order());
+    }
+
+    private async Task<WorldEntity> StoredWorldAsync(Guid worldId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct);
+    }
+
+    [Fact]
+    public async Task A_player_who_never_saw_the_island_gets_its_aurora_and_later_the_awake_circle_with_its_rune()
+    {
+        var (worldId, homeId, owner, _) = await BifrostWorldAsync();
+        var stood = Assert.Single(await StoredAsync(worldId), h => h.AuroraAt is not null);
+        Assert.NotEqual(homeId, stood.IslandId);
+
+        using var client = ClientFor(owner);
+        var islands = await client.GetFullIslandsAsync(worldId, Ct);
+        var circle = Assert.Single(Assert.Single(islands, i => i.Id == stood.IslandId).Horgrs);
+        Assert.Equal((stood.Q, stood.R, "sleeping"), (circle.Q, circle.R, circle.State));
+        Assert.Equal(stood.AuroraAt, circle.AuroraAt);
+        Assert.Equal(stood.WakesAt, circle.WakesAt);
+        Assert.Null(circle.Rune);
+
+        // The other circles stay behind the fog of the islands the player has not seen.
+        Assert.Equal(1, islands.Sum(i => i.Horgrs.Count));
+
+        _factory.Time.Advance(Lead);
+        await AdvanceBifrostAsync();
+
+        var awake = Assert.Single(Assert.Single(await client.GetFullIslandsAsync(worldId, Ct), i => i.Id == stood.IslandId).Horgrs, h => h.State == "awake");
+        Assert.Equal(RuneFacts.WireName(stood.Rune), awake.Rune);
+    }
+
+    [Fact]
+    public async Task An_awake_circle_clears_the_fog_for_every_player_of_the_world_and_a_sleeping_one_does_not()
+    {
+        var (worldId, _, owner, _) = await BifrostWorldAsync();
+        var stood = Assert.Single(await StoredAsync(worldId), h => h.AuroraAt is not null);
+        var circle = new HexCoord(stood.Q, stood.R);
+        var stranger = Unique("stranger");
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var explored = scope.ServiceProvider.GetRequiredService<ExploredAreaService>();
+            foreach (var who in new[] { owner, stranger })
+            {
+                var asleep = (await explored.GetAsync(worldId, who, cancellationToken: Ct))!;
+                Assert.DoesNotContain(asleep.VisionSources, v => v.Coord == circle);
+                Assert.False(asleep.InCurrentDiscs(circle));
+            }
+        }
+
+        _factory.Time.Advance(Lead);
+        await AdvanceBifrostAsync();
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var explored = scope.ServiceProvider.GetRequiredService<ExploredAreaService>();
+            var sight = Bifrost.AwakeVisionSource(circle);
+            foreach (var who in new[] { owner, stranger })
+            {
+                var awake = (await explored.GetAsync(worldId, who, cancellationToken: Ct))!;
+                Assert.Contains(awake.VisionSources, v => v == sight);
+                Assert.True(awake.InCurrentDiscs(circle));
+                Assert.True(awake.IsVisibleNow(circle));
+                Assert.Contains(circle, await explored.ExploredAmongAsync(awake, [circle], Ct));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_scan_reports_the_world_it_changed_once_and_nothing_on_the_next_scan()
+    {
+        var (worldId, _, _) = await StartedWorldAsync();
+        await TriggerAsync(worldId);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var worlds = scope.ServiceProvider.GetRequiredService<WorldService>();
+
+        Assert.Equal([worldId], await worlds.AdvanceBifrostAsync(Ct));
+        Assert.Empty(await worlds.AdvanceBifrostAsync(Ct));
     }
 }
