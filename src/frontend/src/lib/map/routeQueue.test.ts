@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRouteCache, QUICK_MS, routeCacheVersion, routeKey, routeOrQueue, type RouteJob } from './routeQueue';
+import { clearRouteCache, MAX_SLICE_MS, QUICK_MS, routeCacheVersion, routeKey, routeOrQueue, SLICE_MS, type RouteJob } from './routeQueue';
 
 const RESULT = { path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], cost: 1 };
 
@@ -100,6 +100,31 @@ describe('routeQueue', () => {
     routeOrQueue('short', timed('short', 6, QUICK_MS / 20));
     await vi.runAllTimersAsync();
     expect(order).toEqual(['short', 'long']);
+  });
+
+  it('works as long as the page was away since the previous slice, at least SLICE_MS and at most MAX_SLICE_MS', async () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    // One step costs 1 ms; the job never ends on its own here.
+    const steps: number[] = [];
+    routeOrQueue('long', function* () {
+      for (;;) {
+        steps.push(now);
+        now += 1;
+        yield;
+      }
+    });
+    const sliceAfter = async (awayMs: number) => {
+      now += awayMs;
+      const before = steps.length;
+      await vi.advanceTimersToNextTimerAsync();
+      return steps.length - before;
+    };
+    expect(await sliceAfter(0)).toBe(SLICE_MS); // the first slice: nothing to measure yet
+    expect(await sliceAfter(2)).toBe(SLICE_MS); // a page that is back at once
+    expect(await sliceAfter(30)).toBe(30); // a slow frame in between
+    expect(await sliceAfter(500)).toBe(MAX_SLICE_MS); // a long task in between
+    clearRouteCache();
   });
 
   it('does not work the whole queue in one timer callback', async () => {

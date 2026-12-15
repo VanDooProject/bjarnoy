@@ -17,8 +17,15 @@ export interface RouteResult {
 
 export type RouteJob = Generator<void, RouteResult | null, void>;
 
-/** Time the runner works before it yields to the event loop. */
+/** Time the runner works before it yields to the event loop, on a page that gets back to it quickly. */
 export const SLICE_MS = 8;
+
+/**
+ * The most a slice may last. A slice lasts as long as the page was away since the previous one (drawing a frame, other tasks), at least
+ * `SLICE_MS`: where frames are cheap that stays at `SLICE_MS`, and where they are slow (a weak GPU, software rendering) the searches still
+ * get about half of the main thread instead of the scraps between frames.
+ */
+export const MAX_SLICE_MS = 50;
 
 /**
  * Work a search gets before it counts as long and waits behind the shorter ones. A ~300-hex open-sea route (reverse probe, search and
@@ -33,6 +40,8 @@ const cache = new Map<string, RouteResult | null>();
 const queued = new Set<string>();
 const queue: Array<{ key: string; job: RouteJob; started: boolean; workedMs: number }> = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** When the previous slice ended, while the queue had work left; `null` once it ran empty. */
+let lastSliceEnd: number | null = null;
 let epoch = 0;
 
 export function routeKey(from: AxialCoord, to: AxialCoord, fleet: boolean): string {
@@ -58,6 +67,7 @@ export function clearRouteCache(): void {
   queue.length = 0;
   if (timer !== null) clearTimeout(timer);
   timer = null;
+  lastSliceEnd = null;
   routeCacheVersion.value++;
 }
 
@@ -68,7 +78,9 @@ function schedule(): void {
 function run(): void {
   timer = null;
   const myEpoch = epoch;
-  const deadline = performance.now() + SLICE_MS;
+  const start = performance.now();
+  const away = lastSliceEnd === null ? 0 : start - lastSliceEnd;
+  const deadline = start + Math.min(MAX_SLICE_MS, Math.max(SLICE_MS, away));
   while (queue.length > 0 && performance.now() < deadline) {
     // The oldest search that has not run yet, else the oldest one still under `QUICK_MS`, else the oldest.
     let index = queue.findIndex((entry) => !entry.started);
@@ -89,7 +101,10 @@ function run(): void {
     if (myEpoch !== epoch) return;
     if (step.done) finish(index, step.value);
   }
-  if (queue.length > 0) schedule();
+  if (queue.length > 0) {
+    lastSliceEnd = performance.now();
+    schedule();
+  } else lastSliceEnd = null;
 }
 
 function finish(index: number, result: RouteResult | null): void {
