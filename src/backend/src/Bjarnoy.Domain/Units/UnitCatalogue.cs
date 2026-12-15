@@ -15,9 +15,9 @@ namespace Bjarnoy.Domain.Units;
 /// <remarks>
 /// Iron and the unlock ladder (<c>docs/design/economy.md</c> section 8): every unit except the
 /// <see cref="UnitType.Thrall"/> costs iron, so raising troops is gated by iron income. Each unit's
-/// Longhouse gate follows the building that trains it: Spearman and Axeman with the Barracks (LH 5; the Thrall has no gate of
+/// Longhouse gate follows the building that trains it: Spearman, Axeman and Shieldman with the Barracks (LH 5; the Thrall has no gate of
 /// its own, its Barracks is the gate; the Axeman's own gate is the Barracks one, its Barracks level 6 orders it after the
-/// Spearman), Bowman and Skirmisher with the Archery Range (LH 9), Provisioner and Settler with the Cart Workshop (LH 10),
+/// Spearman, and the Shieldman's gate is the Barracks one too, at Barracks level 8), Bowman and Skirmisher with the Archery Range (LH 9), Provisioner and Settler with the Cart Workshop (LH 10),
 /// and the elite units (Berserker, Skeid) at LH 20, where the Hammerschmiede boosts the bog-ore works. The siege engines and
 /// the ships have no Longhouse gate of their own: the level of their Siege Workshop, Harbour or Shipyard orders them. No unit
 /// needs another unit (<see cref="UnitDefinition.RequiredUnitType"/> stays unset); the building levels order the roster.
@@ -25,7 +25,7 @@ namespace Bjarnoy.Domain.Units;
 /// <remarks>
 /// <see cref="BuildingType.Barracks"/> and <see cref="BuildingType.ArcheryRange"/>
 /// split the land-army roster with no overlap by <see cref="UnitDefinition.RequiredBuildingType"/>:
-/// Barracks trains the core line (Thrall, Spearman, Axeman, Berserker),
+/// Barracks trains the core line (Thrall, Spearman, Axeman, Shieldman, Berserker),
 /// ArcheryRange trains the ranged units (Bowman, Skirmisher), and the
 /// <see cref="BuildingType.SiegeWorkshop"/> the siege engines (Catapult, Ram) — no
 /// unit is ever trainable from two of them.
@@ -69,6 +69,25 @@ public static class UnitCatalogue
             TrainingDuration = TimeSpan.FromMinutes(15),
             RequiredLonghouseLevel = 5,
             RequiredBuildingLevel = 3,
+            RequiredBuildingType = BuildingType.Barracks,
+        },
+        [UnitType.Shieldman] = new UnitDefinition
+        {
+            Type = UnitType.Shieldman,
+            VisionRadius = 2,
+            Class = UnitClass.Infantry,
+            Attack = 10,
+            Defense = 33,
+            Speed = 4,
+            CarryCapacity = 15,
+            FoodCarryCapacity = 24,
+            CargoSlots = 1,
+            UpkeepPerHour = 0.25,
+            VolleyLossFactor = 0.5,
+            TrainingCost = new ResourceAmounts(Wood: 100, Stone: 40, Food: 20, Iron: 35),
+            TrainingDuration = TimeSpan.FromMinutes(18),
+            RequiredLonghouseLevel = 5,
+            RequiredBuildingLevel = 8,
             RequiredBuildingType = BuildingType.Barracks,
         },
         [UnitType.Axeman] = new UnitDefinition

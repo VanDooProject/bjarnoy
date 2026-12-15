@@ -39,6 +39,7 @@ describe('UnitDependencyGraph', () => {
       expect.stringContaining('Level 1'),
       expect.stringContaining('Level 3'),
       expect.stringContaining('Level 6'),
+      expect.stringContaining('Level 8'),
       expect.stringContaining('Level 10'),
     ]);
     expect(barracks.text()).toContain('Berserker');

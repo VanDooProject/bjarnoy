@@ -23,7 +23,7 @@ public sealed record VolleyOutcome(
 /// <summary>
 /// The ranged volley that opens every land fight: the ranged units (<see cref="UnitDefinition.Ranged"/>) of both sides strike once,
 /// at the same time, on the armies as they arrive. Each side then loses <c>min(1/3, the other side's ranged attack ÷ its own total
-/// defence)</c> of every unit type, and the unchanged main fight runs on what is left. Pure and seeded like <see cref="BattleResolver"/>.
+/// defence)</c> of every unit type (a Shieldman, <see cref="UnitDefinition.VolleyLossFactor"/> 0.5, loses half of that), and the unchanged main fight runs on what is left. Pure and seeded like <see cref="BattleResolver"/>.
 /// </summary>
 public static class Volley
 {
@@ -45,7 +45,7 @@ public static class Volley
     }
 
     /// <summary>
-    /// The fraction of every unit type a side loses: <c>min(1/3, rangedAttack ÷ ownDefence)</c>, zero without ranged attack and the full
+    /// The fraction of every unit type a side loses (before each type's <see cref="UnitDefinition.VolleyLossFactor"/>): <c>min(1/3, rangedAttack ÷ ownDefence)</c>, zero without ranged attack and the full
     /// third against a side with no defence at all.
     /// </summary>
     public static double LossFraction(double otherRangedAttack, double ownDefence)
@@ -86,9 +86,51 @@ public static class Volley
         // Both volleys are measured on the armies as they arrive, before either takes losses.
         var fractionA = LossFraction(powerB, TotalDefence(sideA, defenseBonusPercentA));
         var fractionB = LossFraction(powerA, TotalDefence(sideB, defenseBonusPercentB));
-        var (lossesA, survivorsA) = BattleResolver.ApplyProportionalLossesInternal(sideA, fractionA, rng);
-        var (lossesB, survivorsB) = BattleResolver.ApplyProportionalLossesInternal(sideB, fractionB, rng);
+        var (lossesA, survivorsA) = ApplyVolleyLosses(sideA, fractionA, rng);
+        var (lossesB, survivorsB) = ApplyVolleyLosses(sideB, fractionB, rng);
         return new VolleyOutcome(lossesA, survivorsA, lossesB, survivorsB, powerA, powerB);
+    }
+
+    /// <summary>
+    /// Applies a volley's <paramref name="fraction"/> to one side, each unit type losing <c>fraction × its
+    /// <see cref="UnitDefinition.VolleyLossFactor"/></c>. The stacks are grouped by factor (groups in order of first appearance), the
+    /// proportional rounding runs once per group on the same <paramref name="rng"/>, and losses and survivors are merged back into the
+    /// order of <paramref name="side"/> (a side lists each unit type once). With one factor throughout (every unit but the Shieldman)
+    /// there is one group and it is the call on <paramref name="side"/> itself, so the draws and results are unchanged.
+    /// </summary>
+    private static (IReadOnlyList<UnitStack> Losses, IReadOnlyList<UnitStack> Survivors) ApplyVolleyLosses(
+        IReadOnlyList<UnitStack> side, double fraction, Random rng)
+    {
+        var groups = side
+            .GroupBy(s => UnitCatalogue.Get(s.Type).VolleyLossFactor)
+            .Select(g => (Factor: g.Key, Stacks: (IReadOnlyList<UnitStack>)[.. g]))
+            .ToList();
+        if (groups.Count <= 1)
+        {
+            return BattleResolver.ApplyProportionalLossesInternal(
+                side, fraction * (groups.Count == 1 ? groups[0].Factor : 1.0), rng);
+        }
+
+        var lossByType = new Dictionary<UnitType, UnitStack>();
+        var survivorByType = new Dictionary<UnitType, UnitStack>();
+        foreach (var (factor, stacks) in groups)
+        {
+            var (groupLosses, groupSurvivors) = BattleResolver.ApplyProportionalLossesInternal(stacks, fraction * factor, rng);
+            foreach (var loss in groupLosses)
+            {
+                lossByType[loss.Type] = loss;
+            }
+
+            foreach (var survivor in groupSurvivors)
+            {
+                survivorByType[survivor.Type] = survivor;
+            }
+        }
+
+        var types = side.Select(s => s.Type).ToList();
+        return (
+            [.. types.Where(lossByType.ContainsKey).Select(t => lossByType[t])],
+            [.. types.Where(survivorByType.ContainsKey).Select(t => survivorByType[t])]);
     }
 
     /// <summary>

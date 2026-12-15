@@ -60,6 +60,7 @@ describe('unitsByLevel', () => {
       [1, ['thrall']],
       [3, ['spearman']],
       [6, ['axeman']],
+      [8, ['shieldman']],
       [10, ['berserker']],
     ]);
   });

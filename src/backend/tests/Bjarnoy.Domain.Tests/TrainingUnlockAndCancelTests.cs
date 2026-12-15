@@ -50,6 +50,7 @@ public class TrainingUnlockAndCancelTests
     [InlineData(UnitType.Thrall, 1)]
     [InlineData(UnitType.Spearman, 3)]
     [InlineData(UnitType.Axeman, 6)]
+    [InlineData(UnitType.Shieldman, 8)]
     [InlineData(UnitType.Berserker, 10)]
     [InlineData(UnitType.Bowman, 1)]
     [InlineData(UnitType.Provisioner, 1)]
@@ -148,6 +149,14 @@ public class TrainingUnlockAndCancelTests
 
         Assert.Equal(TrainRejection.UnitNotAvailable, Plan(s, UnitType.Axeman, 1, A).Rejection);
         Assert.True(Plan(Found(5, Barracks(A, 8)), UnitType.Axeman, 1, A).Accepted);
+    }
+
+    [Fact]
+    public void The_shieldman_needs_barracks_level_8_and_the_barracks_longhouse_gate()
+    {
+        Assert.True(Plan(Found(5, Barracks(A, 8)), UnitType.Shieldman, 1, A).Accepted);
+        Assert.Equal(TrainRejection.BuildingLevelTooLow, Plan(Found(10, Barracks(A, 7)), UnitType.Shieldman, 1, A).Rejection);
+        Assert.Equal(TrainRejection.UnitNotAvailable, Plan(Found(4, Barracks(A, 8)), UnitType.Shieldman, 1, A).Rejection);
     }
 
     // --- cancel ------------------------------------------------------------------------------------------------------------------

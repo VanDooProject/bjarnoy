@@ -20,6 +20,7 @@ ranged volley. Numbers are starting values, to be tuned. Settled in the unit tra
 | Barracks (LH 5, Tower 3) | Thrall | 1 | – |
 | | Spearman | 3 | – |
 | | Axeman | 6 | – |
+| | Shieldman | 8 | – |
 | | Berserker | 10 | 20 |
 | Archery Range (LH 9, Barracks 5) | Bowman | 1 | – |
 | | Skirmisher | 1 | – |
@@ -57,6 +58,7 @@ Land units (cost: wood / brick / food / iron):
 |---|---|---|---|---|---|---|---|---|---|
 | Thrall | 0 / 2 | 5 | 60 | 20 | 0.25 | 1 | | 60 / 30 / 25 / 0 | 10 min |
 | Spearman | 15 / 35 | 4 | 20 | 24 | 0.25 | 1 | | 80 / 40 / 20 / 40 | 15 min |
+| Shieldman | 10 / 33 | 4 | 15 | 24 | 0.25 | 1 | | 100 / 40 / 20 / 35 | 18 min |
 | Axeman | 40 / 15 | 4 | 40 | 40 | 0.5 | 2 | | 100 / 30 / 20 / 60 | 20 min |
 | Berserker | 70 / 20 | 5 | 15 | 64 | 1 | 3 | | 140 / 60 / 30 / 90 | 30 min |
 | Bowman | 20 / 12 | 4 | 2 | 40 | 0.5 | 2 | yes | 80 / 50 / 20 / 35 | 15 min |
@@ -65,7 +67,7 @@ Land units (cost: wood / brick / food / iron):
 Provisioner, Settler, Ram and Catapult keep their stats. The Camp Builder carries 150 loot (food 40, speed 4, 1 ship slot): two builders hold exactly the one camp cost (300) they take along, so a builders-only party can set up a camp. Archers carry almost no loot: their arrows and
 spears fill their hands. The Skirmisher has vision 2 like the other foot units.
 
-Every fighter is best at something per resource (iron counted 4×): Spearman defence, Axeman loot among fighters,
+Every fighter is best at something per resource (iron counted 4×): Spearman defence, Shieldman holding against the volley, Axeman loot among fighters,
 Berserker attack and attack per ship slot, Bowman the volley, Skirmisher speed and reach. The Thrall is the hauler.
 
 Ships:
@@ -101,6 +103,7 @@ Ships:
 - Before the main fight of a land fight, the ranged units (Bowman, Skirmisher) of **both** sides strike once.
 - Each side loses `min(1/3, ranged attack of the other side ÷ its own total defence)` of every unit type. The total defence of the
   side that holds the fight hex (`docs/design/combat.md`) includes the tower bonus; the other side's does not. Both volleys use the armies as they arrive and are taken at the same time.
+- A Shieldman loses half of that share.
 - Then the main fight runs as before on what is left; the ranged units fight again with their normal stats.
 - It applies to every land fight: attacks, raids, field battles, camp fights and endgame fights. Ship fights have no volley.
 - The battle report shows each side's volley power and splits each unit line's losses into volley and fight.

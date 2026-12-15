@@ -64,7 +64,7 @@ describe('UnitsView', () => {
     const land = wrapper.findAll('[data-testid=land-units-table] tbody tr').map((tr) => tr.attributes('data-unit'));
     const ships = wrapper.findAll('[data-testid=ship-units-table] tbody tr').map((tr) => tr.attributes('data-unit'));
     expect(land).toEqual([
-      'thrall', 'spearman', 'axeman', 'berserker',
+      'thrall', 'spearman', 'axeman', 'shieldman', 'berserker',
       'bowman', 'skirmisher',
       'provisioner', 'settler', 'campbuilder',
       'catapult', 'ram',
@@ -73,17 +73,19 @@ describe('UnitsView', () => {
     wrapper.unmount();
   });
 
-  it('reads the figures off the catalogue and marks the ranged units', async () => {
+  it('reads the figures off the catalogue and shows each unit in the volley column', async () => {
     const wrapper = await mountPage();
     const row = (type: string) => wrapper.get(`tr[data-unit=${type}]`);
     for (const unit of catalogue.filter((u) => u.class !== 'ship')) {
       const tr = row(unit.type);
       expect(tr.get('[data-col=attack]').text()).toBe(String(unit.attack));
       expect(tr.get('[data-col=defense]').text()).toBe(String(unit.defense));
-      expect(tr.get('[data-col=ranged]').text()).toBe(unit.ranged ? '✓' : '–');
     }
-    const ranged = wrapper.findAll('[data-col=ranged]').filter((td) => td.text() === '✓').length;
-    expect(ranged).toBe(catalogue.filter((u) => u.ranged && u.class !== 'ship').length);
+    expect(row('bowman').get('[data-col=volley]').text()).toBe('strikes');
+    expect(row('shieldman').get('[data-col=volley]').text()).toBe('losses ×0.5');
+    expect(row('spearman').get('[data-col=volley]').text()).toBe('–');
+    const striking = wrapper.findAll('[data-col=volley]').filter((td) => td.text() === 'strikes').length;
+    expect(striking).toBe(catalogue.filter((u) => u.ranged && u.class !== 'ship').length);
     const ship = catalogue.find((u) => u.class === 'ship')!;
     expect(row(ship.type).get('[data-col=slots]').text()).toBe(String(ship.shipSlots));
     wrapper.unmount();
@@ -92,6 +94,7 @@ describe('UnitsView', () => {
   it('shows the column headings and the fight rules in German', async () => {
     const wrapper = await mountPage('de');
     expect(wrapper.findAll('[data-testid=ship-units-table] thead th').map((th) => th.text())).toContain('Truppenplätze');
+    expect(wrapper.get('tr[data-unit=shieldman] [data-col=volley]').text()).toBe('Verluste ×0,5');
     expect(wrapper.get('#fight h2').text()).toBe('So läuft ein Kampf');
     expect(wrapper.findAll('#fight li')).toHaveLength(7);
     wrapper.unmount();
