@@ -201,6 +201,9 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
     /// </summary>
     public SettlementRaceInterceptor Race { get; } = new();
 
+    /// <summary>Dormant unless a test arms it: holds the push stream's seen-islands check (see <see cref="SeenIslandsReadGate"/>).</summary>
+    public SeenIslandsReadGate SeenIslandsReads { get; } = new();
+
     /// <summary>
     /// Runs the due schedulers' hosted loops (<c>DueSchedulers:Enabled</c>) instead of leaving them to the test. Set before the host
     /// starts (before the first <c>CreateClient</c> or <c>Services</c>).
@@ -229,6 +232,9 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         // the hosted scan would only race them on the test clock.
         builder.UseSetting("CampAggression:Enabled", "false");
         builder.UseSetting("RealmSweep:Enabled", "false");
+
+        // User activity is flushed by hand (UserActivityFlusher.FlushAsync); the hosted loop would only race the tests.
+        builder.UseSetting("UserActivity:FlushEnabled", "false");
 
         // The due schedulers are driven by hand (SettlementDueService.ProcessWorldAsync); their hosted loop would only race the
         // tests. The one test that proves the loop runs turns it on through its own factory (EnableDueSchedulers).
@@ -300,7 +306,7 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
-            services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(Race));
+            services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(Race, SeenIslandsReads));
 
             if (PushBus == PushBusMode.PgNotify)
             {

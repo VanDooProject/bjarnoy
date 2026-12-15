@@ -2,6 +2,11 @@
 // run for a second or more. Asking never blocks: `routeOrQueue` answers from the cache or says "pending" (`undefined`) and queues the
 // search, which the runner works off in ~8 ms slices between yields to the event loop. Every finished job bumps `routeCacheVersion`, so
 // computeds that read it re-run once the answer is there.
+//
+// A short search must not wait behind long ones: a search that has not run yet gets its first step before a started one goes on, and then
+// the oldest search that has worked less than `QUICK_MS` goes before the long ones (most searches end within that). The send picker relies on
+// that: a fleet's way home is asked only once its outbound leg is known, and at the back of the queue it would wait for every other fleet's
+// long sea search, so no row would show a travel time until the last search ended.
 import { shallowRef } from 'vue';
 import type { AxialCoord } from '../hex/coords';
 
@@ -15,12 +20,18 @@ export type RouteJob = Generator<void, RouteResult | null, void>;
 /** Time the runner works before it yields to the event loop. */
 export const SLICE_MS = 8;
 
+/**
+ * Work a search gets before it counts as long and waits behind the shorter ones. A ~300-hex open-sea route (reverse probe, search and
+ * smoothing) takes ~80 ms in the browser; the long searches the picker meets (around a coast) take a second or more.
+ */
+export const QUICK_MS = 100;
+
 /** Bumped whenever a queued search finishes; read it inside a computed to depend on the cache. */
 export const routeCacheVersion = shallowRef(0);
 
 const cache = new Map<string, RouteResult | null>();
 const queued = new Set<string>();
-const queue: Array<{ key: string; job: RouteJob }> = [];
+const queue: Array<{ key: string; job: RouteJob; started: boolean; workedMs: number }> = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let epoch = 0;
 
@@ -33,7 +44,7 @@ export function routeOrQueue(key: string, start: () => RouteJob): RouteResult | 
   if (cache.has(key)) return cache.get(key);
   if (!queued.has(key)) {
     queued.add(key);
-    queue.push({ key, job: start() });
+    queue.push({ key, job: start(), started: false, workedMs: 0 });
     schedule();
   }
   return undefined;
@@ -59,26 +70,31 @@ function run(): void {
   const myEpoch = epoch;
   const deadline = performance.now() + SLICE_MS;
   while (queue.length > 0 && performance.now() < deadline) {
-    const head = queue[0]!;
+    // The oldest search that has not run yet, else the oldest one still under `QUICK_MS`, else the oldest.
+    let index = queue.findIndex((entry) => !entry.started);
+    if (index < 0) index = Math.max(0, queue.findIndex((entry) => entry.workedMs < QUICK_MS));
+    const entry = queue[index]!;
+    entry.started = true;
     let step: IteratorResult<void, RouteResult | null>;
+    const stepStart = performance.now();
     try {
-      step = head.job.next();
+      step = entry.job.next();
+      entry.workedMs += performance.now() - stepStart;
     } catch {
       // A throwing search must not wedge the queue: drop it and answer "no route" for its key.
       if (myEpoch !== epoch) return;
-      queue.shift();
-      queued.delete(head.key);
-      cache.set(head.key, null);
-      routeCacheVersion.value++;
+      finish(index, null);
       continue;
     }
     if (myEpoch !== epoch) return;
-    if (step.done) {
-      queue.shift();
-      queued.delete(head.key);
-      cache.set(head.key, step.value);
-      routeCacheVersion.value++;
-    }
+    if (step.done) finish(index, step.value);
   }
   if (queue.length > 0) schedule();
+}
+
+function finish(index: number, result: RouteResult | null): void {
+  const [entry] = queue.splice(index, 1);
+  queued.delete(entry!.key);
+  cache.set(entry!.key, result);
+  routeCacheVersion.value++;
 }

@@ -75,7 +75,6 @@ One German word per game concept. Use these, not the alternatives listed after t
 
 - Raid (mission): „Plündern", not „Überfall".
 - Provisions an army carries on the move: „Proviant", not „Vorräte".
-- Rune rarity "Blooded": „Blutgeweiht", not „Geblutet" (that means "bled").
 - Wildlife camp: „Wildtiere" for labels and headings (reports tab, docs page), „Revier" wherever one place is meant
   („Starkes Revier", „Revier Stufe 5", „Jage in einem Revier"). Not „Lager".
 - Missions as actions or choices are verbs: „Angreifen", „Plündern", „Unterstützen", „Jagen", „Ziehen", „Siedlung

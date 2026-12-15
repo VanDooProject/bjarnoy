@@ -887,6 +887,36 @@ public sealed class WorldService(
         _dbContext.Islands.AsNoTracking().CountAsync(i => i.WorldId == worldId, cancellationToken);
 
     /// <summary>
+    /// The islands the midgame's hörgr can go on: not wasted (wasted islands are the endgame, Utgard) and without a settlement,
+    /// each with its share of land nobody has built on (1 for an island without buildings). The midgame starts in a running
+    /// world, so settled islands are listed too, marked as not free, for the admin's map.
+    /// </summary>
+    public async Task<IReadOnlyList<IslandSettlementState>> GetIslandSettlementStatesAsync(
+        Guid worldId, CancellationToken cancellationToken = default)
+    {
+        var islands = await _dbContext.Islands.AsNoTracking()
+            .Where(i => i.WorldId == worldId && !i.IsWasted)
+            .OrderBy(i => i.Index)
+            .Select(i => new { i.Id, i.Index, i.Name, Q = i.CentreQ, R = i.CentreR, i.TileCount })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var settled = (await _dbContext.Settlements.AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => s.IslandId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
+        var built = await _dbContext.PlacedBuildings.AsNoTracking()
+            .Where(b => b.Island!.WorldId == worldId)
+            .GroupBy(b => b.IslandId)
+            .Select(g => new { IslandId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.IslandId, x => x.Count, cancellationToken).ConfigureAwait(false);
+
+        return [.. islands.Select(i => new IslandSettlementState(
+            i.Id, i.Index, i.Name, i.Q, i.R,
+            !settled.Contains(i.Id),
+            i.TileCount <= 0 ? 0 : Math.Clamp(1.0 - (built.GetValueOrDefault(i.Id) / (double)i.TileCount), 0, 1)))];
+    }
+
+    /// <summary>
     /// Settlement count per world, i.e. player count: one settlement per player
     /// per world today (see <see cref="SettlementService.FoundAsync"/>).
     /// </summary>
@@ -924,6 +954,11 @@ public sealed class WorldService(
         bool? hidden = null,
         bool? renownFollowsSpeed = null,
         MountainStyle? mountainStyle = null,
+        int? runeCopies = null,
+        TimeSpan? bifrostWakeInterval = null,
+        TimeSpan? bifrostLeadTime = null,
+        bool hasMidgameAt = false,
+        DateTimeOffset? midgameAt = null,
         CancellationToken cancellationToken = default)
     {
         var world = await _dbContext.Worlds
@@ -932,6 +967,21 @@ public sealed class WorldService(
         if (world is null)
         {
             return null;
+        }
+
+        if (runeCopies is { } copies)
+        {
+            world.RuneCopies = copies;
+        }
+
+        if (bifrostWakeInterval is { } wakeInterval)
+        {
+            world.BifrostWakeIntervalTicks = wakeInterval.Ticks;
+        }
+
+        if (bifrostLeadTime is { } leadTime)
+        {
+            world.BifrostLeadTimeTicks = leadTime.Ticks;
         }
 
         if (name is not null && name != world.Name)
@@ -983,6 +1033,11 @@ public sealed class WorldService(
         if (hasEndbossAt)
         {
             world.EndbossAt = endbossAt;
+        }
+
+        if (hasMidgameAt)
+        {
+            world.MidgameAt = midgameAt;
         }
 
         // Speed, clock and tuning changes alter what every player of the world sees.
@@ -1043,7 +1098,7 @@ public sealed class WorldService(
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Called on a poll by <c>EndbossTriggerHostedService</c> rather than on any
+    /// Called on a poll by <c>WorldPhaseTriggerHostedService</c> rather than on any
     /// read path — everything else in this backend is lazy (see
     /// docs/tech/backend.md, "Everything is lazy"), but a world nobody happens
     /// to read would otherwise never trigger its endboss, so this one thing
@@ -1101,6 +1156,46 @@ public sealed class WorldService(
     }
 
     /// <summary>
+    /// Starts the midgame of every world whose <see cref="WorldEntity.MidgameAt"/> has come and has not fired yet. Same scan as
+    /// <see cref="TriggerDueEndbossesAsync"/> and run by the same hosted service loop; <see cref="WorldEntity.MidgameStartedAt"/>
+    /// is the idempotency marker. Firing only records the start: hörgr placement and the Bifröst follow in later changes.
+    /// </summary>
+    /// <returns>The worlds whose midgame just started.</returns>
+    public async Task<IReadOnlyList<WorldEntity>> TriggerDueMidgamesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+
+        var due = await _dbContext.Worlds
+            .Where(w => w.MidgameAt.HasValue && !w.MidgameStartedAt.HasValue)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        due = [.. due.Where(w => w.MidgameAt!.Value <= now)];
+
+        if (due.Count == 0)
+        {
+            return [];
+        }
+
+        foreach (var world in due)
+        {
+            world.MidgameStartedAt = now;
+            world.MidgameStartedGameAt = world.ToClock().ToGameTime(now);
+            _dbContext.Outbox.AddBroadcast(world.Id, PushKind.Resync);
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var world in due)
+        {
+            _logger.LogInformation(
+                "World {WorldId} ({Name}) midgame started at {MidgameAt} (scanned at {Now}).",
+                world.Id, world.Name, world.MidgameAt, now);
+        }
+
+        return due;
+    }
+
+    /// <summary>
     /// The islands of a world in index order as summaries: the labels and what changes while the world runs, without the bog tiles,
     /// river tiles and start positions. Those are the bulk of the row (tens of megabytes for a large world), change only on a reseed
     /// and are served cached by their own endpoints. A dedicated record, not <see cref="IslandEntity"/>, so no caller can mistake the
@@ -1149,6 +1244,18 @@ public sealed class WorldService(
             sampler = sampler.WithBogOverlay(bog);
         }
 
+        return GetTiles(sampler, qMin, qMax, rMin, rMax);
+    }
+
+    /// <summary>
+    /// <see cref="GetTiles(WorldEntity, int, int, int, int, IReadOnlyDictionary{HexCoord, Terrain}?)"/> from a sampler the caller
+    /// already holds — the request path passes <see cref="WorldTerrain.UnrevealedSamplerAsync"/>'s cached one, whose island and
+    /// peak-plan caches are already warm.
+    /// </summary>
+    public static IEnumerable<GeneratedTile> GetTiles(TerrainSampler sampler, int qMin, int qMax, int rMin, int rMax)
+    {
+        ArgumentNullException.ThrowIfNull(sampler);
+
         for (var q = qMin; q <= qMax; q++)
         {
             for (var r = rMin; r <= rMax; r++)
@@ -1163,13 +1270,6 @@ public sealed class WorldService(
             }
         }
     }
-
-    /// <summary>
-    /// The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/>. The game rules ask
-    /// <see cref="WorldTerrain.SamplerAsync"/>, which also lays the wasted islands over the terrain once the endboss has triggered.
-    /// </summary>
-    public Task<IReadOnlyDictionary<HexCoord, Terrain>> GetBogOverlayAsync(Guid worldId, CancellationToken cancellationToken = default) =>
-        WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
     /// Most tiles one request may ask for. Roughly a 90x90 window, comfortably

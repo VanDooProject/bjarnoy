@@ -3,8 +3,9 @@ using Bjarnoy.Infrastructure.Entities;
 
 namespace Bjarnoy.Infrastructure.Players;
 
-/// <summary>What world code needs to know about an account: names and premium state. Never the account entity itself.</summary>
-public sealed record PlayerInfo(Guid UserId, string UserName, string? DisplayName, bool IsSystem, bool IsPremium, DateTimeOffset? PremiumUntil, int ExtraQueueSlots)
+/// <summary>What world code needs to know about an account: names, premium state and whether it is locked or banned. Never the account entity itself.</summary>
+public sealed record PlayerInfo(
+    Guid UserId, string UserName, string? DisplayName, bool IsSystem, bool IsPremium, DateTimeOffset? PremiumUntil, int ExtraQueueSlots, UserStatus Status)
 {
     /// <summary>The name shown to other players: the display name, else the user name.</summary>
     public string Name => DisplayName ?? UserName;
@@ -21,6 +22,10 @@ public sealed record PlayerInfo(Guid UserId, string UserName, string? DisplayNam
 /// The only way world-side code reads account data. Accounts live in the account database, world rows
 /// only carry user ids, so world code loads ids from its own rows and resolves them here in one batch.
 /// </summary>
+/// <remarks>
+/// Scoped to the request: each account is read at most once per request (the ban check in front of an order and the
+/// order's own queue cap share one read), and read again after a write race re-runs the request.
+/// </remarks>
 public interface IPlayerDirectory
 {
     /// <summary>One query for all <paramref name="userIds"/>; ids that are not accounts are absent from the result.</summary>

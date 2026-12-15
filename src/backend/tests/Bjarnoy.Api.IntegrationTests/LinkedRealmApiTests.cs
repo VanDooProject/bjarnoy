@@ -133,6 +133,12 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
             rivalId = rival.Id;
         }
 
+        // The rows above were written straight to the database; the group's first settle stores the realm they link into.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SettlementService>().GetAsync(oldest.Id, Ct);
+        }
+
         // A real account claims everything still carrying the owner id; the rival stays anonymous.
         var registered = await anonymous.PostJsonAsync(
             "/api/v1/auth/register", new RegisterRequest($"p-{Guid.CreateVersion7():N}"[..20], "correct-horse-battery", OwnerId), Ct);
@@ -214,6 +220,9 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
         // Both members' buildings and both members' orders (one booked on each).
         Assert.Contains(oldest.Buildings, b => b.Q == scene.OldestCentre.Q && b.R == scene.OldestCentre.R && b.Type == "longhouse");
         Assert.Contains(oldest.Buildings, b => b.Q == scene.NewestCentre.Q && b.R == scene.NewestCentre.R && b.Type == "longhouse");
+        // Each building names the member it belongs to: the client files Odin's Ravens and the like per member, not under the oldest.
+        Assert.Equal(scene.Oldest, oldest.Buildings.Single(b => b.Q == scene.OldestCentre.Q && b.R == scene.OldestCentre.R).SettlementId);
+        Assert.Equal(scene.Newest, oldest.Buildings.Single(b => b.Q == scene.NewestCentre.Q && b.R == scene.NewestCentre.R).SettlementId);
         Assert.Equal(2, oldest.Queue.Count);
         Assert.Contains(oldest.Queue, o => o.Q == newestHex.Q && o.R == newestHex.R);
         Assert.Contains(oldest.Queue, o => o.Q == oldestHex.Q && o.R == oldestHex.R);
@@ -341,7 +350,7 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
             foreach (var id in new[] { scene.Oldest, scene.Newest })
             {
                 var entity = await db.Settlements.Include(s => s.Buildings).Include(s => s.Queue).Include(s => s.Garrison)
-                    .Include(s => s.TrainingQueue).Include(s => s.Runes).FirstAsync(s => s.Id == id, Ct);
+                    .Include(s => s.TrainingQueue).FirstAsync(s => s.Id == id, Ct);
                 var domain = entity.ToDomain();
                 var buildings = domain.Buildings.Select(b => b.Type == BuildingType.Longhouse ? b with { Level = 3 } : b).ToList();
                 if (id == scene.Newest)
@@ -458,6 +467,17 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
         Assert.Equal(2, sameIsland.Count);
         Assert.All(sameIsland, s => Assert.Equal("Bjornstad", s.Name));
         Assert.All(sameIsland, s => Assert.Equal(scene.Oldest, s.RealmId));
+    }
+
+    [Fact]
+    public async Task Settling_the_group_stores_the_oldest_members_id_as_every_members_realm()
+    {
+        var scene = await SetUpAsync();
+
+        Assert.Equal(scene.Oldest, (await StoredAsync(scene.Oldest)).RealmId);
+        Assert.Equal(scene.Oldest, (await StoredAsync(scene.Newest)).RealmId);
+        Assert.Equal(scene.Unlinked, (await StoredAsync(scene.Unlinked)).RealmId);
+        Assert.Equal(scene.Rival, (await StoredAsync(scene.Rival)).RealmId);
     }
 
     [Fact]

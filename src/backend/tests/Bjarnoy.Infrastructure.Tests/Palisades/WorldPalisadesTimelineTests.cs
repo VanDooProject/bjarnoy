@@ -1,3 +1,5 @@
+using Bjarnoy.Domain.Movement;
+using Bjarnoy.Domain.Palisades;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
@@ -117,5 +119,52 @@ public sealed class WorldPalisadesTimelineTests : IDisposable
         Assert.Equal(T0.AddHours(-1), timeline[new HexCoord(1, 0)].StandingUntil);
         Assert.Null(timeline[new HexCoord(2, 0)].StandingUntil);
         Assert.Equal(T0.AddHours(2), timeline[new HexCoord(3, 0)].StandingUntil);
+    }
+
+    [Fact]
+    public async Task With_an_area_only_the_walls_bridges_and_orders_inside_it_are_read_and_a_change_inside_is_seen_by_the_next_read()
+    {
+        await using var db = CreateContext();
+        var world = new WorldEntity { Name = "W", MaxPlayers = 10 };
+        db.Worlds.Add(world);
+        var island = new IslandEntity
+        {
+            WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0, IsWasted = true,
+            UtgardWalls = [new UtgardWallRecord(2, 0, 0, (int)PalisadePiece.Straight180, 0, false, 1), new UtgardWallRecord(500, 0, 0, (int)PalisadePiece.Straight180, 0, false, 1)],
+        };
+        db.Islands.Add(island);
+        var user = new UserEntity { UserName = "u", NormalizedUserName = "U", PasswordHash = "h" };
+        db.AddUsers(user);
+        var settlement = new SettlementEntity
+        {
+            WorldId = world.Id, IslandId = island.Id, Name = "H", OwnerName = "O", OwnerId = user.Id.ToString(), UserId = user.Id, CentreQ = 0, CentreR = 0,
+        };
+        settlement.Buildings.Add(new PlacedBuildingEntity { Q = 1, R = 0, Type = BuildingType.Palisade, Level = 1 });
+        settlement.Buildings.Add(new PlacedBuildingEntity { Q = 400, R = 0, Type = BuildingType.Palisade, Level = 1 });
+        settlement.Buildings.Add(new PlacedBuildingEntity { Q = 3, R = 0, Type = BuildingType.Bridge, Level = 1 });
+        settlement.Buildings.Add(new PlacedBuildingEntity { Q = 401, R = 0, Type = BuildingType.Bridge, Level = 1 });
+        settlement.Queue.Add(Order(4, BuildingType.Palisade, 1, T0.AddHours(1)));
+        settlement.Queue.Add(Order(402, BuildingType.Palisade, 1, T0.AddHours(1)));
+        settlement.Queue.Add(Order(5, BuildingType.Bridge, 2, T0.AddHours(1)));
+        settlement.Queue.Add(Order(403, BuildingType.Bridge, 2, T0.AddHours(1)));
+        db.Settlements.Add(settlement);
+        await db.SaveChangesAsync(Ct);
+        var area = new HexArea(-20, 20, -20, 20);
+
+        var walls = (await WorldPalisades.TimelineAsync(db, world.Id, Ct, area)).Select(w => w.Wall.Coord.Q).Order().ToList();
+        var allWalls = (await WorldPalisades.TimelineAsync(db, world.Id, Ct)).Select(w => w.Wall.Coord.Q).Order().ToList();
+        var bridges = (await WorldBridges.TimelineAsync(db, world.Id, Ct, area)).Select(b => b.Coord.Q).Order().ToList();
+        var allBridges = (await WorldBridges.TimelineAsync(db, world.Id, Ct)).Select(b => b.Coord.Q).Order().ToList();
+
+        Assert.Equal([1, 2, 4], walls);
+        Assert.Equal([1, 2, 4, 400, 402, 500], allWalls);
+        Assert.Equal([3, 5], bridges);
+        Assert.Equal([3, 5, 401, 403], allBridges);
+
+        // A wall raised inside the area after the first read is in the next one (nothing is kept between reads).
+        db.PlacedBuildings.Add(new PlacedBuildingEntity { SettlementId = settlement.Id, IslandId = island.Id, Q = 6, R = 0, Type = BuildingType.PalisadeGate, Level = 1 });
+        await db.SaveChangesAsync(Ct);
+        var after = (await WorldPalisades.TimelineAsync(db, world.Id, Ct, area)).Select(w => w.Wall.Coord.Q).Order().ToList();
+        Assert.Equal([1, 2, 4, 6], after);
     }
 }

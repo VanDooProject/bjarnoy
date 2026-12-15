@@ -28,7 +28,7 @@ public sealed class CampAggressionHostedService(
     {
         using var timer = new PeriodicTimer(PollInterval);
 
-        // Waits for the first tick before the first scan, like EndbossTriggerHostedService: the host starts this
+        // Waits for the first tick before the first scan, like WorldPhaseTriggerHostedService: the host starts this
         // before a test's migrator has created the schema.
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {

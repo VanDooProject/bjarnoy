@@ -2,6 +2,8 @@ import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { openEventStream, type EventStream } from '../api/eventStream';
 import { createRenownProjection } from '../lib/economy/renown';
+import type { Camera } from '../lib/map/camera';
+import { IslandSet, ISLAND_VIEW_DEBOUNCE_MS, islandsInView } from '../lib/map/islandSubscription';
 import { RerunGate } from '../lib/rerunGate';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
 import { serverNow } from '../lib/time/serverClock';
@@ -18,7 +20,6 @@ import type {
   IslandResponse,
   IslandTerrainResponse,
   PlacedBuildingResponse,
-  RuneInstanceResponse,
   SettlementSummary,
   ShipmentResponse,
   TradeOfferResponse,
@@ -109,6 +110,19 @@ const pollsStale = new Set<string>();
 // The open push stream and the dispatcher that coalesces its events; both null while the HUD sync is stopped.
 let eventStream: EventStream | null = null;
 let pushDispatcher: PushDispatcher | null = null;
+// The islands this page session has shown (and the player's own): what the push stream and the world reads subscribe to.
+// Plain module state like the stream itself; `islandViewTimer` debounces `noteCameraView`.
+const islandSet = new IslandSet();
+/** The last successful rival and own building reads: the model replaces the whole set, so each refresh re-applies both. */
+let lastRivalBuildings: Awaited<ReturnType<typeof api.listRivalBuildings>> | null = null;
+let lastOwnBuildings: Awaited<ReturnType<typeof api.listOwnBuildings>> | null = null;
+let islandViewTimer: ReturnType<typeof setTimeout> | undefined;
+// False until the first camera frame of the world is noted; that one is taken at once, later ones are debounced.
+let islandViewSeen = false;
+// The stream a grown island set replaced, still open until the new one delivers its first event (`startEventStream`).
+let retiringStream: EventStream | null = null;
+/** Counts `startHudSync`/`stopHudSync` calls: a stream waiting to open belongs to the sync that is still the latest. */
+let hudSyncGeneration = 0;
 /** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
 const renownProjection = createRenownProjection();
 
@@ -369,10 +383,6 @@ export const useWorldStore = defineStore('world', {
       // The account's renown progress (Town Square modal); null in demo mode
       // and until the first live read.
       renown: null as RenownResponse | null,
-      // Issue #53: a settlement's rune inventory, refreshed the same way as
-      // the build queue above — always empty in demo mode, since shrines and
-      // runes have no local WorldModel simulation, only the live backend.
-      runes: [] as RuneInstanceResponse[],
       /** Increments every syncHud tick (1s) — a cheap reactive dependency for countdown displays. */
       tick: 0,
     },
@@ -1354,32 +1364,11 @@ export const useWorldStore = defineStore('world', {
       this.hud.garrisonSpots = response.garrisonSpots;
       this.hud.trainingQueue = response.trainingQueue;
       this.hud.trainingQueueFetchedAt = Date.now();
-      this.hud.runes = response.runes;
       this.hud.feast = response.feast;
       this.hud.nextFeast = response.nextFeast;
       this.hud.feastFetchedAt = Date.now();
       this.hud.quests = response.quests ?? [];
       this.syncHud();
-    },
-    /**
-     * Live mode: slots an unslotted rune into the shrine standing on `at`,
-     * then refreshes the settlement so the boosted rate and the rune's new
-     * `slottedAtQ`/`slottedAtR` show immediately. Throws `ApiError` on
-     * rejection (e.g. no shrine there, or its slots are full); callers
-     * decide how to surface that — mirrors `queueBuildOptimistic`.
-     */
-    async slotRuneLive(runeId: string, at: AxialCoord) {
-      if (!this.selectedSettlementId) throw new Error('No settlement selected');
-      await api.slotRune(
-        this.selectedSettlementId, runeId, { q: at.q, r: at.r }, this.ownerId ?? undefined,
-      );
-      await this.refreshLiveSettlement();
-    },
-    /** Live mode: returns a slotted rune to storage, then refreshes. Mirrors `slotRuneLive`. */
-    async unslotRuneLive(runeId: string) {
-      if (!this.selectedSettlementId) throw new Error('No settlement selected');
-      await api.unslotRune(this.selectedSettlementId, runeId, this.ownerId ?? undefined);
-      await this.refreshLiveSettlement();
     },
     /**
      * Live mode: posts a trade offer at this settlement's longhouse.
@@ -1607,6 +1596,11 @@ export const useWorldStore = defineStore('world', {
      * catalogue data.
      */
     resetPerWorldCaches() {
+      clearTimeout(islandViewTimer);
+      islandViewSeen = false;
+      islandSet.reset();
+      lastRivalBuildings = null;
+      lastOwnBuildings = null;
       this.liveReady = false;
       this.selectedSettlementId = null;
       this.linkedMemberIds = [];
@@ -1634,7 +1628,6 @@ export const useWorldStore = defineStore('world', {
       this.hud.garrison = [];
       this.hud.garrisonSpots = [];
       this.hud.trainingQueue = [];
-      this.hud.runes = [];
       this.hud.feast = null;
       this.hud.nextFeast = null;
       this.hud.quests = [];
@@ -1750,28 +1743,101 @@ export const useWorldStore = defineStore('world', {
         });
       }
     },
+    /**
+     * The islands the push stream and the settlement/rival-building reads subscribe to (lib/map/islandSubscription.ts): the
+     * player's own islands, the one open or being previewed, and every island shown on the map so far in this page session.
+     */
+    subscribedIslands(): string[] {
+      const own = this.myRealms.map((s) => s.islandId);
+      const open = this.model.getSettlement(this.selectedSettlementId ?? '')?.islandId;
+      if (open) own.push(open);
+      islandSet.noteOwn(own);
+      if (this.plotSuggestion?.islandId) islandSet.noteShown([this.plotSuggestion.islandId]);
+      return islandSet.ids();
+    },
+    /**
+     * The map's camera moved: notes the islands in view, the first frame of a world at once and later ones after the camera
+     * rests for a second. A set that grew reopens the push stream (its islands are fixed at open) without a full refetch
+     * (`startEventStream`). `frame` is `HexMapRenderer.cameraFrame`.
+     */
+    noteCameraView(frame: { camera: Camera; viewport: { width: number; height: number } }) {
+      if (DEMO_MODE) return;
+      clearTimeout(islandViewTimer);
+      const note = () => {
+        if (!this.worldId) return;
+        const visible = islandsInView(
+          this.model.listIslands(),
+          frame.camera,
+          frame.viewport,
+          this.model.generation.islandMaxReach,
+        );
+        this.subscribedIslands();
+        if (islandSet.noteShown(visible) && eventStream) this.startEventStream({ islandsGrew: true });
+      };
+      if (!islandViewSeen && frame.viewport.width > 0 && frame.viewport.height > 0) {
+        islandViewSeen = true;
+        note();
+        return;
+      }
+      islandViewTimer = setTimeout(note, ISLAND_VIEW_DEBOUNCE_MS);
+    },
+    /**
+     * Everything the world list shows: other players' settlements and buildings, the player's own buildings and orders and the
+     * claim holders. The push stream refreshes the three parts separately (`refreshRivalSettlements`, `refreshOwnBuildings`,
+     * `refreshClaimHolders`); this is for the callers that want all of it at once.
+     */
     async refreshWorldSettlements() {
+      await Promise.all([this.refreshRivalSettlements(), this.refreshOwnBuildings(), this.refreshClaimHolders()]);
+    },
+    /**
+     * The settlements of the subscribed islands and the rival buildings on them. Rival buildings ride the same cadence: the
+     * settlement list is data-only, so this is the only way the client learns which buildings of another player stand on explored
+     * ground (to draw them, offer Siege on their walls and route around them). A failed buildings read keeps the last set.
+     */
+    async refreshRivalSettlements() {
       if (DEMO_MODE || !this.worldId) return;
-      // Rival buildings ride the same cadence: the settlement list is data-only, so this is the only way the client learns which
-      // buildings of another player stand on explored ground (to draw them, offer Siege on their walls and route around them).
-      // A failed read keeps the last set.
-      // The player's own settlements other than the open one come from the same cadence: only the open one's buildings are loaded
-      // with its snapshot, so without this the others stay empty until the player switches to them.
-      const [summaries, rivalBuildings, ownBuildings, ownOrders, claimHolders] = await Promise.all([
-        api.listSettlements(this.worldId, this.ownerId ?? undefined),
-        api.listRivalBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
+      const islands = this.subscribedIslands();
+      const [summaries, rivalBuildings] = await Promise.all([
+        api.listSettlements(this.worldId, this.ownerId ?? undefined, islands),
+        api.listRivalBuildings(this.worldId, this.ownerId ?? undefined, islands).catch(() => null),
+      ]);
+      this.registerSettlementSummaries(summaries);
+      if (rivalBuildings) lastRivalBuildings = rivalBuildings;
+      this.applyBuildingSets();
+    },
+    /**
+     * The player's own settlements other than the open one, with their build orders: only the open one's buildings are loaded with
+     * its snapshot, so without this the others stay empty until the player switches to them. A failed read keeps the last set.
+     */
+    async refreshOwnBuildings() {
+      if (DEMO_MODE || !this.worldId) return;
+      const [ownBuildings, ownOrders] = await Promise.all([
         api.listOwnBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildOrders(this.worldId, this.ownerId ?? undefined).catch(() => null),
-        // Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself.
-        api.getClaimHolders(this.worldId, this.ownerId ?? undefined).catch(() => null),
       ]);
       if (ownOrders) {
         this.otherBuildOrders = ownOrders;
         this.otherBuildOrdersFetchedAt = Date.now();
       }
-      this.registerSettlementSummaries(summaries);
-      if (claimHolders) this.model.applyClaimHolders(claimHolders.holders);
-      if (rivalBuildings && ownBuildings) this.model.applyRivalBuildings([...rivalBuildings, ...ownBuildings], this.selectedSettlementId);
+      if (ownBuildings) lastOwnBuildings = ownBuildings;
+      this.applyBuildingSets();
+    },
+    /** Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself. */
+    async refreshClaimHolders() {
+      if (DEMO_MODE || !this.worldId) return;
+      const claimHolders = await api.getClaimHolders(this.worldId, this.ownerId ?? undefined, this.subscribedIslands()).catch(() => null);
+      if (!claimHolders) return;
+      this.model.applyClaimHolders(claimHolders.holders);
+      this.paintTerritory();
+    },
+    /** Applies the last rival and own building sets together (the model replaces the set), once both have been read. */
+    applyBuildingSets() {
+      if (lastRivalBuildings && lastOwnBuildings) {
+        this.model.applyRivalBuildings([...lastRivalBuildings, ...lastOwnBuildings], this.selectedSettlementId);
+      }
+      this.paintTerritory();
+    },
+    paintTerritory() {
       if (this.worldMapActive) {
         this.model.claimAllTerritory();
       } else {
@@ -1871,7 +1937,7 @@ export const useWorldStore = defineStore('world', {
       return this.ownerId ?? usePlayerStore().id;
     },
     /**
-     * Live mode: fetches every camp's live state (`GET /worlds/{id}/camps`) and merges it onto the
+     * Live mode: fetches the live state of the camps on the subscribed islands (`GET /worlds/{id}/camps`, `subscribedIslands`) and merges it onto the
      * model's camps (`WorldModel.setCampStates`) after adding the camps the model does not know yet — the
      * server sends states only for islands the player has seen, so a newly seen island's camps first arrive
      * here (`WorldModel.setCamps` is additive); bumps `campStatesVersion` only on a real change so
@@ -1881,7 +1947,7 @@ export const useWorldStore = defineStore('world', {
     async refreshCampStates() {
       if (DEMO_MODE || !this.worldId) return;
       try {
-        const states = await api.getWorldCamps(this.worldId, this.callerOwnerId());
+        const states = await api.getWorldCamps(this.worldId, this.callerOwnerId(), undefined, this.subscribedIslands());
         const added = this.model.setCamps(
           states.map((state) => ({
             family: state.family,
@@ -2641,9 +2707,20 @@ export const useWorldStore = defineStore('world', {
      * coalescing). A failed (re)connect is reported under the connection key `stream`; a stream the server ended cleanly is
      * reconnected without a report. A no-op without a world and
      * an owner, and in demo mode (nothing to push).
+     *
+     * `islandsGrew`: a planned reopen because the subscribed island set grew. The new stream is opened first and the old one
+     * closed once the new one delivers its first event (the server sends `resync` first), so no event falls into a gap; that
+     * initial `resync` only refreshes the world settlements (the islands are what changed), not everything shown.
      */
-    startEventStream() {
-      this.stopEventStream();
+    startEventStream(options: { islandsGrew?: boolean } = {}) {
+      const handover = !!options.islandsGrew && eventStream !== null && pushDispatcher !== null;
+      if (handover) {
+        // A handover still waiting for its first event is dropped; the stream it was to replace stays the one to retire.
+        if (retiringStream) eventStream?.close();
+        else retiringStream = eventStream;
+      } else {
+        this.stopEventStream();
+      }
       if (DEMO_MODE || !this.worldId || !this.ownerId) return;
       const connection = useConnectionStatusStore();
       const refresh = (key: string, run: () => Promise<unknown>) => () => void this.trackPoll(key, run, true);
@@ -2660,16 +2737,19 @@ export const useWorldStore = defineStore('world', {
       const refreshSettlement = refresh('settlement', () => this.refreshLiveSettlement());
       const otherRealms = refresh('otherRealms', () => this.refreshOtherRealms());
       // A settled build, training or decay changes the own realm and what the world map shows of it.
+      const ownBuildings = refresh('ownBuildings', () => this.refreshOwnBuildings());
       const settlement = () => {
         refreshSettlement();
         otherRealms();
+        ownBuildings();
       };
-      const worldSettlements = refresh('worldSettlements', () => this.refreshWorldSettlements());
+      const worldSettlements = refresh('worldSettlements', () => this.refreshRivalSettlements());
+      const claims = refresh('claims', () => this.refreshClaimHolders());
       const trade = refresh('trade', () => this.refreshTradeAsync());
       const camps = refresh('camps', () => this.refreshCampStates());
       const renown = refresh('renown', () => this.refreshRenown());
       const reports = refresh('reports', () => useReportsStore().refresh());
-      pushDispatcher = createPushDispatcher({
+      const dispatcher = handover && pushDispatcher ? pushDispatcher : createPushDispatcher({
         settlement,
         armies,
         // The foreign armies in sight are read by the same refresh as the own ones.
@@ -2678,16 +2758,21 @@ export const useWorldStore = defineStore('world', {
         fog: () => {
           void this.fetchFogMask(true);
           fogOverview();
+          // Rival buildings and claim holders are filtered to what the player has explored: newly seen ground shows them.
+          worldSettlements();
+          claims();
         },
         reports,
         renown,
         trade,
         worldSettlements,
+        claims,
         camps,
         resync: () => {
           settlement();
           refreshArmies();
           worldSettlements();
+          claims();
           trade();
           camps();
           renown();
@@ -2696,11 +2781,29 @@ export const useWorldStore = defineStore('world', {
           fogOverview();
         },
       });
-      const dispatcher = pushDispatcher;
+      pushDispatcher = dispatcher;
+      let firstEvent = true;
       eventStream = openEventStream({
         worldId: this.worldId,
         ownerId: this.ownerId,
-        onEvent: (kind) => dispatcher.push(kind),
+        islands: this.subscribedIslands(),
+        onEvent: (kind) => {
+          if (firstEvent) {
+            firstEvent = false;
+            if (handover) {
+              retiringStream?.close();
+              retiringStream = null;
+              if (kind === 'resync') {
+                // The new islands' settlements, camps and claim holders: all three reads are scoped to the subscribed set.
+                dispatcher.push('worldSettlements');
+                dispatcher.push('camps');
+                dispatcher.push('claims');
+                return;
+              }
+            }
+          }
+          dispatcher.push(kind);
+        },
         onConnected: () => connection.clear('stream'),
         onConnectFailed: (err) => {
           console.warn('push stream down', err);
@@ -2711,26 +2814,36 @@ export const useWorldStore = defineStore('world', {
     stopEventStream() {
       eventStream?.close();
       eventStream = null;
+      retiringStream?.close();
+      retiringStream = null;
       pushDispatcher?.dispose();
       pushDispatcher = null;
       useConnectionStatusStore().clear('stream');
     },
-    startHudSync() {
+    /**
+     * `streamAfter`: the push stream opens once it settles instead of at once. The map page passes its first framed view, so the
+     * stream's first `resync` already covers the islands on screen rather than a second stream reopening for them right after.
+     */
+    startHudSync(streamAfter?: Promise<void>) {
       this.stopHudSync();
       this.syncHud();
       this.syncHandle = setInterval(() => this.syncHud(), 1000);
+      const generation = ++hudSyncGeneration;
       if (!DEMO_MODE) {
         // Live mode polls nothing: the stream starts with a `resync` that refetches everything shown, and from then on the army
         // scheduler, the commands and the sight index publish what changes (`startEventStream`). What the player's own walking armies
         // explore is the one thing without an event per step: `armFogTrailTimer` refetches the fog window when the next hex is crossed.
         fogTrailActive = true;
-        this.startEventStream();
+        if (!streamAfter) this.startEventStream();
+        // A sync stopped or restarted in the meantime owns the stream now.
+        else void streamAfter.then(() => generation === hudSyncGeneration && this.startEventStream());
       } else {
         void this.refreshDemoFogMask();
         this.demoFogPollHandle = setInterval(() => void this.refreshDemoFogMask(), DEMO_FOG_POLL_MS);
       }
     },
     stopHudSync() {
+      hudSyncGeneration++;
       this.stopEventStream();
       if (this.syncHandle) clearInterval(this.syncHandle);
       this.syncHandle = null;

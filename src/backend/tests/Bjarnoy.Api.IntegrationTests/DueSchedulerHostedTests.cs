@@ -80,6 +80,6 @@ public sealed class DueSchedulerHostedTests : IAsyncLifetime
 
         Assert.True(built, "the hosted scheduler did not settle the finished build");
         Assert.Contains(PushKind.Settlement, _factory.Events.KindsFor(world.Id, OwnerId));
-        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(world.Id));
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.IslandBroadcastsIn(world.Id, settlement.IslandId));
     }
 }

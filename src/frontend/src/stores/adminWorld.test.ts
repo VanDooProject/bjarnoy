@@ -38,6 +38,11 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     seed: 1234,
     generation: generationSettings(),
     creationError: null,
+    runeCopies: null,
+    bifrostWakeIntervalHours: null,
+    bifrostLeadTimeHours: null,
+    midgameAt: null,
+    midgameStartedAt: null,
     ...overrides,
   };
 }

@@ -98,8 +98,7 @@ builder.Services.AddOptions<PlotReservationOptions>()
     .Bind(builder.Configuration.GetSection(PlotReservationOptions.SectionName))
     .ValidateOnStart();
 
-// The per-user write-throttle UserActivityService keeps in IMemoryCache, and
-// FogChunkService's per-chunk mask cache (map-fog-v2.md §3) shares the same one.
+// FogChunkService's per-chunk mask cache (map-fog-v2.md §3).
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<FogChunkService>();
 builder.Services.AddScoped<FogOverviewService>();
@@ -112,7 +111,9 @@ builder.Services.AddScoped<ForeignArmyService>();
 builder.Services.AddOptions<UserActivityOptions>()
     .Bind(builder.Configuration.GetSection(UserActivityOptions.SectionName))
     .ValidateOnStart();
+builder.Services.AddSingleton<UserActivityBuffer>();
 builder.Services.AddScoped<IUserActivityTracker, UserActivityService>();
+builder.Services.AddScoped<UserActivityFlusher>();
 builder.Services.AddScoped<UserActivityQueryService>();
 builder.Services.AddScoped<UserActivityRetentionService>();
 
@@ -236,8 +237,8 @@ if (migrationCommand == MigrationCommandKind.None)
 
     // The one active poll in an otherwise lazy backend (issue #27's endboss
     // trigger) — the migrator never serves requests, so it has no business
-    // running this. See EndbossTriggerHostedService.
-    builder.Services.AddHostedService<EndbossTriggerHostedService>();
+    // running this. See WorldPhaseTriggerHostedService.
+    builder.Services.AddHostedService<WorldPhaseTriggerHostedService>();
 
     // Generates the worlds the admin endpoint stores as "creating" and answers 202 for; see WorldCreationHostedService.
     builder.Services.AddSingleton<WorldCreationQueue>();
@@ -271,6 +272,13 @@ if (migrationCommand == MigrationCommandKind.None)
     // Prunes expired UserActivitySessionEntity rows on a schedule — same "the
     // migrator never serves requests" reasoning as the endboss trigger above.
     builder.Services.AddHostedService<UserActivityRetentionHostedService>();
+
+    // Writes the in-memory user activity to the database once per UserActivity:FlushInterval (and on shutdown).
+    // Tests that drive UserActivityFlusher by hand switch the timer off with UserActivity:FlushEnabled=false.
+    if (builder.Configuration.GetValue("UserActivity:FlushEnabled", true))
+    {
+        builder.Services.AddHostedService<UserActivityFlushHostedService>();
+    }
 }
 
 // Validates the DataAnnotations on request records before a handler runs, so a

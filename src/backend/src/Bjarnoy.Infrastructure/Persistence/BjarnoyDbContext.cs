@@ -223,9 +223,14 @@ public abstract class BjarnoyDbContext : DbContext
     /// The armies whose unit stacks (the child rows) are added, changed or removed: an army changes with its stacks even when its own
     /// row does not, so both its version token and what is published about it (<see cref="Push.PushCapture"/>) follow them.
     /// </summary>
-    internal HashSet<Guid> ArmiesWithChangedStacks()
+    /// <param name="detect">False when the caller has just scanned the graph.</param>
+    internal HashSet<Guid> ArmiesWithChangedStacks(bool detect = true)
     {
-        ChangeTracker.DetectChanges();
+        if (detect)
+        {
+            ChangeTracker.DetectChanges();
+        }
+
         return
         [
             .. ChangeTracker.Entries<ArmyUnitStackEntity>()
@@ -237,18 +242,34 @@ public abstract class BjarnoyDbContext : DbContext
     /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
-    /// is a child row (building, queue order, garrison stack, training order,
-    /// rune), which EF would otherwise not touch at all — and every modified
-    /// trade offer a fresh <see cref="TradeOfferEntity.Version"/>.
+    /// is a child row (building, queue order, garrison stack, training order),
+    /// which EF would otherwise not touch at all — and every modified trade offer a fresh <see cref="TradeOfferEntity.Version"/>.
     /// </summary>
     private void BumpConcurrencyTokens()
     {
+        // One scan of the tracked graph is enough: the passes below only read entry states and set values through the entries. With
+        // auto-detect on, every Entries() call would scan the whole graph again (a loaded linked group is hundreds of rows), about
+        // eight times per save. SaveChanges scans once more after this, so a value set on an entity directly is still written.
         ChangeTracker.DetectChanges();
+        var autoDetect = ChangeTracker.AutoDetectChangesEnabled;
+        ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            BumpDetectedConcurrencyTokens();
+        }
+        finally
+        {
+            ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        }
+    }
+
+    private void BumpDetectedConcurrencyTokens()
+    {
         FillBuildingIslands();
         DeleteSeveredBuildings();
 
         var touched = new HashSet<Guid>();
-        var touchedArmies = ArmiesWithChangedStacks();
+        var touchedArmies = ArmiesWithChangedStacks(detect: false);
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -267,6 +288,9 @@ public abstract class BjarnoyDbContext : DbContext
                 case CampStateEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(CampStateEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;
+                case PlayerRenownEntity when entry.State == EntityState.Modified:
+                    entry.Property(nameof(PlayerRenownEntity.Version)).CurrentValue = Guid.NewGuid();
+                    break;
                 case TradeOfferEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(TradeOfferEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;
@@ -281,9 +305,6 @@ public abstract class BjarnoyDbContext : DbContext
                     break;
                 case TrainingOrderEntity child:
                     touched.Add(child.SettlementId);
-                    break;
-                case RuneInstanceEntity { SettlementId: { } owner }:
-                    touched.Add(owner);
                     break;
             }
         }

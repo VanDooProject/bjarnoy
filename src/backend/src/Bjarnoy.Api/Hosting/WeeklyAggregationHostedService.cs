@@ -7,7 +7,7 @@ namespace Bjarnoy.Api.Hosting;
 
 /// <summary>
 /// Polls for leaderboard boards due a refresh (issue #43 §4) — the same reason
-/// <see cref="EndbossTriggerHostedService"/> exists: nothing else ever reads
+/// <see cref="WorldPhaseTriggerHostedService"/> exists: nothing else ever reads
 /// every world unprompted, so a world nobody happens to look at would
 /// otherwise never get a fresh board.
 /// </summary>
