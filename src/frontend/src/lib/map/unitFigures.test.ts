@@ -1,39 +1,103 @@
 import { describe, expect, it } from 'vitest';
 import { isoGridPosition } from '../hex/geometry';
 import { TILE_H, TILE_W } from './HexMapRenderer';
-import { armyFigure, figureCamera, squadTier, STANDING_CAMERA, unitFrameName } from './unitFigures';
+import { armyFigures, figureCamera, MIXED_SLOTS, partOffset, squadTier, STANDING_CAMERA, unitFrameName } from './unitFigures';
 
-describe('armyFigure', () => {
-  it('draws the army as its most numerous land unit type', () => {
-    expect(armyFigure([{ unit: 'spearman', count: 12 }, { unit: 'axeman', count: 30 }, { unit: 'bowman', count: 4 }])).toEqual({
-      family: 'axeman',
-      tier: 1,
-    });
+describe('armyFigures', () => {
+  const families = (stacks: { unit: string; count: number }[]) => armyFigures(stacks).map((p) => [p.family, p.slot, p.leader]);
+
+  it('draws a single-type army as one squad of that type, its tier by how many it has', () => {
+    expect(armyFigures([{ unit: 'spearman', count: 30 }])).toEqual([{ family: 'spearman', tier: 1, leader: true, slot: null }]);
+    expect(armyFigures([{ unit: 'catapult', count: 2 }])).toEqual([{ family: 'catapult', tier: 0, leader: true, slot: null }]);
+  });
+
+  it('adds up stacks of the same type before it counts them', () => {
+    expect(armyFigures([{ unit: 'axeman', count: 30 }, { unit: 'axeman', count: 30 }])).toEqual([
+      { family: 'axeman', tier: 2, leader: true, slot: null },
+    ]);
+  });
+
+  it('draws a mixed army as one figure of each of its three biggest stacks, a machine at the back', () => {
+    expect(
+      armyFigures([
+        { unit: 'spearman', count: 40 },
+        { unit: 'catapult', count: 3 },
+        { unit: 'bowman', count: 20 },
+        { unit: 'thrall', count: 2 },
+      ]),
+    ).toEqual([
+      { family: 'catapult', tier: 0, leader: false, slot: 'back' },
+      { family: 'spearman', tier: 0, leader: true, slot: 'frontLeft' },
+      { family: 'bowman', tier: 0, leader: false, slot: 'frontRight' },
+    ]);
+  });
+
+  it('puts the biggest stack at the back when none of the three is a machine', () => {
+    expect(families([{ unit: 'bowman', count: 5 }, { unit: 'shieldman', count: 20 }, { unit: 'thrall', count: 9 }])).toEqual([
+      ['shieldman', 'back', true],
+      ['thrall', 'frontLeft', false],
+      ['bowman', 'frontRight', false],
+    ]);
+  });
+
+  it('takes the biggest machine for the back slot when there are two', () => {
+    expect(families([{ unit: 'ram', count: 2 }, { unit: 'catapult', count: 4 }, { unit: 'spearman', count: 10 }])).toEqual([
+      ['catapult', 'back', false],
+      ['spearman', 'frontLeft', true],
+      ['ram', 'frontRight', false],
+    ]);
+  });
+
+  it('leaves a machine out that is not among the three biggest stacks', () => {
+    expect(
+      families([{ unit: 'axeman', count: 9 }, { unit: 'bowman', count: 8 }, { unit: 'thrall', count: 7 }, { unit: 'ram', count: 1 }]),
+    ).toEqual([
+      ['axeman', 'back', true],
+      ['bowman', 'frontLeft', false],
+      ['thrall', 'frontRight', false],
+    ]);
+  });
+
+  it('fills the back and the front left for two types', () => {
+    expect(families([{ unit: 'provisioner', count: 1 }, { unit: 'thrall', count: 12 }])).toEqual([
+      ['provisioner', 'back', false],
+      ['thrall', 'frontLeft', true],
+    ]);
   });
 
   it('gives a tie to the unit type later in the roster, whatever order the stacks come in', () => {
-    expect(armyFigure([{ unit: 'berserker', count: 5 }, { unit: 'thrall', count: 5 }])?.family).toBe('berserker');
-    expect(armyFigure([{ unit: 'thrall', count: 5 }, { unit: 'berserker', count: 5 }])?.family).toBe('berserker');
+    expect(families([{ unit: 'berserker', count: 5 }, { unit: 'thrall', count: 5 }])[0]).toEqual(['berserker', 'back', true]);
+    expect(families([{ unit: 'thrall', count: 5 }, { unit: 'berserker', count: 5 }])[0]).toEqual(['berserker', 'back', true]);
   });
 
-  it('draws shieldmen with their own figure, ranked between axemen and berserkers (Barracks level 8)', () => {
-    expect(armyFigure([{ unit: 'shieldman', count: 20 }, { unit: 'spearman', count: 5 }])?.family).toBe('shieldman');
-    expect(armyFigure([{ unit: 'shieldman', count: 5 }, { unit: 'axeman', count: 5 }])?.family).toBe('shieldman');
-    expect(armyFigure([{ unit: 'berserker', count: 5 }, { unit: 'shieldman', count: 5 }])?.family).toBe('berserker');
+  it('ranks shieldmen between axemen and berserkers (Barracks level 8)', () => {
+    expect(families([{ unit: 'shieldman', count: 5 }, { unit: 'axeman', count: 5 }])[0]![0]).toBe('shieldman');
+    expect(families([{ unit: 'berserker', count: 5 }, { unit: 'shieldman', count: 5 }])[0]![0]).toBe('berserker');
   });
 
-  it('leaves ships out: they neither win nor count towards the squad', () => {
-    expect(armyFigure([{ unit: 'karve', count: 40 }, { unit: 'spearman', count: 9 }])).toEqual({ family: 'spearman', tier: 0 });
+  it('leaves ships out: they neither show nor count towards the squad', () => {
+    expect(armyFigures([{ unit: 'karve', count: 40 }, { unit: 'spearman', count: 9 }])).toEqual([
+      { family: 'spearman', tier: 0, leader: true, slot: null },
+    ]);
   });
 
-  it('has no figure for an army of ships only or an empty one', () => {
-    expect(armyFigure([{ unit: 'snekkja', count: 3 }])).toBeNull();
-    expect(armyFigure([{ unit: 'spearman', count: 0 }])).toBeNull();
-    expect(armyFigure([])).toBeNull();
+  it('has no figures for an army of ships only or an empty one', () => {
+    expect(armyFigures([{ unit: 'snekkja', count: 3 }])).toEqual([]);
+    expect(armyFigures([{ unit: 'spearman', count: 0 }])).toEqual([]);
+    expect(armyFigures([])).toEqual([]);
+  });
+});
+
+describe('partOffset', () => {
+  const meta = { feet: [103.5, 181] as [number, number], box: [95, 152, 112, 190] as [number, number, number, number] };
+
+  it('moves a mixed army part so its feet stand on its slot round the face centre (100, 186)', () => {
+    expect(partOffset(meta, 'back')).toEqual({ dx: 100 + MIXED_SLOTS.back.x - 103.5, dy: 186 + MIXED_SLOTS.back.y - 181 });
+    expect(partOffset(meta, 'frontRight')).toEqual({ dx: 136 - 103.5, dy: 200 - 181 });
   });
 
-  it('counts every land unit of the army for the squad tier', () => {
-    expect(armyFigure([{ unit: 'spearman', count: 120 }, { unit: 'catapult', count: 90 }])).toEqual({ family: 'spearman', tier: 3 });
+  it('leaves a single-type squad where the frame puts it', () => {
+    expect(partOffset(meta, null)).toEqual({ dx: 0, dy: 0 });
   });
 });
 

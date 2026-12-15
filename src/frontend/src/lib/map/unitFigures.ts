@@ -3,11 +3,12 @@
 // tiles' own rig: its six cameras are the six headings, `levelNNN` the squad tiers (foot units 1/3/5/9 figures, cart and
 // siege units 1-4 machines with their crew), `variant000` the plain squad and `variant001` the one with its banner bearer.
 import { isoGridPosition } from '../hex/geometry';
+import { UNIT_ANCHOR, type UnitFigureMeta } from './troopShade';
 import type { TileOrientation } from './types';
 
 /**
  * The figure art of each land unit type (game key -> the unit file's name in the `units` atlas), in roster order
- * (docs/design/units-and-ships.md §1): on a tie in `armyFigure` the unit listed later wins. Ships have no entry.
+ * (docs/design/units-and-ships.md §1): on a tie in `armyFigures` the unit listed later wins. Ships have no entry.
  */
 export const UNIT_FIGURE_FAMILY: Readonly<Record<string, string>> = {
   thrall: 'thrall',
@@ -33,27 +34,61 @@ export const SQUAD_TIER_MIN_UNITS: readonly number[] = [10, 50, 200];
 
 export type SquadTier = 0 | 1 | 2 | 3;
 
-export interface ArmyFigure {
-  /** The figure art (`UNIT_FIGURE_FAMILY` value) of the army's most numerous land unit type. */
+/** The unit types drawn as machines (carts and siege engines, `unit_machines` on their levels); the others are foot figures. */
+export const MACHINE_UNITS: ReadonlySet<string> = new Set(['provisioner', 'settler', 'campbuilder', 'catapult', 'ram']);
+
+/**
+ * Where a mixed army's figures stand (3D_assets docs/unit-models.md, "A mixed army is one of each, in a triangle"): frame pixels
+ * from the top face's centre (`UNIT_ANCHOR`), which each figure's feet are moved onto.
+ */
+export const MIXED_SLOTS = {
+  back: { x: 0, y: -16 },
+  frontLeft: { x: -36, y: 14 },
+  frontRight: { x: 36, y: 14 },
+} as const;
+
+export type MixedSlot = keyof typeof MIXED_SLOTS;
+
+export interface ArmyFigurePart {
+  /** The figure art (`UNIT_FIGURE_FAMILY` value). */
   family: string;
   tier: SquadTier;
+  /** The army's biggest stack: the one that carries the banner bearer. */
+  leader: boolean;
+  /** Where its feet stand in a mixed army; null for a single-type squad, drawn on the frame's anchor like a tile. */
+  slot: MixedSlot | null;
 }
 
 /**
- * What an army is drawn as: its most numerous land unit type (a tie goes to the type later in the roster), as a squad
- * tier picked by how many land units it has in all. Null for an army with no land units (ships only).
+ * What an army is drawn as, back to front (empty for an army with no land units). A single-type army is one squad of its
+ * type, its tier set by how many it has. An army of several types draws one figure (or one machine) of each of its three
+ * biggest stacks (a tie goes to the type later in the roster) in a triangle: a machine at the back if it has one, else the
+ * biggest stack, and the others in front, left then right. Ships neither count nor show.
  */
-export function armyFigure(stacks: ReadonlyArray<{ unit: string; count: number }>): ArmyFigure | null {
-  let best: { unit: string; count: number; rank: number } | null = null;
-  let men = 0;
+export function armyFigures(stacks: ReadonlyArray<{ unit: string; count: number }>): ArmyFigurePart[] {
+  const counts = new Map<string, number>();
   for (const { unit, count } of stacks) {
-    if (count <= 0 || !(unit in UNIT_FIGURE_FAMILY)) continue;
-    men += count;
-    const rank = ROSTER.indexOf(unit);
-    if (!best || count > best.count || (count === best.count && rank > best.rank)) best = { unit, count, rank };
+    if (count > 0 && unit in UNIT_FIGURE_FAMILY) counts.set(unit, (counts.get(unit) ?? 0) + count);
   }
-  if (!best) return null;
-  return { family: UNIT_FIGURE_FAMILY[best.unit]!, tier: squadTier(men) };
+  const ranked = [...counts].sort(([a, ca], [b, cb]) => cb - ca || ROSTER.indexOf(b) - ROSTER.indexOf(a));
+  const family = (unit: string) => UNIT_FIGURE_FAMILY[unit]!;
+  if (ranked.length === 0) return [];
+  if (ranked.length === 1) {
+    const [unit, count] = ranked[0]!;
+    return [{ family: family(unit), tier: squadTier(count), leader: true, slot: null }];
+  }
+  const top = ranked.slice(0, 3);
+  const back = top.find(([unit]) => MACHINE_UNITS.has(unit)) ?? top[0]!;
+  const front = top.filter((entry) => entry !== back);
+  const slots: MixedSlot[] = ['back', 'frontLeft', 'frontRight'];
+  return [back, ...front].map(([unit], i) => ({ family: family(unit), tier: 0, leader: unit === top[0]![0], slot: slots[i]! }));
+}
+
+/** How far (frame px) a part's frame is moved so its figures' feet stand on its slot; a single-type squad is not moved. */
+export function partOffset(meta: UnitFigureMeta, slot: MixedSlot | null): { dx: number; dy: number } {
+  if (!slot) return { dx: 0, dy: 0 };
+  const at = MIXED_SLOTS[slot];
+  return { dx: UNIT_ANCHOR.x + at.x - meta.feet[0], dy: UNIT_ANCHOR.y + at.y - meta.feet[1] };
 }
 
 export function squadTier(landUnits: number): SquadTier {

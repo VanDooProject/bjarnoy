@@ -70,8 +70,8 @@ import { buildingName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
 import { settlementBadgeSuffix } from './settlementBadge';
 import { loadMarkerIcons, type MarkerIconName, type MarkerIcons } from './markerIcons';
-import { armyFigure, figureCamera, unitFrameName } from './unitFigures';
-import { legBlend } from './troopShade';
+import { armyFigures, figureCamera, partOffset, unitFrameName } from './unitFigures';
+import { groupMeta, legBlend, type UnitFigureMeta } from './troopShade';
 import { TroopFigureLayer, loadUnitFigureAtlas, type TroopFigureDraw, type UnitFigureAtlas } from './troopFigureLayer';
 import { FogField } from './fog/FogField';
 import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type ArmyVisionSource } from './fog/FogMaskLayer';
@@ -677,8 +677,9 @@ export interface ArmyOverlayMarker {
    */
   isFleet: boolean;
   /**
-   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`). A land army is drawn as the figures of
-   * its most numerous land unit type (`armyFigure`, unitFigures.ts); without stacks, or with "Simple troops" on, as the flag.
+   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`). A land army is drawn as 3D figures: a
+   * squad of its one land unit type, or one of each of its three biggest (`armyFigures`, unitFigures.ts); without stacks, or with
+   * "Simple troops" on, as the flag.
    */
   stacks?: ReadonlyArray<{ unit: string; count: number }>;
   /**
@@ -7501,18 +7502,25 @@ export class HexMapRenderer {
 
   /**
    * How `army` is drawn as 3D figures this frame (docs/design/ship-movement.md §4), or null for the flag or ship marker: the world map,
-   * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. The figures of its most
-   * numerous land unit type, the squad tier by its size, facing its direction of march, the banner bearer only on the selected army.
+   * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. A squad of its one land
+   * unit type, or one figure of each of its three biggest stacks in a triangle (`armyFigures`), facing its direction of march; only the
+   * selected army's biggest stack carries the banner bearer.
    * On a building hex the squad stands at the front spot, on a building or forest hex it gets the ground shade; on the march both
    * blend from one end of the leg to the other.
    */
   private troopFigureOf(army: ArmyOverlayMarker, point: ReturnType<HexMapRenderer['resolveArmyPoint']>): TroopFigureDraw | null {
     if (this.options.mode !== 'settlement' || this.simpleTroops || army.isFleet || !army.stacks) return null;
-    const figure = armyFigure(army.stacks);
-    if (!figure) return null;
+    const parts = armyFigures(army.stacks);
+    if (parts.length === 0) return null;
     const atlas = this.unitFigureAtlas();
-    const frame = atlas?.frame(unitFrameName(figure.family, figureCamera(point.heading, TILE_W, TILE_H), figure.tier, army.selected));
-    if (!frame) return null;
+    if (!atlas) return null;
+    const camera = figureCamera(point.heading, TILE_W, TILE_H);
+    const figures: { texture: Texture; meta: UnitFigureMeta; dx: number; dy: number }[] = [];
+    for (const part of parts) {
+      const frame = atlas.frame(unitFrameName(part.family, camera, part.tier, army.selected && part.leader));
+      if (!frame) return null;
+      figures.push({ ...frame, ...partOffset(frame.meta, part.slot) });
+    }
     const from = point.hexes[0]!;
     const to = point.hexes[point.hexes.length - 1]!;
     const blend = legBlend(this.troopGroundAt(from), this.troopGroundAt(to), point.t);
@@ -7528,9 +7536,10 @@ export class HexMapRenderer {
     return {
       id: army.id,
       x: point.x,
-      y: point.y + (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W,
-      texture: frame.texture,
-      meta: frame.meta,
+      // A mixed army's triangle fills the hex round its centre, so only a single-type squad steps to the front spot.
+      y: point.y + (parts[0]!.slot ? 0 : (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W),
+      figures,
+      meta: groupMeta(figures),
       alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,
       shade: blend.shade,
       hex: point.t >= 0.5 ? to : from,

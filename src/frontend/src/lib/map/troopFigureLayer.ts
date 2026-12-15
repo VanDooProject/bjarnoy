@@ -37,7 +37,9 @@ export interface TroopFigureDraw {
   /** World point the frame's anchor (`UNIT_ANCHOR`) lands on: the army's point, moved down to its front spot. */
   x: number;
   y: number;
-  texture: Texture;
+  /** The frames, back to front, each moved by (dx, dy) frame px off the anchor (a mixed army's slots; 0 for a squad). */
+  figures: ReadonlyArray<{ texture: Texture; dx: number; dy: number }>;
+  /** All the figures' box and feet, in frame px as moved (`groupMeta`): what the shade is sized from. */
   meta: UnitFigureMeta;
   /** The squad's opacity (the send picker fades the armies it cannot send). */
   alpha: number;
@@ -74,7 +76,7 @@ interface Entry {
   backWrap: Container;
   keepMask: Sprite;
   backdrop: Sprite;
-  figure: Sprite;
+  figures: Sprite[];
 }
 
 function alphaTexture(alpha: Uint8ClampedArray, w: number, h: number): Texture {
@@ -166,11 +168,16 @@ export class TroopFigureLayer {
       if (e.root.parent !== top) top.addChild(e.root);
       e.root.zIndex = depthOf(d.hex) + TROOP_Z;
 
-      e.figure.texture = d.texture;
-      e.figure.anchor.set(UNIT_ANCHOR.x / FRAME_W, UNIT_ANCHOR.y / FRAME_H);
-      e.figure.scale.set(s);
-      e.figure.position.set(d.x, d.y);
-      e.figure.alpha = d.alpha;
+      while (e.figures.length < d.figures.length) e.figures.push(e.root.addChild(new Sprite()));
+      while (e.figures.length > d.figures.length) e.figures.pop()!.destroy();
+      d.figures.forEach((f, i) => {
+        const sprite = e.figures[i]!;
+        sprite.texture = f.texture;
+        sprite.anchor.set(UNIT_ANCHOR.x / FRAME_W, UNIT_ANCHOR.y / FRAME_H);
+        sprite.scale.set(s);
+        sprite.position.set(d.x + f.dx * s, d.y + f.dy * s);
+        sprite.alpha = d.alpha;
+      });
 
       const pool = poolEllipse(d.meta);
       const ownTop = d.shade > 0 ? topSpriteAt(d.hex) : undefined;
@@ -233,16 +240,15 @@ export class TroopFigureLayer {
     const backWrap = new Container();
     const keepMask = new Sprite(keep);
     const backdrop = new Sprite(profile);
-    const figure = new Sprite();
     // The backdrop is kept where the hex's own top has pixels, faded out near the hex outline (`backdropKeep`); the pool only
     // where the top has pixels: where it has none, the pool layer under the tops already shows.
     backWrap.addChild(backdrop, keepMask);
     backWrap.setMask({ mask: keepMask, channel: 'alpha' });
     overTop.addChild(topPool, backWrap, topMask);
     overTop.setMask({ mask: topMask, channel: 'alpha' });
-    root.addChild(overTop, figure);
+    root.addChild(overTop);
     root.label = 'troopFigure';
-    return { root, overTop, topMask, topPool, backWrap, keepMask, backdrop, figure };
+    return { root, overTop, topMask, topPool, backWrap, keepMask, backdrop, figures: [] };
   }
 
   /** Removes every army's parts (the setting switched to simple troops, or the view left the settlement mode). */

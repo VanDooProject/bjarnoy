@@ -40,6 +40,26 @@ export interface UnitFigureMeta {
   box: [number, number, number, number];
 }
 
+/**
+ * The figures of several frames drawn as one group, each frame moved by (dx, dy) frame px (a mixed army's triangle): one box round
+ * all of them, its centre column, and their feet lines averaged by width (the mean of each column's lowest pixel, as for one frame).
+ */
+export function groupMeta(parts: ReadonlyArray<{ meta: UnitFigureMeta; dx: number; dy: number }>): UnitFigureMeta {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  let feetSum = 0;
+  let widthSum = 0;
+  for (const { meta, dx, dy } of parts) {
+    const [bx0, by0, bx1, by1] = meta.box;
+    x0 = Math.min(x0, bx0 + dx);
+    y0 = Math.min(y0, by0 + dy);
+    x1 = Math.max(x1, bx1 + dx);
+    y1 = Math.max(y1, by1 + dy);
+    feetSum += (meta.feet[1] + dy) * (bx1 - bx0);
+    widthSum += bx1 - bx0;
+  }
+  return { feet: [(x0 + x1) / 2, feetSum / widthSum], box: [x0, y0, x1, y1] };
+}
+
 export interface ShadeEllipse {
   cx: number;
   cy: number;

@@ -6,6 +6,7 @@ import {
   ellipseProfile,
   ellipseProfileAlpha,
   FRONT_SPOT_PX,
+  groupMeta,
   legBlend,
   poolEllipse,
   type UnitFigureMeta,
@@ -32,6 +33,20 @@ describe('backdropEllipse', () => {
     expect(e.cy).toBeCloseTo(152 + 29 * 0.55);
     expect(e.rx).toBeCloseTo(8.5 * 1.5 + 8);
     expect(e.ry).toBeCloseTo(14.5 * 1.3 + 8);
+  });
+});
+
+describe('groupMeta', () => {
+  it('is the frame itself for one unmoved part', () => {
+    expect(groupMeta([{ meta: ONE_SPEARMAN, dx: 0, dy: 0 }])).toEqual({ feet: [103.5, 181], box: [95, 152, 112, 190] });
+  });
+
+  it('boxes every moved part together, the feet line averaged by width', () => {
+    const wide: UnitFigureMeta = { feet: [100, 180], box: [70, 160, 130, 185] };
+    expect(groupMeta([{ meta: wide, dx: 0, dy: -20 }, { meta: ONE_SPEARMAN, dx: -40, dy: 10 }])).toEqual({
+      feet: [(55 + 130) / 2, ((180 - 20) * 60 + (181 + 10) * 17) / 77],
+      box: [55, 140, 130, 200],
+    });
   });
 });
 
