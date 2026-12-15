@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_SQUASH } from './troopShade';
+import { FACE_SQUASH } from './troopGrey';
 import { TROOP_RING_MARGIN_PX, TROOP_RING_MIN_RX, ellipseDashes, ringEllipse } from './troopRing';
 
 describe('ringEllipse', () => {

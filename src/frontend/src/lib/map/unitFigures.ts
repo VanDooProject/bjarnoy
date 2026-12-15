@@ -3,7 +3,7 @@
 // tiles' own rig: its six cameras are the six headings, `levelNNN` the squad tiers (foot units 1/3/5/9 figures, cart and
 // siege units 1-4 machines with their crew), `variant000` the plain squad and `variant001` the one with its banner bearer.
 import { isoGridPosition } from '../hex/geometry';
-import { UNIT_ANCHOR, type UnitFigureMeta } from './troopShade';
+import { UNIT_ANCHOR, type UnitFigureMeta } from './troopGrey';
 import type { TileOrientation } from './types';
 
 /**

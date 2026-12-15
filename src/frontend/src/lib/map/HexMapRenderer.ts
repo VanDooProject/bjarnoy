@@ -74,7 +74,7 @@ import { i18n } from '../../i18n';
 import { settlementBadgeSuffix } from './settlementBadge';
 import { loadMarkerIcons, type MarkerIconName, type MarkerIcons } from './markerIcons';
 import { armyFigures, figureCamera, partOffset, unitFrameName } from './unitFigures';
-import { groupMeta, legBlend, type UnitFigureMeta } from './troopShade';
+import { groupMeta, legBlend, type UnitFigureMeta } from './troopGrey';
 import { TroopFigureLayer, loadUnitFigureAtlas, type TroopFigureDraw, type UnitFigureAtlas } from './troopFigureLayer';
 import { FogField } from './fog/FogField';
 import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type ArmyVisionSource } from './fog/FogMaskLayer';
@@ -3108,9 +3108,16 @@ export class HexMapRenderer {
     const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
     this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
     // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
-    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear', () => antialiasPreference.enabled);
+    // The troop figures' greyed grounds lie right over the hex grounds, under everything drawn on them (troopFigureLayer.ts).
+    this.groundCache = new LayerCache(
+      [this.terrainBase.container, this.bogEdgeLayer, this.troops.groundGrey],
+      [],
+      () => this.options.mode === 'settlement' && waterDebugFlags.groundCache,
+      'linear',
+      () => antialiasPreference.enabled,
+    );
     this.topCache = new LayerCache(
-      [this.realmWashLayer, this.borderLayer, this.troops.ground, this.terrainTop.container],
+      [this.realmWashLayer, this.borderLayer, this.terrainTop.container],
       [],
       () => this.options.mode === 'settlement' && waterDebugFlags.topCache,
       'linear',
@@ -7971,8 +7978,8 @@ export class HexMapRenderer {
    * unit type, or one figure of each of its three biggest stacks in a triangle (`armyFigures`), facing its direction of march; only the
    * selected army's biggest stack carries the banner bearer. A ring on the ground in the owner colour marks whose it is, dashed while
    * it marches.
-   * On a building hex the army stands at the front spot, on a building or forest hex it gets the ground shade; on the march both
-   * blend from one end of the leg to the other.
+   * On a building hex the army stands at the front spot, on a building or forest hex that hex's top and ground go grey round it
+   * (troopGrey.ts); on the march both blend from one end of the leg to the other.
    */
   private troopFigureOf(army: ArmyOverlayMarker, point: ReturnType<HexMapRenderer['resolveArmyPoint']>): TroopFigureDraw | null {
     if (this.options.mode !== 'settlement' || this.simpleTroops || army.isFleet || !army.stacks) return null;
@@ -7990,15 +7997,6 @@ export class HexMapRenderer {
     const from = point.hexes[0]!;
     const to = point.hexes[point.hexes.length - 1]!;
     const blend = legBlend(this.troopGroundAt(from), this.troopGroundAt(to), point.t);
-    const { worldModel } = this.options;
-    const land = (c: AxialCoord) => {
-      const terrain = worldModel.getTile(c.q, c.r).terrain;
-      return !drawsAsSea(terrain) && terrain !== 'lake';
-    };
-    const poolHexes = new Map<string, AxialCoord>();
-    for (const h of point.hexes) {
-      for (const c of [h, ...neighbors(h)]) if (land(c)) poolHexes.set(coordKey(c), c);
-    }
     return {
       id: army.id,
       x: point.x,
@@ -8006,9 +8004,8 @@ export class HexMapRenderer {
       figures,
       meta: groupMeta(figures),
       alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,
-      shade: blend.shade,
+      grey: blend.grey,
       hex: point.t >= 0.5 ? to : from,
-      poolHexes: [...poolHexes.values()],
       ring: { color: armyOwnerColor(army), dashed: point.heading !== null },
     };
   }
@@ -8018,7 +8015,7 @@ export class HexMapRenderer {
    * or on the army's marker, the last tap there on a phone, or the army selected.
    */
   private troopPointedAt(army: ArmyOverlayMarker, hex: AxialCoord): boolean {
-    if (!this.troopGroundAt(hex).shaded) return false;
+    if (!this.troopGroundAt(hex).greyed) return false;
     const key = coordKey(hex);
     const tap = this.tappedTroops;
     return (
@@ -8045,11 +8042,11 @@ export class HexMapRenderer {
     }
   }
 
-  /** A hex's part in a squad's look: a building stands it at the front spot, a building or a forest gives it the ground shade. */
-  private troopGroundAt(c: AxialCoord): { shaded: boolean; frontSpot: boolean } {
+  /** A hex's part in a squad's look: a building stands it at the front spot, a building or a forest goes grey round it. */
+  private troopGroundAt(c: AxialCoord): { greyed: boolean; frontSpot: boolean } {
     const tile = this.options.worldModel.getTile(c.q, c.r);
     const building = !!tile.buildingType || !!drawnCampOf(tile);
-    return { shaded: building || tile.terrain === 'forest', frontSpot: building };
+    return { greyed: building || tile.terrain === 'forest', frontSpot: building };
   }
 
   /** The `units` atlas, loaded the first time an army is drawn as figures; null until it is in (the armies keep their flags). */
@@ -8440,9 +8437,12 @@ export class HexMapRenderer {
       }
     }
 
-    // The fade first: the shade a squad lays over its hex's top takes that top's alpha.
+    // The fade first: the grey copy of a hex's top under a squad takes that top's alpha.
     this.syncTroopTopFades(fadedTops);
-    this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => this.terrainTop.active.get(coordKey(c)));
+    this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => {
+      const key = coordKey(c);
+      return { top: this.terrainTop.active.get(key), overlay: this.topAnimState.get(key)?.overlay, base: this.terrainBase.active.get(key) };
+    });
     this.syncArmyHover(frame);
 
     // §1c: pushed every tick, independent of any mask fetch — see

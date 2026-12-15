@@ -1,27 +1,26 @@
-// The 3D troop figures on the settlement map and the ground shade under them (troopShade.ts has the shapes and the why). Two
-// parts, each placed by HexMapRenderer:
+// The 3D troop figures on the settlement map, the grey spot round them (troopGrey.ts has the shapes and the why) and their ground
+// ring (troopRing.ts). Two parts, each placed by HexMapRenderer:
 //
-// - `ground`: the pool layer, one container between the borders and `terrainTop` in the top layer cache (HexMapRenderer's `topCache`,
-//   so over the hex grounds and the water), clipped to the land hexes' top faces round the squads;
-// - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): the pool and backdrop again over that hex's own
-//   top (masked by the top's alpha and faded with the top, the backdrop also by `backdropKeep`), the ground ring (troopRing.ts),
-//   then the figures. So a building or a tree in front of the squad covers it, as it covers any other part of the hex behind it.
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+// - `groundGrey`: one container in the ground layer cache, right over the hex grounds (HexMapRenderer's `groundCache`): per army on a
+//   building or forest hex, that hex's ground sprite again, greyed to `GREY_GROUND_VALUE` inside the grey circle and clipped to the
+//   hex's top face;
+// - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): that hex's top again (with an overlay clip's parts),
+//   greyed to `GREY_TOP_VALUE` inside the grey circle and faded with the top, then the ground ring, then the figures. So a building or
+//   a tree in front of the squad covers all of it, as it covers any other part of the hex behind it.
+import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { loadAtlasCategory } from './atlas';
 import { isoGridPosition, isoTopPoints } from '../hex/geometry';
 import {
-  BACKDROP_ALPHA,
-  POOL_ALPHA,
-  TROOP_SHADE_COLOR,
+  GREY_GROUND_VALUE,
+  GREY_TOP_VALUE,
   UNIT_ANCHOR,
-  backdropEllipse,
-  backdropKeepAlpha,
-  ellipseProfileAlpha,
-  poolEllipse,
-  type ShadeEllipse,
+  discProfileAlpha,
+  greyCircle,
+  greyMatrix,
+  type FrameEllipse,
   type UnitFigureMeta,
-} from './troopShade';
+} from './troopGrey';
 import { TROOP_RING_ALPHA, TROOP_RING_WIDTH_PX, ellipseDashes, ringEllipse } from './troopRing';
 
 /** Above the hex's own top (0), its animation overlay (+0.5) and its front border edges (+0.6); below the next hex's top (+1). */
@@ -30,7 +29,6 @@ export const TROOP_Z = 0.7;
 const PROFILE_SIZE = 128;
 const FRAME_W = 200;
 const FRAME_H = 300;
-const FACE_Y = 140;
 
 /** One army drawn as figures this frame. */
 export interface TroopFigureDraw {
@@ -40,16 +38,14 @@ export interface TroopFigureDraw {
   y: number;
   /** The frames, back to front, each moved by (dx, dy) frame px off the anchor (a mixed army's slots; 0 for a squad). */
   figures: ReadonlyArray<{ texture: Texture; dx: number; dy: number }>;
-  /** All the figures' box and feet, in frame px as moved (`groupMeta`): what the shade is sized from. */
+  /** All the figures' box and feet, in frame px as moved (`groupMeta`): what the grey spot and the ring are sized from. */
   meta: UnitFigureMeta;
   /** The squad's opacity (the send picker fades the armies it cannot send). */
   alpha: number;
-  /** 0-1: how strongly the shade is drawn (`legBlend`); 0 draws none. */
-  shade: number;
-  /** The hex it is drawn with: its depth, and the top its shade lies over. */
+  /** 0-1: how strongly the grey spot is drawn (`legBlend`); 0 draws none. */
+  grey: number;
+  /** The hex it is drawn with: its depth, and the top and ground its grey spot lies on. */
   hex: AxialCoord;
-  /** The land hexes its ground pool may fall on: its hexes and their neighbours, sea and lake left out. */
-  poolHexes: readonly AxialCoord[];
   /** The ground ring: the owner colour, dashed while the army marches. */
   ring: { color: number; dashed: boolean };
 }
@@ -71,14 +67,28 @@ export async function loadUnitFigureAtlas(): Promise<UnitFigureAtlas> {
   };
 }
 
+/** The sprites drawing one hex: its top, an overlay clip's parts over the top, and its ground. */
+export interface HexSprites {
+  top?: Sprite;
+  overlay?: Sprite;
+  base?: Sprite;
+}
+
 interface Entry {
   root: Container;
-  overTop: Container;
-  topMask: Sprite;
-  topPool: Sprite;
-  backWrap: Container;
-  keepMask: Sprite;
-  backdrop: Sprite;
+  /** The hex's top (and overlay) again, greyed, masked by `topCircle`. */
+  greyTop: Container;
+  topCopy: Sprite;
+  overlayCopy: Sprite;
+  topCircle: Sprite;
+  /** In `groundGrey`: the hex's ground again, greyed, masked by `groundCircle`, clipped to the face by `face`. */
+  ground: Container;
+  greyGround: Container;
+  baseCopy: Sprite;
+  groundCircle: Sprite;
+  face: Graphics;
+  /** The hex `face` was last drawn for. */
+  faceKey: string;
   ring: Graphics;
   /** What `ring` was last drawn as (size, colour, dashes): it is redrawn only when that changes. */
   ringKey: string;
@@ -101,8 +111,22 @@ function alphaTexture(alpha: Uint8ClampedArray, w: number, h: number): Texture {
   return Texture.from(canvas);
 }
 
+function greyFilter(value: number): ColorMatrixFilter {
+  const filter = new ColorMatrixFilter();
+  filter.matrix = greyMatrix(value) as ColorMatrixFilter['matrix'];
+  return filter;
+}
+
+/** Draws `copy` exactly where and as `source` draws. */
+function copySprite(copy: Sprite, source: Sprite) {
+  copy.texture = source.texture;
+  copy.anchor.copyFrom(source.anchor);
+  copy.scale.copyFrom(source.scale);
+  copy.position.copyFrom(source.position);
+}
+
 /** Draws the ground ring `e` round (0, 0) in frame px: one ellipse, or its dashes. */
-function drawRing(g: Graphics, e: ShadeEllipse, style: TroopFigureDraw['ring']) {
+function drawRing(g: Graphics, e: FrameEllipse, style: TroopFigureDraw['ring']) {
   g.clear();
   if (style.dashed) {
     for (const line of ellipseDashes(e.rx, e.ry)) {
@@ -116,15 +140,11 @@ function drawRing(g: Graphics, e: ShadeEllipse, style: TroopFigureDraw['ring']) 
 }
 
 export class TroopFigureLayer {
-  /** The pool layer: goes into the world stack right under `terrainTop`. */
-  readonly ground = new Container();
-  private groundPools = new Container();
-  private groundMask = new Graphics();
-  private groundSprites: Sprite[] = [];
+  /** The greyed grounds: goes into the ground layer, right over the hex grounds. */
+  readonly groundGrey = new Container();
   private entries = new Map<string, Entry>();
-  private profile: Texture | null = null;
-  private keep: Texture | null = null;
-  private maskKey = '';
+  private disc: Texture | null = null;
+  private filters: { top: ColorMatrixFilter; ground: ColorMatrixFilter } | null = null;
 
   /**
    * `tileW`/`tileH`: the hex's top face in world units (the renderer's TILE_W/TILE_H); the art is scaled by tileW / 200 like the
@@ -136,53 +156,43 @@ export class TroopFigureLayer {
   constructor(tileW: number, tileH: number) {
     this.tileW = tileW;
     this.tileH = tileH;
-    this.ground.label = 'troopPools';
-    this.ground.addChild(this.groundPools, this.groundMask);
-    this.groundPools.mask = this.groundMask;
+    this.groundGrey.label = 'troopGroundGrey';
   }
 
   private get scale(): number {
     return this.tileW / FRAME_W;
   }
 
-  private textures(): { profile: Texture; keep: Texture } {
-    this.profile ??= alphaTexture(ellipseProfileAlpha(PROFILE_SIZE), PROFILE_SIZE, PROFILE_SIZE);
-    this.keep ??= alphaTexture(backdropKeepAlpha(), FRAME_W, FRAME_H);
-    return { profile: this.profile, keep: this.keep };
+  /** The grey circle's soft disc and the two grey filters, made the first time an army is drawn. */
+  private resources(): { disc: Texture; filters: { top: ColorMatrixFilter; ground: ColorMatrixFilter } } {
+    this.disc ??= alphaTexture(discProfileAlpha(PROFILE_SIZE), PROFILE_SIZE, PROFILE_SIZE);
+    this.filters ??= { top: greyFilter(GREY_TOP_VALUE), ground: greyFilter(GREY_GROUND_VALUE) };
+    return { disc: this.disc, filters: this.filters };
   }
 
-  /** Places an ellipse sprite: `e` in frame pixels of a unit whose anchor lands on (x, y). */
-  private placeEllipse(sprite: Sprite, e: ShadeEllipse, x: number, y: number, alpha: number) {
+  /** Places the grey circle's mask: `c` in frame pixels of a unit whose anchor lands on (x, y). */
+  private placeCircle(sprite: Sprite, c: { cx: number; cy: number; r: number }, x: number, y: number) {
     const s = this.scale;
     sprite.anchor.set(0.5);
-    sprite.position.set(x + (e.cx - UNIT_ANCHOR.x) * s, y + (e.cy - UNIT_ANCHOR.y) * s);
-    sprite.width = 2 * e.rx * s;
-    sprite.height = 2 * e.ry * s;
-    sprite.tint = TROOP_SHADE_COLOR;
-    sprite.alpha = alpha;
+    sprite.position.set(x + (c.cx - UNIT_ANCHOR.x) * s, y + (c.cy - UNIT_ANCHOR.y) * s);
+    sprite.width = 2 * c.r * s;
+    sprite.height = 2 * c.r * s;
   }
 
   /**
    * Draws `draws` this frame. `top` is the container the per-army parts go into (`terrainTop`, sorted by zIndex); `depthOf` the
-   * hex depth key; `topSpriteAt` the sprite currently drawing a hex's top, if it has one.
+   * hex depth key; `spritesAt` the sprites currently drawing a hex.
    */
-  sync(
-    draws: readonly TroopFigureDraw[],
-    top: Container,
-    depthOf: (hex: AxialCoord) => number,
-    topSpriteAt: (hex: AxialCoord) => Sprite | undefined,
-  ) {
-    const { profile, keep } = this.textures();
+  sync(draws: readonly TroopFigureDraw[], top: Container, depthOf: (hex: AxialCoord) => number, spritesAt: (hex: AxialCoord) => HexSprites) {
+    const { disc, filters } = this.resources();
     const s = this.scale;
     const live = new Set<string>();
-    const poolHexes = new Map<string, AxialCoord>();
-    let pools = 0;
 
     for (const d of draws) {
       live.add(d.id);
       let e = this.entries.get(d.id);
       if (!e) {
-        e = this.createEntry(profile, keep);
+        e = this.createEntry(disc, filters);
         this.entries.set(d.id, e);
       }
       if (e.root.parent !== top) top.addChild(e.root);
@@ -209,95 +219,87 @@ export class TroopFigureLayer {
       e.ring.position.set(d.x + (ring.cx - UNIT_ANCHOR.x) * s, d.y + (ring.cy - UNIT_ANCHOR.y) * s);
       e.ring.alpha = d.alpha;
 
-      const pool = poolEllipse(d.meta);
-      const ownTop = d.shade > 0 ? topSpriteAt(d.hex) : undefined;
-      e.overTop.visible = !!ownTop;
-      if (ownTop) {
-        // The shade over the top darkens that top, so it fades with it (the fade on point, a rebuild's fade-in).
-        e.overTop.alpha = ownTop.alpha;
-        e.topMask.texture = ownTop.texture;
-        e.topMask.position.copyFrom(ownTop.position);
-        e.topMask.width = ownTop.width;
-        e.topMask.height = ownTop.height;
-        const grid = isoGridPosition(d.hex, this.tileW, this.tileH);
-        e.keepMask.position.set(grid.x, grid.y - FACE_Y * s);
-        e.keepMask.width = FRAME_W * s;
-        e.keepMask.height = FRAME_H * s;
-        this.placeEllipse(e.topPool, pool, d.x, d.y, POOL_ALPHA * d.shade * d.alpha);
-        this.placeEllipse(e.backdrop, backdropEllipse(d.meta), d.x, d.y, BACKDROP_ALPHA * d.shade * d.alpha);
+      const own = d.grey > 0 ? spritesAt(d.hex) : {};
+      const circle = greyCircle(d.meta);
+      e.greyTop.visible = !!own.top;
+      if (own.top) {
+        copySprite(e.topCopy, own.top);
+        e.overlayCopy.visible = !!own.overlay;
+        if (own.overlay) copySprite(e.overlayCopy, own.overlay);
+        this.placeCircle(e.topCircle, circle, d.x, d.y);
+        // The grey copy fades with the top it lies on (the fade on point, a rebuild's fade-in).
+        e.greyTop.alpha = d.grey * d.alpha * own.top.alpha;
       }
-
-      if (d.shade > 0) {
-        let sprite = this.groundSprites[pools];
-        if (!sprite) {
-          sprite = new Sprite(profile);
-          this.groundSprites.push(sprite);
-          this.groundPools.addChild(sprite);
+      e.ground.visible = !!own.base;
+      if (own.base) {
+        if (e.ground.parent !== this.groundGrey) this.groundGrey.addChild(e.ground);
+        copySprite(e.baseCopy, own.base);
+        this.placeCircle(e.groundCircle, circle, d.x, d.y);
+        const faceKey = `${d.hex.q},${d.hex.r}`;
+        if (faceKey !== e.faceKey) {
+          e.faceKey = faceKey;
+          const grid = isoGridPosition(d.hex, this.tileW, this.tileH);
+          e.face.clear();
+          e.face.poly(isoTopPoints(this.tileW, this.tileH).flatMap((p) => [grid.x + p.x, grid.y + p.y])).fill({ color: 0xffffff });
         }
-        sprite.visible = true;
-        this.placeEllipse(sprite, pool, d.x, d.y, POOL_ALPHA * d.shade * d.alpha);
-        pools++;
-        for (const h of d.poolHexes) poolHexes.set(`${h.q},${h.r}`, h);
+        e.greyGround.alpha = d.grey * d.alpha;
       }
     }
 
-    for (let i = pools; i < this.groundSprites.length; i++) this.groundSprites[i]!.visible = false;
     for (const [id, e] of this.entries) {
       if (live.has(id)) continue;
-      e.root.destroy({ children: true });
+      this.destroyEntry(e);
       this.entries.delete(id);
     }
-    this.syncGroundMask(poolHexes);
   }
 
-  /** The clip of the pool layer: the top faces of `hexes`, redrawn only when that set changes. */
-  private syncGroundMask(hexes: Map<string, AxialCoord>) {
-    const key = [...hexes.keys()].sort().join(';');
-    if (key === this.maskKey) return;
-    this.maskKey = key;
-    const g = this.groundMask;
-    g.clear();
-    const face = isoTopPoints(this.tileW, this.tileH);
-    for (const h of hexes.values()) {
-      const grid = isoGridPosition(h, this.tileW, this.tileH);
-      g.poly(face.flatMap((p) => [grid.x + p.x, grid.y + p.y])).fill({ color: 0xffffff });
-    }
-  }
-
-  private createEntry(profile: Texture, keep: Texture): Entry {
+  private createEntry(disc: Texture, filters: { top: ColorMatrixFilter; ground: ColorMatrixFilter }): Entry {
     const root = new Container();
-    const overTop = new Container();
-    const topMask = new Sprite();
-    const topPool = new Sprite(profile);
-    const backWrap = new Container();
-    const keepMask = new Sprite(keep);
-    const backdrop = new Sprite(profile);
-    // The backdrop is kept where the hex's own top has pixels, faded out near the hex outline (`backdropKeep`); the pool only
-    // where the top has pixels: where it has none, the pool layer under the tops already shows.
-    backWrap.addChild(backdrop, keepMask);
-    backWrap.setMask({ mask: keepMask, channel: 'alpha' });
-    overTop.addChild(topPool, backWrap, topMask);
-    overTop.setMask({ mask: topMask, channel: 'alpha' });
-    const ring = new Graphics();
-    root.addChild(overTop, ring);
     root.label = 'troopFigure';
-    return { root, overTop, topMask, topPool, backWrap, keepMask, backdrop, ring, ringKey: '', figures: [] };
+
+    const topCopy = new Sprite();
+    const overlayCopy = new Sprite();
+    const topCircle = new Sprite(disc);
+    const greyTop = new Container();
+    greyTop.addChild(topCopy, overlayCopy, topCircle);
+    greyTop.setMask({ mask: topCircle, channel: 'alpha' });
+    greyTop.filters = [filters.top];
+
+    const baseCopy = new Sprite();
+    const groundCircle = new Sprite(disc);
+    const greyGround = new Container();
+    greyGround.addChild(baseCopy, groundCircle);
+    greyGround.setMask({ mask: groundCircle, channel: 'alpha' });
+    greyGround.filters = [filters.ground];
+    // The ground sprite reaches below the face (the cliff a hex shows at the island's edge): the grey stays on the face itself.
+    const face = new Graphics();
+    const ground = new Container();
+    ground.addChild(greyGround, face);
+    ground.mask = face;
+
+    const ring = new Graphics();
+    root.addChild(greyTop, ring);
+    return { root, greyTop, topCopy, overlayCopy, topCircle, ground, greyGround, baseCopy, groundCircle, face, faceKey: '', ring, ringKey: '', figures: [] };
+  }
+
+  private destroyEntry(e: Entry) {
+    e.root.destroy({ children: true });
+    e.ground.destroy({ children: true });
   }
 
   /** Removes every army's parts (the setting switched to simple troops, or the view left the settlement mode). */
   clear() {
-    for (const e of this.entries.values()) e.root.destroy({ children: true });
+    for (const e of this.entries.values()) this.destroyEntry(e);
     this.entries.clear();
-    for (const sprite of this.groundSprites) sprite.visible = false;
-    this.syncGroundMask(new Map());
   }
 
   destroy() {
     this.clear();
-    this.ground.destroy({ children: true });
-    this.profile?.destroy(true);
-    this.keep?.destroy(true);
-    this.profile = null;
-    this.keep = null;
+    this.groundGrey.destroy({ children: true });
+    this.disc?.destroy(true);
+    this.disc = null;
+    this.filters?.top.destroy();
+    this.filters?.ground.destroy();
+    this.filters = null;
   }
 }

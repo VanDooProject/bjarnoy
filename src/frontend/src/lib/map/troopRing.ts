@@ -1,7 +1,7 @@
 // The ground ring under the 3D troop figures (docs/design/ship-movement.md §4, "Troop figures"): a thin ellipse round the feet in
 // the owner colour (realmColours.ts), solid while the army stands and dashed while it marches. It takes the place of the flag's
-// colour, since the figures themselves are not tinted. Sizes are pixels of the 200 x 300 tile frame, like troopShade.ts.
-import { FACE_SQUASH, type ShadeEllipse, type UnitFigureMeta } from './troopShade';
+// colour, since the figures themselves are not tinted. Sizes are pixels of the 200 x 300 tile frame, like troopGrey.ts.
+import { FACE_SQUASH, type FrameEllipse, type UnitFigureMeta } from './troopGrey';
 
 /** The ring's line width and opacity. */
 export const TROOP_RING_WIDTH_PX = 2;
@@ -14,7 +14,7 @@ export const TROOP_RING_DASH_PX = 7;
 export const TROOP_RING_GAP_PX = 5;
 
 /** The ring round the figures' feet: their half-width plus the margin, squashed like the top face. */
-export function ringEllipse(meta: UnitFigureMeta): ShadeEllipse {
+export function ringEllipse(meta: UnitFigureMeta): FrameEllipse {
   const [x0, , x1] = meta.box;
   const rx = Math.max(TROOP_RING_MIN_RX, (x1 - x0) / 2 + TROOP_RING_MARGIN_PX);
   return { cx: meta.feet[0], cy: meta.feet[1], rx, ry: rx * FACE_SQUASH };

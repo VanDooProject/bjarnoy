@@ -13,11 +13,11 @@ interface Internals {
   unitAtlas: UnitFigureAtlas | null;
   unitAtlasRequested: boolean;
   options: { mode: 'world' | 'settlement' };
-  troops: { ground: Container };
-  realmWashLayer: Container;
-  borderLayer: Container;
+  troops: { groundGrey: Container };
+  bogEdgeLayer: Container;
   terrainTop: { container: Container; active: Map<string, Sprite> };
-  topCache: { nodes: readonly Container[] };
+  groundCache: { nodes: readonly Container[] };
+  terrainBase: { container: Container };
   app: unknown;
   hoveredKey: string | null;
   hoveredArmyIds: string[];
@@ -68,9 +68,9 @@ const army = (stacks: { unit: string; count: number }[], extra: Partial<ArmyOver
 const standing = { x: 0, y: 0, interpolated: false, heading: null, hexes: [{ q: 0, r: 0 }], t: 0 };
 
 describe('HexMapRenderer troop figures', () => {
-  it('shades the troop pools with the top layers, between the borders and the tops', () => {
+  it('shades the greyed grounds with the ground layer, right over the hex grounds', () => {
     const { renderer } = setup();
-    expect(renderer.topCache.nodes).toEqual([renderer.realmWashLayer, renderer.borderLayer, renderer.troops.ground, renderer.terrainTop.container]);
+    expect(renderer.groundCache.nodes).toEqual([renderer.terrainBase.container, renderer.bogEdgeLayer, renderer.troops.groundGrey]);
   });
 
   it('draws a single-type army as its squad, the banner bearer only on the selected army', () => {

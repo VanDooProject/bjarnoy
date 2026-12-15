@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { TroopFigureLayer, type TroopFigureDraw } from './troopFigureLayer';
+import { TroopFigureLayer, type HexSprites, type TroopFigureDraw } from './troopFigureLayer';
 
-// jsdom has no 2D canvas; the shade's ellipse and keep textures only need one to be built.
+// jsdom has no 2D canvas; the grey circle's disc texture only needs one to be built.
 vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
   () =>
     ({
@@ -12,57 +12,98 @@ vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     }) as never,
 );
 
-const draw = (shade: number, ring: TroopFigureDraw['ring'] = { color: 0x3f7fe8, dashed: false }): TroopFigureDraw => ({
+const draw = (grey: number, ring: TroopFigureDraw['ring'] = { color: 0x3f7fe8, dashed: false }): TroopFigureDraw => ({
   id: 'a',
   x: 0,
   y: 0,
   figures: [{ texture: Texture.EMPTY, dx: 0, dy: 0 }],
   meta: { feet: [100, 186], box: [90, 150, 110, 190] },
   alpha: 1,
-  shade,
+  grey,
   hex: { q: 0, r: 0 },
-  poolHexes: [{ q: 0, r: 0 }],
   ring,
 });
 
+function hexSprites(): Required<Omit<HexSprites, 'overlay'>> {
+  const top = new Sprite();
+  top.position.set(-84, -120);
+  top.scale.set(0.84);
+  const base = new Sprite();
+  base.position.set(-84, -118);
+  return { top, base };
+}
+
+/** The parts the layer draws for its one army: [grey top, ring, figures...] in the top container, the greyed ground in `groundGrey`. */
+function parts(layer: TroopFigureLayer, top: Container) {
+  const root = top.children[0] as Container;
+  const greyTop = root.children[0] as Container;
+  const ground = layer.groundGrey.children[0] as Container | undefined;
+  return { root, greyTop, topCopy: greyTop.children[0] as Sprite, ring: root.children[1] as Graphics, ground };
+}
+
 describe('TroopFigureLayer', () => {
-  it("lays the shade over its hex's top at that top's alpha, so a faded top takes its shade with it", () => {
+  it("lays a grey copy of the hex's top over it, where the top draws, faded with that top", () => {
     const layer = new TroopFigureLayer(168, 97);
     const top = new Container();
-    const ownTop = new Sprite();
-    ownTop.alpha = 0.35;
-    layer.sync([draw(1)], top, () => 0, () => ownTop);
-    const root = top.children[0] as Container;
-    const overTop = root.children[0]!;
-    expect(overTop.visible).toBe(true);
-    expect(overTop.alpha).toBe(0.35);
-    ownTop.alpha = 1;
-    layer.sync([draw(1)], top, () => 0, () => ownTop);
-    expect(overTop.alpha).toBe(1);
+    const own = hexSprites();
+    own.top.alpha = 0.35;
+    layer.sync([draw(1)], top, () => 0, () => own);
+    const { greyTop, topCopy } = parts(layer, top);
+    expect(greyTop.visible).toBe(true);
+    expect(greyTop.filters).toHaveLength(1);
+    expect([topCopy.position.x, topCopy.position.y, topCopy.scale.x]).toEqual([-84, -120, 0.84]);
+    expect(greyTop.alpha).toBe(0.35);
+    own.top.alpha = 1;
+    layer.sync([draw(0.5)], top, () => 0, () => own);
+    expect(greyTop.alpha).toBe(0.5);
   });
 
-  it('draws no shade over the top of a hex that gives none', () => {
+  it("greys the hex's own ground in the ground layer, clipped to the hex's face", () => {
     const layer = new TroopFigureLayer(168, 97);
     const top = new Container();
-    layer.sync([draw(0)], top, () => 0, () => new Sprite());
-    expect((top.children[0] as Container).children[0]!.visible).toBe(false);
+    const own = hexSprites();
+    layer.sync([draw(1)], top, () => 0, () => own);
+    const { ground } = parts(layer, top);
+    expect(ground?.visible).toBe(true);
+    expect(ground?.mask).toBeInstanceOf(Graphics);
+    const greyGround = ground!.children[0] as Container;
+    expect(greyGround.filters).toHaveLength(1);
+    expect((greyGround.children[0] as Sprite).position.y).toBe(-118);
   });
 
-  it('draws the ground ring between the shade over the top and the figures, round their feet, redrawn only when it changes', () => {
+  it('draws no grey on a hex that gives none, and asks for no sprites there', () => {
     const layer = new TroopFigureLayer(168, 97);
     const top = new Container();
-    layer.sync([draw(0)], top, () => 0, () => undefined);
-    const root = top.children[0] as Container;
-    const ring = root.children[1] as Graphics;
+    const spritesAt = vi.fn(hexSprites);
+    layer.sync([draw(0)], top, () => 0, spritesAt);
+    expect(spritesAt).not.toHaveBeenCalled();
+    expect(parts(layer, top).greyTop.visible).toBe(false);
+    expect(layer.groundGrey.children).toHaveLength(0);
+  });
+
+  it('draws the ground ring between the grey top and the figures, round their feet, redrawn only when it changes', () => {
+    const layer = new TroopFigureLayer(168, 97);
+    const top = new Container();
+    layer.sync([draw(0)], top, () => 0, () => ({}));
+    const { root, ring } = parts(layer, top);
     expect(ring).toBeInstanceOf(Graphics);
     expect(root.children[2]).toBeInstanceOf(Sprite);
     // The feet (100, 186) land on the army's point (0, 0); the frame is scaled by 168 / 200.
     expect([ring.position.x, ring.position.y]).toEqual([0, 0]);
     expect(ring.scale.x).toBeCloseTo(0.84);
     const clear = vi.spyOn(ring, 'clear');
-    layer.sync([draw(0)], top, () => 0, () => undefined);
+    layer.sync([draw(0)], top, () => 0, () => ({}));
     expect(clear).not.toHaveBeenCalled();
-    layer.sync([draw(0, { color: 0x3f7fe8, dashed: true })], top, () => 0, () => undefined);
+    layer.sync([draw(0, { color: 0x3f7fe8, dashed: true })], top, () => 0, () => ({}));
     expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes an army's parts from both layers when it is gone", () => {
+    const layer = new TroopFigureLayer(168, 97);
+    const top = new Container();
+    layer.sync([draw(1)], top, () => 0, hexSprites);
+    layer.sync([], top, () => 0, hexSprites);
+    expect(top.children).toHaveLength(0);
+    expect(layer.groundGrey.children).toHaveLength(0);
   });
 });

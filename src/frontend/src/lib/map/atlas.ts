@@ -18,7 +18,7 @@
 // (playback/fps/pause per clip) alongside the frames Spritesheet already
 // understands — read directly off the raw manifest, not through Spritesheet.
 import { Assets, Spritesheet, Texture, type TextureSource } from 'pixi.js';
-import type { UnitFigureMeta } from './troopShade';
+import type { UnitFigureMeta } from './troopGrey';
 import {
   MANIFESTS,
   PAGE_NAME_RE,
@@ -35,7 +35,7 @@ export interface AtlasFrameMeta {
   layer: 'base' | 'top' | 'composite';
   /** Placement of one part of a multi-hex piece (peak mountains): see `AtlasGiantPlacement`. Absent on every ordinary frame. */
   giant?: AtlasGiantPlacement;
-  /** A `units` frame's figures, in its untrimmed 200 x 300 frame: what the ground shade is sized from (troopShade.ts). */
+  /** A `units` frame's figures, in its untrimmed 200 x 300 frame: what the grey spot and the ground ring are sized from (troopGrey.ts, troopRing.ts). */
   unit?: UnitFigureMeta;
 }
 

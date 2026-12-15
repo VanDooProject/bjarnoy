@@ -249,9 +249,9 @@ ground and top caches and keeps its own order):
 
 | Cache | Nodes | Slot | On when | Debug flag (Water debug panel) | Texture sampling |
 |---|---|---|---|---|---|
-| ground | `terrainBase`, bog edge fringe | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
+| ground | `terrainBase`, bog edge fringe, troop figures' greyed grounds | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
 | water | bog lake gust, sea mesh, river flow mesh | `water` | always | `waterCache`, "Cached water texture" | nearest |
-| top | `realmWash`, `borders`, troop figure ground pools, `terrainTop` (troop figures among its tops) | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
+| top | `realmWash`, `borders`, `terrainTop` (troop figures and their greyed tops among its tops) | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
 
 Between the ground and the water sits the hover outline; above the top cache the reach wash, mill reach, pinned highlight and build
 ghost stay live, as do the fog filter, the mist and the markers.
