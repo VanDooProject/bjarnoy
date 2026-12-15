@@ -87,7 +87,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown, true));
   z-index: 70;
 }
 .nested-dialog {
-  background: var(--panel-bg);
+  /* Solid: the map's labels (the realm badge) must not read through a dialog's text. */
+  background: var(--panel-bg-solid);
   border: 1px solid var(--panel-border);
   border-radius: 12px;
   padding: 18px;
