@@ -20,7 +20,8 @@ production build via `vite preview`, no backend — specs mock the API themselve
     authenticated session, before the page's first navigation — needed by
     anything that clicks HudNav's "World map" or "Leaderboards" links, both of
     which now require `auth.isAuthenticated`.
-  - `support/render.ts` — `waitForMapReady(page)`, `waitForRenderedFrames(page,
+  - `support/render.ts` — `waitForMapReady(page)`, `waitForBuildingArt(page)` (the
+    background building-art load is done, see its comment), `waitForRenderedFrames(page,
     frames?)`, `captureCanvas(page, box)` and `observeLongTasks(page)` /
     `longestTask(page)`. `captureCanvas` is how a spec takes a comparable frame
     of the map: `locator.screenshot()` waits out animation frames, which costs

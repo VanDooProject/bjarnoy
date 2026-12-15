@@ -21,6 +21,24 @@ export async function waitForMapReady(page: Page): Promise<void> {
 }
 
 /**
+ * Waits until the map's background building-art load is done (`getLoadState()` reaches `'ready'`).
+ *
+ * `waitForMapReady` resolves on terrain alone; the building atlases keep streaming in after it, and every page that
+ * arrives rebuilds the map and draws it again. On a software-rendered runner each of those draws holds the page's main
+ * thread for about a second (the canvas read-back), so a spec that reads the page in short polls while the art is
+ * still arriving can see a whole poll window pass without one `page.evaluate` coming back. Specs that measure DOM
+ * geometry with tight timeouts wait for this first.
+ */
+export async function waitForBuildingArt(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.__settlementRenderer().getLoadState().phase), {
+      message: 'the building art never finished loading',
+      timeout: 60_000,
+    })
+    .toBe('ready');
+}
+
+/**
  * Waits until the app is on the settlement route, with or without the camera hash (world mode, `#world...`, does not count).
  *
  * MapView writes the camera into the URL (`/settlement#q=61&r=-2&z=0.22`, see
@@ -45,8 +63,15 @@ export async function waitForSettlementRoute(page: Page): Promise<void> {
  * `requestAnimationFrame` wait counts browser frames the paced loop skips.
  * Two frames by default: the one that may already be under way when the
  * change landed, and one that started after it.
+ *
+ * Waits for the building art first (`waitForBuildingArt`). `waitForMapReady` resolves on terrain, and the art pages that
+ * stream in after it rebuild the map (level 1, every page that changes drawn art, the final full set). Those rebuild
+ * frames hold the page for seconds on a software-rendered runner, so a count started in that window can see a single
+ * frame in the whole 5 s poll (water-shader.spec.ts, right after `SettlementPage.found`). Once the art is in, the
+ * loop runs at its paced steady rate and two or three frames fit the poll.
  */
 export async function waitForRenderedFrames(page: Page, frames = 2): Promise<void> {
+  await waitForBuildingArt(page);
   const read = () =>
     page.evaluate(
       () => window.__settlementRenderer().renderedFrames,

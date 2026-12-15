@@ -392,7 +392,7 @@ export class WorldModel {
    * its towers (`Settlement.ClaimDiscsFor`'s satellite discs). Updated from
    * `applyServerSnapshot` (live mode) and `placeBuilding` (demo mode).
    */
-  private settlementTowers = new Map<string, { q: number; r: number; level: number }[]>();
+  private settlementTowers = new Map<string, { q: number; r: number; level: number; ownerId?: string }[]>();
   /**
    * The standing towers the server delivered per rival settlement (`applyRivalBuildings`). Kept apart from `settlementTowers` on
    * purpose: those feed the chain rule, vision and exploring, none of which a rival's towers take part in for the player. A
@@ -441,6 +441,11 @@ export class WorldModel {
    * (`wisdomFactor`, shorter builds) read. Updated alongside `settlementTowers`.
    */
   private settlementOdinLevels = new Map<string, number>();
+  /**
+   * The highest Odin Statue level among all buildings of the settlement read (a linked realm's oldest member lists every
+   * member's): what `wisdomFactor` reads, unchanged by the per-member Ravens above.
+   */
+  private realmOdinMaxLevels = new Map<string, number>();
   /** Settlements that are beach camps (a `beachcamp` building in the server's list): they see like a level-1 Longhouse. */
   private beachCampIds = new Set<string>();
   /** Rival settlements whose `beachcamp` the server delivered (`applyRivalBuildings`): they claim their own hex only. */
@@ -1807,7 +1812,7 @@ export class WorldModel {
       ...(this.settlementTowers.get(settlement.id) ?? []).filter((t) => realm.isTowerConnected(settlement.id, t)).map((t) => ({
         q: t.q,
         r: t.r,
-        radius: Math.max(0, t.level) + ravens,
+        radius: Math.max(0, t.level) + this.ravensRingsFor(t.ownerId ?? settlement.id),
       })),
     ];
   }
@@ -1822,9 +1827,18 @@ export class WorldModel {
     return ravensRings(this.odinLevel(settlementId));
   }
 
+  /**
+   * Odin's Ravens of the tower on `at`: its own member's, since a linked realm's oldest member lists every member's towers
+   * (`settlementTowers`) but each member's statue widens only its own towers.
+   */
+  towerRavensRings(settlementId: string, at: AxialCoord): number {
+    const tower = this.settlementTowers.get(settlementId)?.find((t) => t.q === at.q && t.r === at.r);
+    return this.ravensRingsFor(tower?.ownerId ?? settlementId);
+  }
+
   /** Odin's Wisdom: the multiplier on this settlement's build times (`wisdomBuildTimeFactor`). */
   wisdomFactor(settlementId: string): number {
-    return wisdomBuildTimeFactor(this.odinLevel(settlementId));
+    return wisdomBuildTimeFactor(Math.max(this.odinLevel(settlementId), this.realmOdinMaxLevels.get(settlementId) ?? 0));
   }
 
   /**
@@ -2020,7 +2034,7 @@ export class WorldModel {
       resources: Resources;
       rates: Resources;
       capacity: Resources;
-      buildings: { q: number; r: number; type: string; level: number; orientation?: string | null; outsideRealmSince?: string | null }[];
+      buildings: { q: number; r: number; type: string; level: number; orientation?: string | null; outsideRealmSince?: string | null; settlementId?: string | null }[];
       realm?: ReadonlyArray<{ settlementId: string; discs: readonly ClaimDisc[]; held?: ReadonlyArray<HexRun> }>;
     },
   ) {
@@ -2057,16 +2071,32 @@ export class WorldModel {
     const previousTowers = this.settlementTowers.get(settlementId) ?? [];
     const towers = snapshot.buildings
       .filter((b) => b.type === 'tower' && b.level >= 1)
-      .map((b) => ({ q: b.q, r: b.r, level: b.level }));
+      .map((b) => ({ q: b.q, r: b.r, level: b.level, ownerId: b.settlementId ?? settlementId }));
     const towersChanged =
       towers.length !== previousTowers.length ||
-      towers.some((t, i) => t.q !== previousTowers[i]?.q || t.r !== previousTowers[i]?.r || t.level !== previousTowers[i]?.level);
+      towers.some(
+        (t, i) => t.q !== previousTowers[i]?.q || t.r !== previousTowers[i]?.r || t.level !== previousTowers[i]?.level || t.ownerId !== previousTowers[i]?.ownerId,
+      );
     this.settlementTowers.set(settlementId, towers);
 
-    const previousOdin = this.odinLevel(settlementId);
-    const odin = snapshot.buildings.reduce((best, b) => (b.type === 'odinstatue' && b.level > best ? b.level : best), 0);
-    this.settlementOdinLevels.set(settlementId, odin);
-    const ravensChanged = ravensRings(odin) !== ravensRings(previousOdin);
+    // The statue counts for the member that owns it: the oldest member's read lists every member's buildings, and the server
+    // gives Ravens (and Wisdom) per member. A member with no statue in the list drops back to none.
+    // Only the members this read lists buildings for are reset: `realm` also holds unlinked settlements of the island.
+    const odinByMember = new Map<string, number>([[settlementId, 0]]);
+    for (const b of snapshot.buildings) if (b.settlementId) odinByMember.set(b.settlementId, odinByMember.get(b.settlementId) ?? 0);
+    let odinMax = 0;
+    for (const b of snapshot.buildings) {
+      if (b.type !== 'odinstatue') continue;
+      odinMax = Math.max(odinMax, b.level);
+      const owner = b.settlementId ?? settlementId;
+      if (b.level > (odinByMember.get(owner) ?? 0)) odinByMember.set(owner, b.level);
+    }
+    this.realmOdinMaxLevels.set(settlementId, odinMax);
+    let ravensChanged = false;
+    for (const [memberId, odin] of odinByMember) {
+      if (ravensRings(odin) !== ravensRings(this.odinLevel(memberId))) ravensChanged = true;
+      this.settlementOdinLevels.set(memberId, odin);
+    }
 
     const wasBeachCamp = this.beachCampIds.has(settlementId);
     const isBeachCamp = snapshot.buildings.some((b) => b.type === 'beachcamp' && b.level >= 1);
