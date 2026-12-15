@@ -6,6 +6,7 @@ import { WorldModel } from './WorldModel';
 import type { Tile } from './types';
 import { coordKey, type AxialCoord } from '../hex/coords';
 import type { TroopFigureDraw, UnitFigureAtlas } from './troopFigureLayer';
+import { GUILD_REALM_COLOR, OWN_REALM_COLOR } from './realmColours';
 
 /** The renderer's own path from an army to the figures it draws, and the top cache they are drawn in. */
 interface Internals {
@@ -94,6 +95,15 @@ describe('HexMapRenderer troop figures', () => {
       [-40, 6],
       [40, 6],
     ]);
+  });
+
+  it('rings an army in its owner colour, dashed while it marches', () => {
+    const { renderer } = setup();
+    const own = renderer.troopFigureOf(army([{ unit: 'spearman', count: 5 }], { selected: true }), standing);
+    expect(own?.ring).toEqual({ color: OWN_REALM_COLOR, dashed: false });
+    const guild = army([{ unit: 'spearman', count: 5 }], { foreign: true, color: GUILD_REALM_COLOR });
+    const marching = { ...standing, interpolated: true, heading: { x: 1, y: 0 }, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], t: 0 };
+    expect(renderer.troopFigureOf(guild, marching)?.ring).toEqual({ color: GUILD_REALM_COLOR, dashed: true });
   });
 
   it('keeps the marker for a fleet, with Simple troops on, and on the world map', () => {

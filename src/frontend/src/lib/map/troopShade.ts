@@ -31,6 +31,8 @@ const FRAME_W = 200;
 const FRAME_H = 300;
 const FACE_Y = 140;
 const FACE_H = 92;
+/** How much the top face squashes a circle on the ground: its height over its width. */
+export const FACE_SQUASH = FACE_H / FRAME_W;
 
 /** A unit frame's figures (`bjarnoy.unit` in the atlas manifest): their box and the mean of each pixel column's lowest figure pixel. */
 export interface UnitFigureMeta {
@@ -71,7 +73,7 @@ export interface ShadeEllipse {
 export function poolEllipse(meta: UnitFigureMeta): ShadeEllipse {
   const [x0, , x1] = meta.box;
   const rx = Math.min(100, Math.max(60, ((x1 - x0) / 2 + 5) * 2.7));
-  return { cx: meta.feet[0], cy: meta.feet[1], rx, ry: (rx * FACE_H) / FRAME_W };
+  return { cx: meta.feet[0], cy: meta.feet[1], rx, ry: rx * FACE_SQUASH };
 }
 
 /** The backdrop round the whole squad, feet to banner tops: 1.5 x its half-width and 1.3 x its half-height, plus 8 px. */

@@ -4,8 +4,8 @@
 // - `ground`: the pool layer, one container between the borders and `terrainTop` in the top layer cache (HexMapRenderer's `topCache`,
 //   so over the hex grounds and the water), clipped to the land hexes' top faces round the squads;
 // - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): the pool and backdrop again over that hex's own
-//   top (masked by the top's alpha and faded with the top, the backdrop also by `backdropKeep`), then the figures. So a building
-//   or a tree in front of the squad covers it, as it covers any other part of the hex behind it.
+//   top (masked by the top's alpha and faded with the top, the backdrop also by `backdropKeep`), the ground ring (troopRing.ts),
+//   then the figures. So a building or a tree in front of the squad covers it, as it covers any other part of the hex behind it.
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { loadAtlasCategory } from './atlas';
@@ -22,6 +22,7 @@ import {
   type ShadeEllipse,
   type UnitFigureMeta,
 } from './troopShade';
+import { TROOP_RING_ALPHA, TROOP_RING_WIDTH_PX, ellipseDashes, ringEllipse } from './troopRing';
 
 /** Above the hex's own top (0), its animation overlay (+0.5) and its front border edges (+0.6); below the next hex's top (+1). */
 export const TROOP_Z = 0.7;
@@ -49,6 +50,8 @@ export interface TroopFigureDraw {
   hex: AxialCoord;
   /** The land hexes its ground pool may fall on: its hexes and their neighbours, sea and lake left out. */
   poolHexes: readonly AxialCoord[];
+  /** The ground ring: the owner colour, dashed while the army marches. */
+  ring: { color: number; dashed: boolean };
 }
 
 /** The unit figure art: one frame per unit file, camera, squad tier and plain/banner pass (unitFigures.ts `unitFrameName`). */
@@ -76,6 +79,9 @@ interface Entry {
   backWrap: Container;
   keepMask: Sprite;
   backdrop: Sprite;
+  ring: Graphics;
+  /** What `ring` was last drawn as (size, colour, dashes): it is redrawn only when that changes. */
+  ringKey: string;
   figures: Sprite[];
 }
 
@@ -93,6 +99,20 @@ function alphaTexture(alpha: Uint8ClampedArray, w: number, h: number): Texture {
   }
   ctx.putImageData(image, 0, 0);
   return Texture.from(canvas);
+}
+
+/** Draws the ground ring `e` round (0, 0) in frame px: one ellipse, or its dashes. */
+function drawRing(g: Graphics, e: ShadeEllipse, style: TroopFigureDraw['ring']) {
+  g.clear();
+  if (style.dashed) {
+    for (const line of ellipseDashes(e.rx, e.ry)) {
+      g.moveTo(line[0]![0], line[0]![1]);
+      for (const [x, y] of line.slice(1)) g.lineTo(x, y);
+    }
+  } else {
+    g.ellipse(0, 0, e.rx, e.ry);
+  }
+  g.stroke({ width: TROOP_RING_WIDTH_PX, color: style.color, alpha: TROOP_RING_ALPHA, cap: 'round' });
 }
 
 export class TroopFigureLayer {
@@ -179,6 +199,16 @@ export class TroopFigureLayer {
         sprite.alpha = d.alpha;
       });
 
+      const ring = ringEllipse(d.meta);
+      const ringKey = `${ring.rx.toFixed(1)},${ring.ry.toFixed(1)},${d.ring.color},${d.ring.dashed}`;
+      if (ringKey !== e.ringKey) {
+        e.ringKey = ringKey;
+        drawRing(e.ring, ring, d.ring);
+      }
+      e.ring.scale.set(s);
+      e.ring.position.set(d.x + (ring.cx - UNIT_ANCHOR.x) * s, d.y + (ring.cy - UNIT_ANCHOR.y) * s);
+      e.ring.alpha = d.alpha;
+
       const pool = poolEllipse(d.meta);
       const ownTop = d.shade > 0 ? topSpriteAt(d.hex) : undefined;
       e.overTop.visible = !!ownTop;
@@ -248,9 +278,10 @@ export class TroopFigureLayer {
     backWrap.setMask({ mask: keepMask, channel: 'alpha' });
     overTop.addChild(topPool, backWrap, topMask);
     overTop.setMask({ mask: topMask, channel: 'alpha' });
-    root.addChild(overTop);
+    const ring = new Graphics();
+    root.addChild(overTop, ring);
     root.label = 'troopFigure';
-    return { root, overTop, topMask, topPool, backWrap, keepMask, backdrop, figures: [] };
+    return { root, overTop, topMask, topPool, backWrap, keepMask, backdrop, ring, ringKey: '', figures: [] };
   }
 
   /** Removes every army's parts (the setting switched to simple troops, or the view left the settlement mode). */

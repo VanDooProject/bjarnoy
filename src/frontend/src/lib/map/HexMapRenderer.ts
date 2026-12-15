@@ -150,7 +150,7 @@ import { prefersReducedMotion } from '../motion';
 import { antialiasPreference } from '../perf/antialiasPreference';
 import { advanceClipFrame, clipTimingOf, phasedStart, sharedClockPlayback, swayPeriodOffset } from './clipPlayback';
 import { hash2 } from './worldGenerator';
-import { realmColor, RIVAL_REALM_COLOR } from './realmColours';
+import { OWN_REALM_COLOR, realmColor, RIVAL_REALM_COLOR } from './realmColours';
 import { badgeScreenRect, MapLabelOverlay } from './mapLabelOverlay';
 
 export type RenderMode = 'world' | 'settlement';
@@ -835,6 +835,11 @@ export function armyVisionEntryOf(
 export function armyMarkerColor(army: ArmyOverlayMarker): number {
   if (army.foreign) return army.color ?? RIVAL_REALM_COLOR;
   return army.selected ? GOLD : army.returning ? RETURNING_COLOR : ROUTE_COLOR;
+}
+
+/** The owner colour of an army (realmColours.ts): the ground ring under its troop figures. */
+export function armyOwnerColor(army: ArmyOverlayMarker): number {
+  return army.foreign ? (army.color ?? RIVAL_REALM_COLOR) : OWN_REALM_COLOR;
 }
 
 /** Issue #93: what an army is being sent *at*, marked on the target settlement's own hex. */
@@ -7878,7 +7883,8 @@ export class HexMapRenderer {
    * How `army` is drawn as 3D figures this frame (docs/design/ship-movement.md §4), or null for the flag or ship marker: the world map,
    * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. A squad of its one land
    * unit type, or one figure of each of its three biggest stacks in a triangle (`armyFigures`), facing its direction of march; only the
-   * selected army's biggest stack carries the banner bearer.
+   * selected army's biggest stack carries the banner bearer. A ring on the ground in the owner colour marks whose it is, dashed while
+   * it marches.
    * On a building hex the army stands at the front spot, on a building or forest hex it gets the ground shade; on the march both
    * blend from one end of the leg to the other.
    */
@@ -7917,6 +7923,7 @@ export class HexMapRenderer {
       shade: blend.shade,
       hex: point.t >= 0.5 ? to : from,
       poolHexes: [...poolHexes.values()],
+      ring: { color: armyOwnerColor(army), dashed: point.heading !== null },
     };
   }
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { Container, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { TroopFigureLayer, type TroopFigureDraw } from './troopFigureLayer';
 
 // jsdom has no 2D canvas; the shade's ellipse and keep textures only need one to be built.
@@ -12,7 +12,7 @@ vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     }) as never,
 );
 
-const draw = (shade: number): TroopFigureDraw => ({
+const draw = (shade: number, ring: TroopFigureDraw['ring'] = { color: 0x3f7fe8, dashed: false }): TroopFigureDraw => ({
   id: 'a',
   x: 0,
   y: 0,
@@ -22,6 +22,7 @@ const draw = (shade: number): TroopFigureDraw => ({
   shade,
   hex: { q: 0, r: 0 },
   poolHexes: [{ q: 0, r: 0 }],
+  ring,
 });
 
 describe('TroopFigureLayer', () => {
@@ -45,5 +46,23 @@ describe('TroopFigureLayer', () => {
     const top = new Container();
     layer.sync([draw(0)], top, () => 0, () => new Sprite());
     expect((top.children[0] as Container).children[0]!.visible).toBe(false);
+  });
+
+  it('draws the ground ring between the shade over the top and the figures, round their feet, redrawn only when it changes', () => {
+    const layer = new TroopFigureLayer(168, 97);
+    const top = new Container();
+    layer.sync([draw(0)], top, () => 0, () => undefined);
+    const root = top.children[0] as Container;
+    const ring = root.children[1] as Graphics;
+    expect(ring).toBeInstanceOf(Graphics);
+    expect(root.children[2]).toBeInstanceOf(Sprite);
+    // The feet (100, 186) land on the army's point (0, 0); the frame is scaled by 168 / 200.
+    expect([ring.position.x, ring.position.y]).toEqual([0, 0]);
+    expect(ring.scale.x).toBeCloseTo(0.84);
+    const clear = vi.spyOn(ring, 'clear');
+    layer.sync([draw(0)], top, () => 0, () => undefined);
+    expect(clear).not.toHaveBeenCalled();
+    layer.sync([draw(0, { color: 0x3f7fe8, dashed: true })], top, () => 0, () => undefined);
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 });
