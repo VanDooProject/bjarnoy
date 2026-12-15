@@ -429,6 +429,25 @@ internal static class WorldModel
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<HorgrEntity>(horgr =>
+        {
+            horgr.ToTable("horgrs");
+            horgr.HasKey(h => h.Id);
+            horgr.Property(h => h.Id).ValueGeneratedNever();
+            horgr.Property(h => h.Rune).HasConversion<string>().HasMaxLength(16);
+            horgr.Property(h => h.State).HasConversion<string>().HasMaxLength(16);
+            horgr.HasIndex(h => new { h.WorldId, h.Q, h.R }).IsUnique();
+            horgr.HasIndex(h => new { h.WorldId, h.IslandId });
+            horgr.HasOne(h => h.World)
+                .WithMany()
+                .HasForeignKey(h => h.WorldId)
+                .OnDelete(DeleteBehavior.Cascade);
+            horgr.HasOne(h => h.Island)
+                .WithMany()
+                .HasForeignKey(h => h.IslandId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<CampReportEntity>(report =>
         {
             report.ToTable("camp_reports");
