@@ -441,6 +441,11 @@ export class WorldModel {
    * (`wisdomFactor`, shorter builds) read. Updated alongside `settlementTowers`.
    */
   private settlementOdinLevels = new Map<string, number>();
+  /**
+   * The highest Odin Statue level among all buildings of the settlement read (a linked realm's oldest member lists every
+   * member's): what `wisdomFactor` reads, unchanged by the per-member Ravens above.
+   */
+  private realmOdinMaxLevels = new Map<string, number>();
   /** Settlements that are beach camps (a `beachcamp` building in the server's list): they see like a level-1 Longhouse. */
   private beachCampIds = new Set<string>();
   /** Rival settlements whose `beachcamp` the server delivered (`applyRivalBuildings`): they claim their own hex only. */
@@ -1833,7 +1838,7 @@ export class WorldModel {
 
   /** Odin's Wisdom: the multiplier on this settlement's build times (`wisdomBuildTimeFactor`). */
   wisdomFactor(settlementId: string): number {
-    return wisdomBuildTimeFactor(this.odinLevel(settlementId));
+    return wisdomBuildTimeFactor(Math.max(this.odinLevel(settlementId), this.realmOdinMaxLevels.get(settlementId) ?? 0));
   }
 
   /**
@@ -2076,13 +2081,17 @@ export class WorldModel {
 
     // The statue counts for the member that owns it: the oldest member's read lists every member's buildings, and the server
     // gives Ravens (and Wisdom) per member. A member with no statue in the list drops back to none.
+    // Only the members this read lists buildings for are reset: `realm` also holds unlinked settlements of the island.
     const odinByMember = new Map<string, number>([[settlementId, 0]]);
-    for (const m of snapshot.realm ?? []) odinByMember.set(m.settlementId, 0);
+    for (const b of snapshot.buildings) if (b.settlementId) odinByMember.set(b.settlementId, odinByMember.get(b.settlementId) ?? 0);
+    let odinMax = 0;
     for (const b of snapshot.buildings) {
       if (b.type !== 'odinstatue') continue;
+      odinMax = Math.max(odinMax, b.level);
       const owner = b.settlementId ?? settlementId;
       if (b.level > (odinByMember.get(owner) ?? 0)) odinByMember.set(owner, b.level);
     }
+    this.realmOdinMaxLevels.set(settlementId, odinMax);
     let ravensChanged = false;
     for (const [memberId, odin] of odinByMember) {
       if (ravensRings(odin) !== ravensRings(this.odinLevel(memberId))) ravensChanged = true;

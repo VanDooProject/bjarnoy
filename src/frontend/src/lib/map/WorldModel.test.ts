@@ -3284,7 +3284,8 @@ describe('WorldModel server-resolved realm', () => {
       apply([{ ...along(8), type: 'odinstatue', level: 3, settlementId: b.id }]);
       expect(model.ravensRingsFor(b.id)).toBe(6);
       expect(model.ravensRingsFor(a.id)).toBe(0);
-      expect(model.wisdomFactor(a.id)).toBe(1);
+      // Wisdom keeps reading the whole read's highest statue (not changed here).
+      expect(model.wisdomFactor(a.id)).toBeCloseTo(0.94, 9);
     });
 
     it("adds the oldest member's own statue to its own discs only, not to a newer member's tower", () => {
@@ -3297,7 +3298,6 @@ describe('WorldModel server-resolved realm', () => {
       expect(model.ravensRingsFor(a.id)).toBe(6);
       const radiusAt = (at: { q: number; r: number }) =>
         model.visionDiscsFor(a).find((d) => d.q === at.q && d.r === at.r)?.radius;
-      console.log("DISCS", JSON.stringify(model.visionDiscsFor(a)), model.isTowerConnected(a.id, along(8)), model.isTowerConnected(a.id, along(1)));
       expect(radiusAt(along(1))).toBe(2 + 6);
       expect(radiusAt(along(8))).toBe(2);
     });
@@ -3315,7 +3315,8 @@ describe('WorldModel server-resolved realm', () => {
     it('drops a member\'s Ravens once its statue is gone from the list', () => {
       const { model, b, along, apply } = linked();
       apply([{ ...along(8), type: 'odinstatue', level: 3, settlementId: b.id }]);
-      apply([]);
+      // Every member's longhouse is in the read, so the member is still listed once its statue is gone.
+      apply([{ ...along(9), type: 'longhouse', level: 2, settlementId: b.id }]);
       expect(model.ravensRingsFor(b.id)).toBe(0);
     });
 
