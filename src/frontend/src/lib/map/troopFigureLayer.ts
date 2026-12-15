@@ -1,8 +1,8 @@
 // The 3D troop figures on the settlement map and the ground shade under them (troopShade.ts has the shapes and the why). Two
 // parts, each placed by HexMapRenderer:
 //
-// - `ground`: the pool layer, one container in the world stack between the hex grounds and `terrainTop`, clipped to the land
-//   hexes' top faces round the squads;
+// - `ground`: the pool layer, one container between the borders and `terrainTop` in the top layer cache (HexMapRenderer's `topCache`,
+//   so over the hex grounds and the water), clipped to the land hexes' top faces round the squads;
 // - per army, one container inside `terrainTop` at its hex's depth (+`TROOP_Z`): the pool and backdrop again over that hex's own
 //   top (masked by the top's alpha, the backdrop also by `backdropKeep`), then the figures. So a building or a tree in front of
 //   the squad covers it, as it covers any other part of the hex behind it.
