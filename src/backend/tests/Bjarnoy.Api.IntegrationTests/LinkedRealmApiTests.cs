@@ -220,6 +220,9 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
         // Both members' buildings and both members' orders (one booked on each).
         Assert.Contains(oldest.Buildings, b => b.Q == scene.OldestCentre.Q && b.R == scene.OldestCentre.R && b.Type == "longhouse");
         Assert.Contains(oldest.Buildings, b => b.Q == scene.NewestCentre.Q && b.R == scene.NewestCentre.R && b.Type == "longhouse");
+        // Each building names the member it belongs to: the client files Odin's Ravens and the like per member, not under the oldest.
+        Assert.Equal(scene.Oldest, oldest.Buildings.Single(b => b.Q == scene.OldestCentre.Q && b.R == scene.OldestCentre.R).SettlementId);
+        Assert.Equal(scene.Newest, oldest.Buildings.Single(b => b.Q == scene.NewestCentre.Q && b.R == scene.NewestCentre.R).SettlementId);
         Assert.Equal(2, oldest.Queue.Count);
         Assert.Contains(oldest.Queue, o => o.Q == newestHex.Q && o.R == newestHex.R);
         Assert.Contains(oldest.Queue, o => o.Q == oldestHex.Q && o.R == oldestHex.R);

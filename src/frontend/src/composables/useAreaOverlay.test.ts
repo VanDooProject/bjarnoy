@@ -27,7 +27,7 @@ function setup() {
     (q, r) => (q === 4 && r === 3 ? { q, r, terrain: 'grass', ownerId: 'mine', buildingType: 'lumberjack', buildingLevel: 2 } : { q, r, terrain: 'grass' }) as Tile,
   );
   vi.spyOn(world.model, 'isTowerConnected').mockImplementation(() => connected.value);
-  vi.spyOn(world.model, 'ravensRingsFor').mockReturnValue(2);
+  vi.spyOn(world.model, 'towerRavensRings').mockReturnValue(2);
   const renderer = { setAreaOverlay: vi.fn(), setMillSources: vi.fn() };
   const coord = ref<AxialCoord | null>(null);
   const tile = ref<Tile | null>(null);

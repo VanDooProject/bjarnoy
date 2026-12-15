@@ -3253,6 +3253,79 @@ describe('WorldModel server-resolved realm', () => {
     return { model, a, b, at, along, snap, owner, landOnlyIn };
   };
 
+  // The oldest member's read lists every member's buildings; `settlementId` says whose each one is. The server gives Ravens per member
+  // (`RealmSight`: a member's own statue widens its own claim disc and its own towers), so the client must not pool them under the oldest.
+  describe('per-member Odin Statue in a linked realm', () => {
+    const linked = () => {
+      const ctx = setup();
+      const { a, b, at, along } = ctx;
+      // The server lists each member's claim discs, a connected tower's own disc included: that is what makes a tower connected.
+      // A's far tower disc reaches into B's home disc, so the two members form one connected realm.
+      const aDiscs = [{ ...at, radius: 3 }, { ...along(1), radius: 2 }, { ...along(5), radius: 2 }];
+      const bDiscs = [{ ...along(9), radius: 3 }, { ...along(8), radius: 2 }];
+      const realm = [
+        { settlementId: a.id, discs: aDiscs, held: runsOf(hexesOfDiscs(aDiscs)) },
+        { settlementId: b.id, discs: bDiscs, held: runsOf(hexesOfDiscs(bDiscs)) },
+      ];
+      const apply = (buildings: { q: number; r: number; type: string; level: number; settlementId?: string }[]) =>
+        ctx.model.applyServerSnapshot(a.id, {
+          level: a.level,
+          resources: a.resources,
+          rates: a.rates,
+          capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+          buildings,
+          realm,
+        });
+      return { ...ctx, apply };
+    };
+
+    it("gives Ravens to the member that owns the statue, not to the oldest member", () => {
+      const { model, a, b, along, apply } = linked();
+      apply([{ ...along(8), type: 'odinstatue', level: 3, settlementId: b.id }]);
+      expect(model.ravensRingsFor(b.id)).toBe(6);
+      expect(model.ravensRingsFor(a.id)).toBe(0);
+      expect(model.wisdomFactor(a.id)).toBe(1);
+    });
+
+    it("adds the oldest member's own statue to its own discs only, not to a newer member's tower", () => {
+      const { model, a, b, along, apply } = linked();
+      apply([
+        { ...along(8), type: 'tower', level: 2, settlementId: b.id },
+        { ...along(2), type: 'odinstatue', level: 3, settlementId: a.id },
+        { ...along(1), type: 'tower', level: 2, settlementId: a.id },
+      ]);
+      expect(model.ravensRingsFor(a.id)).toBe(6);
+      const radiusAt = (at: { q: number; r: number }) =>
+        model.visionDiscsFor(a).find((d) => d.q === at.q && d.r === at.r)?.radius;
+      console.log("DISCS", JSON.stringify(model.visionDiscsFor(a)), model.isTowerConnected(a.id, along(8)), model.isTowerConnected(a.id, along(1)));
+      expect(radiusAt(along(1))).toBe(2 + 6);
+      expect(radiusAt(along(8))).toBe(2);
+    });
+
+    it("widens a newer member's tower by that member's own statue", () => {
+      const { model, a, b, along, apply } = linked();
+      apply([
+        { ...along(8), type: 'tower', level: 2, settlementId: b.id },
+        { ...along(10), type: 'odinstatue', level: 1, settlementId: b.id },
+      ]);
+      expect(model.visionDiscsFor(a).find((d) => d.q === along(8).q && d.r === along(8).r)?.radius).toBe(2 + 2);
+      expect(model.towerRavensRings(a.id, along(8))).toBe(2);
+    });
+
+    it('drops a member\'s Ravens once its statue is gone from the list', () => {
+      const { model, b, along, apply } = linked();
+      apply([{ ...along(8), type: 'odinstatue', level: 3, settlementId: b.id }]);
+      apply([]);
+      expect(model.ravensRingsFor(b.id)).toBe(0);
+    });
+
+    it('still counts every member\'s shrine against the realm\'s one shrine (the server\'s rule)', () => {
+      const { model, a, b, along, apply } = linked();
+      apply([{ ...along(8), type: 'shrineofthor', level: 1, settlementId: b.id }]);
+      expect(model.shrineCoords(a.id)).toEqual([{ q: along(8).q, r: along(8).r }]);
+    });
+  });
+
   it("claims a tower's ground for A when the server lists the tower's disc, and releases it once the realm drops it", () => {
     const { a, at, along, snap, owner, landOnlyIn } = setup();
     const home = { ...at, radius: 3 };
