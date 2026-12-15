@@ -10,6 +10,7 @@
 import { onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
+import { mapStatusLoadingShown } from '../../composables/useMapStatusLoading';
 import type { MapLoadState } from '../../lib/map/HexMapRenderer';
 import { prefersReducedMotion } from '../../lib/motion';
 
@@ -72,15 +73,18 @@ onUnmounted(clearFadeTimer);
     role="status"
     aria-live="polite"
   >
-    <div v-if="lastPhase === 'terrain'" class="overlay">
-      <svg class="hex hex--pulse" viewBox="0 0 100 100" aria-hidden="true">
-        <polygon points="50,4 93,27 93,73 50,96 7,73 7,27" />
-      </svg>
-      <p class="label">{{ t('hud.mapLoading.terrain') }}</p>
-      <div v-if="state.progress !== undefined" class="progress-track">
-        <div class="progress-fill" :style="{ width: `${Math.round(state.progress * 100)}%` }" />
+    <!-- One loading message at a time: a MapStatusOverlay step ("Lifting the fog…") wins over this one. -->
+    <template v-if="lastPhase === 'terrain'">
+      <div v-if="!mapStatusLoadingShown" class="overlay">
+        <svg class="hex hex--pulse" viewBox="0 0 100 100" aria-hidden="true">
+          <polygon points="50,4 93,27 93,73 50,96 7,73 7,27" />
+        </svg>
+        <p class="label">{{ t('hud.mapLoading.terrain') }}</p>
+        <div v-if="state.progress !== undefined" class="progress-track">
+          <div class="progress-fill" :style="{ width: `${Math.round(state.progress * 100)}%` }" />
+        </div>
       </div>
-    </div>
+    </template>
     <div v-else class="top-bar">
       <div class="top-bar-sweep" aria-hidden="true" />
       <span class="visually-hidden">{{ t('hud.mapLoading.buildings') }}</span>

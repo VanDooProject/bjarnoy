@@ -2,6 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import MapLoadingIndicator from './MapLoadingIndicator.vue';
+import MapStatusOverlay from './MapStatusOverlay.vue';
+import { defineComponent } from 'vue';
+import { __resetPhoneLayersForTest, usePhoneLayer } from '../../composables/usePhoneLayer';
+import { HUD_COMPACT_QUERY } from '../../lib/breakpoints';
 import type { MapLoadState } from '../../lib/map/HexMapRenderer';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
@@ -18,6 +22,11 @@ function stubReducedMotion(matches: boolean) {
       removeEventListener: () => {},
     }),
   );
+}
+
+/** Whether the centred 'terrain' overlay is rendered. */
+function terrainOverlayShown(wrapper: ReturnType<typeof mountIndicator>): boolean {
+  return wrapper.find('.overlay').exists();
 }
 
 function mountIndicator(state: MapLoadState) {
@@ -98,5 +107,66 @@ describe('MapLoadingIndicator', () => {
     // The label is still shown — only the motion is suppressed.
     expect(wrapper.text()).toContain(enHud.mapLoading.terrain);
     wrapper.unmount();
+  });
+
+  it("leaves its centred 'terrain' overlay out while a MapStatusOverlay shows a step, so only one loading message is up", async () => {
+    stubReducedMotion(false);
+    const i18n = createTestI18n({ hud: enHud });
+    const indicator = mountIndicator({ phase: 'terrain', progress: 0.3 });
+    const status = mount(MapStatusOverlay, {
+      props: { step: enHud.mapStatus.revealingMap, error: null },
+      global: { plugins: [i18n] },
+    });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(false);
+    expect(status.text()).toContain(enHud.mapStatus.revealingMap);
+
+    // Fog mask arrived, terrain art still loading: the terrain overlay comes back.
+    await status.setProps({ step: null });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+    expect(indicator.text()).toContain(enHud.mapLoading.terrain);
+
+    // An error card is not a loading step: it doesn't hide the terrain overlay either.
+    await status.setProps({ error: new Error('boom') });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+
+    // Unmounting the status overlay while it shows a step releases the terrain overlay too.
+    await status.setProps({ step: enHud.mapStatus.revealingMap, error: null });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(false);
+    status.unmount();
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+    indicator.unmount();
+  });
+
+  it('keeps its terrain overlay while a phone layer hides the MapStatusOverlay step, so a loading message stays up', async () => {
+    __resetPhoneLayersForTest();
+    // A phone viewport (compact HUD), no reduced motion.
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({ matches: query === HUD_COMPACT_QUERY, addEventListener: () => {}, removeEventListener: () => {} })),
+    );
+    const i18n = createTestI18n({ hud: enHud });
+    const indicator = mountIndicator({ phase: 'terrain' });
+    const status = mount(MapStatusOverlay, {
+      props: { step: enHud.mapStatus.revealingMap, error: null },
+      global: { plugins: [i18n] },
+    });
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(false);
+
+    const layer = mount(defineComponent({ setup: () => usePhoneLayer(true), template: '<div />' }));
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(true);
+
+    layer.unmount();
+    await indicator.vm.$nextTick();
+    expect(terrainOverlayShown(indicator)).toBe(false);
+    status.unmount();
+    indicator.unmount();
+    __resetPhoneLayersForTest();
   });
 });

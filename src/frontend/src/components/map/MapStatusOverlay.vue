@@ -6,6 +6,7 @@
 // part (which call, which status) comes from describeLoadError and is not
 // translated, only the title and retry button are.
 import { useHiddenUnderPhoneLayer, vPhoneHidden } from "../../composables/usePhoneLayer";
+import { useMapStatusLoading } from "../../composables/useMapStatusLoading";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { MessageSchema } from "../../i18n/schema";
@@ -31,6 +32,9 @@ const hasError = computed(
 const state = computed<"error" | "loading" | null>(() =>
   hasError.value ? "error" : props.step ? "loading" : null,
 );
+// MapLoadingIndicator's centred "Loading map…" overlay steps aside while this
+// shows a step — not while a phone layer hides it, or no loading message would be up.
+useMapStatusLoading(() => state.value === "loading" && !hudHidden.value);
 const described = computed(() =>
   hasError.value ? describeLoadError(props.error) : null,
 );
