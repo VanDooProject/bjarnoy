@@ -478,7 +478,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
   // at most 4 springs per delta: a delta that drains more gets a new outlet next to its springs and the island is traced
   // again (bounded; every round is one field build and the walks)
   const extra: number[] = [];
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < 10; round++) {
     for (const l of lakes) l.role = 'still';
     const field = drainageField(isl, beach, bog, p, springs, extra);
     const { dist, step } = field;
@@ -700,7 +700,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
       let bestD = Infinity;
       for (let i = 0; i < isl.tiles.length; i++) {
         if (!isl.coastal[i] || isl.terrain[i] === 'mountain' || field.outlets.includes(i)) continue;
-        if (field.outlets.some((o) => hexDist(isl.tiles[i]!, isl.tiles[o]!) < 6)) continue;
+        if (field.outlets.some((o) => hexDist(isl.tiles[i]!, isl.tiles[o]!) < 4)) continue;
         const t = isl.tiles[i]!;
         const dq = t.q - cq;
         const dr = t.r - cr;

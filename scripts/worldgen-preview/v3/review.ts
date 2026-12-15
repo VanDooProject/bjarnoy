@@ -15,12 +15,11 @@ function opt(name: string, fallback: string): string {
 }
 
 const VARIANTS: { id: string; label: string; note: string; params: Partial<V3Params> }[] = [
-  { id: 'a', label: 'V3 A: lake pull 30', note: 'round 2 B meanders (28 over 5–10 steps, valley noise 9) plus lake pull 30, at most 4 springs per delta', params: {} },
-  { id: 'b', label: 'V3 B: lake pull 15', note: 'weak pull: rivers detour only to lakes right beside them', params: { lakePull: 15 } },
-  { id: 'c', label: 'V3 C: lake pull 60', note: 'strong pull: rivers detour far to reach a lake', params: { lakePull: 60 } },
-  { id: 'd', label: 'V3 D: pull 30, denser bogs', note: 'cells 16, moss radius 3', params: { cellSpacing: 16, mossRadius: 3 } },
-  { id: 'e', label: 'V3 E: pull 30, sparse big bogs', note: 'cells 30, moss radius 6', params: { cellSpacing: 30, mossRadius: 6 } },
-  { id: 'f', label: 'V3 F: no pull (round 2 B)', note: 'lake pull 0 for comparison', params: { lakePull: 0 } },
+  { id: 'a', label: 'V3 A: 2× springs, cells 16', note: 'one spring per 250 land hexes (max 48, spacing 6), bog cells 16, lake pull 30', params: { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16 } },
+  { id: 'b', label: 'V3 B: 2× springs, cells 12', note: 'as A, bog cells 12', params: { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 12, mossRadius: 2, cellTries: 16 } },
+  { id: 'c', label: 'V3 C: 3× springs, cells 16', note: 'one spring per 170 land hexes (max 72, spacing 5), bog cells 16', params: { tilesPerSpring: 170, maxSprings: 72, springSpacing: 5, cellSpacing: 16, mossRadius: 3, cellTries: 16 } },
+  { id: 'd', label: 'V3 D: as A, lake pull 60', note: 'stronger pull toward the lakes', params: { tilesPerSpring: 250, maxSprings: 48, springSpacing: 6, cellSpacing: 16, mossRadius: 3, cellTries: 16, lakePull: 60 } },
+  { id: 'r3', label: 'Round 3 A (for comparison)', note: 'one spring per 500 land hexes, cells 22, lake pull 30', params: {} },
 ];
 
 interface PanelOut {
