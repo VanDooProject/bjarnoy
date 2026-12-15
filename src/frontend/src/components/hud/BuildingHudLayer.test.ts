@@ -83,6 +83,11 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     constructionDialList: [] as ConstructionDial[],
     // The markers playing the blocked-upgrade animation; a test replaces the array, like the renderer does.
     blockedMarkerList: [] as BlockedMarker[],
+    // Told when an order, a refusal or a blocked quick upgrade replaced one of the two lists; a test calls it like the renderer does.
+    hudListObserver: null as (() => void) | null,
+    setHudListObserver(fn: (() => void) | null) {
+      this.hudListObserver = fn;
+    },
     ...overrides,
   };
   return renderer as BuildingHudRenderer & {
@@ -98,6 +103,7 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     badgeCovered: boolean;
     constructionDialList: ConstructionDial[];
     blockedMarkerList: BlockedMarker[];
+    hudListObserver: (() => void) | null;
   };
 }
 
@@ -205,18 +211,22 @@ describe('BuildingHudLayer', () => {
     expect(frames).toEqual([]);
   });
 
-  it('hands the frame observer to a renderer it is given later and lets go of the old one', async () => {
+  it('hands the frame and list observers to a renderer it is given later and lets go of the old one', async () => {
     seedBuildings();
     const first = fakeRenderer();
     wrapper = mountLayer(first);
     expect(first.frameObserver).toBeTypeOf('function');
+    expect(first.hudListObserver).toBeTypeOf('function');
     const second = fakeRenderer();
     await wrapper.setProps({ renderer: second });
     expect(first.frameObserver).toBeNull();
+    expect(first.hudListObserver).toBeNull();
     expect(second.frameObserver).toBeTypeOf('function');
+    expect(second.hudListObserver).toBeTypeOf('function');
     wrapper.unmount();
     wrapper = undefined;
     expect(second.frameObserver).toBeNull();
+    expect(second.hudListObserver).toBeNull();
   });
 
   it('tells the renderer to hide the settlement badges while building info is on, and to bring them back when it goes off', async () => {
@@ -863,6 +873,27 @@ describe('BuildingHudLayer', () => {
       expect(wrapper.get('[data-coord="3,0"] .hud-dial').attributes('data-refused')).toBeDefined();
       expect(wrapper.find('[data-coord="3,0"] .hud-dial__glyph--wait').exists()).toBe(true);
       expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(false);
+    });
+
+    // Regression (quick-upgrade.spec.ts flake): the layer took the flash over only in the next map frame. With the loop paced
+    // (framePacing.ts) that frame came about a second later, so the 1.5 s refusal, timed from the click, played cut short or not
+    // at all. The renderer's list observer hands it over at once.
+    it('starts the refusal as soon as the renderer reports the hit, without waiting for a map frame', async () => {
+      premium(true);
+      const world = seedBuildings();
+      world.hud.available = { wood: 0, stone: 0, food: 0, iron: 0 };
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      useQuickUpgradeStore().start();
+      runFrame();
+      await flushPromises();
+      const dial = () => wrapper!.get('[data-coord="3,0"] .hud-dial');
+      expect(dial().attributes('data-refused')).toBeUndefined();
+
+      renderer.blockedMarkerList = [{ key: '3,0', atMs: Date.now() }];
+      renderer.hudListObserver!();
+      await flushPromises();
+      expect(dial().attributes('data-refused')).toBeDefined();
     });
 
     it('a free account keeps the levels: Shift and the mode change nothing', async () => {

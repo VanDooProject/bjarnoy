@@ -3003,6 +3003,8 @@ export class HexMapRenderer {
   /** The HTML markers over the map, for hover and click; see `setPointerTarget`. */
   private pointerTarget: PointerTarget | null = null;
   private frameObserver: (() => void) | null = null;
+  /** Told when a call replaced `constructionDialList` or `blockedMarkerList`; see `setHudListObserver`. */
+  private hudListObserver: (() => void) | null = null;
   /** Screen-space circle (canvas px) of an open ring menu; markers beneath it fade out. See `setMarkerOcclusion`. */
   private markerOcclusion: OcclusionCircle | null = null;
   /** Per-badge visibility 0..1 (`markerFadeStep`), keyed by settlement id. Absent = 1. */
@@ -7672,6 +7674,16 @@ export class HexMapRenderer {
   }
 
   /**
+   * Called right after an order, a refusal or a blocked quick upgrade replaced `constructionDialList` or `blockedMarkerList`
+   * (`setConstructionDials`, `rejectConstructionDial`, `flashBlockedMarker`), so the HTML layer that draws them picks the change
+   * up at once. Waiting for the next frame observer call is not enough: with the loop paced (framePacing.ts) that frame can be a
+   * second away, and a refusal's animation, timed from the moment it was refused, played cut short or not at all. `null` clears it.
+   */
+  setHudListObserver(fn: (() => void) | null) {
+    this.hudListObserver = fn;
+  }
+
+  /**
    * Hands in the under-construction dials (`constructionDialsFromQueue`).
    * Only stores the data (the renderer draws nothing for it); the HTML layer (BuildingHudLayer) draws and animates the dials
    * from `constructionDialList`. `null` clears.
@@ -7679,6 +7691,7 @@ export class HexMapRenderer {
   setConstructionDials(dials: ConstructionDial[] | null) {
     const merged = retainFinishingDials(this.constructionDials ?? [], dials ?? [], Date.now());
     this.constructionDials = merged.length > 0 ? merged : null;
+    this.hudListObserver?.();
   }
 
   /**
@@ -7702,6 +7715,7 @@ export class HexMapRenderer {
    */
   rejectConstructionDial(coord: AxialCoord) {
     this.constructionDials = rejectDialAt(this.constructionDials ?? [], coord, Date.now());
+    this.hudListObserver?.();
   }
 
   /** The markers playing the blocked-upgrade animation (`flashBlockedMarker`); the list is replaced on every change. */
@@ -7715,6 +7729,7 @@ export class HexMapRenderer {
    */
   flashBlockedMarker(coord: AxialCoord) {
     this.blockedMarkers = flashBlockedAt(this.blockedMarkers, coord, Date.now());
+    this.hudListObserver?.();
   }
 
   /**
