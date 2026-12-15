@@ -367,6 +367,70 @@ These parts only change when a world is reseeded, so they are served from memory
   all river tiles for every order. The cache also keeps which river hexes lie on wasted islands, so a bridge placement
   does not read any island row either.
 
+### World generation benchmark (measured 2026-12-15)
+
+Two tools time the generator per seed, generation version and radius and print Markdown:
+
+- server: `dotnet run -c Release --project tools/Bjarnoy.WorldGenBench -- --seeds 1 --versions 1,2 --radii 1000,2000,4000`
+  (from `src/backend`). `WorldGenerator` fills a `WorldGenerationProfile` when it is given one: wall time per stage, CPU time
+  per phase summed over the generation threads, and each island's build time (`--slowest N` lists the slowest). Without a
+  profile it measures nothing.
+- client: `npx tsx ../../scripts/worldgen-preview/bench.ts --seeds 1 --versions 1,2 --radii 1000,2000,4000` (from
+  `src/frontend`). Single thread: island shapes, all peak plans, the landmass scan and terrain per hex over every land hex, and
+  the per-island passes (rivers and bogs, giants, camps and whale roads) on `--sample N` islands, given per 1,000 hexes.
+
+Both use the default generation constants, which are what the deployed worlds use; the deployed worlds are seed 114469760
+(Milfgard, version 1) and seed 676522584 (NewPeaks, version 2), both radius 4000. The server tool reproduces their island
+counts (1,261 + 83 and 1,119 + 106, as the API lists). Machine: a 4-vCPU cloud sandbox, no GPU, .NET 10, Node 22; the server
+generates on 3 threads. A desktop is faster; compare rows with each other, not with a player's device.
+
+Server, `WorldGenerator.Generate` (s; "cpu" columns summed over threads):
+
+| world | v | radius | islands | land hexes | total | landmass scan | island passes | peak plans cpu | rivers+bogs cpu | camps cpu | start positions cpu | allocated |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| seed 1 | 1 | 1000 | 53+6 | 0.18 M | 3.5 | 1.0 | 2.2 | - | 4.5 | 0.5 | 0.8 | 1.0 GB |
+| seed 1 | 1 | 2000 | 263+38 | 1.04 M | 12.4 | 6.6 | 5.1 | - | 9.3 | 1.9 | 2.2 | 5.8 GB |
+| seed 1 | 1 | 4000 | 1,315+103 | 5.06 M | 51.8 | 27.9 | 22.2 | - | 40.6 | 10.7 | 8.6 | 27.4 GB |
+| Milfgard | 1 | 4000 | 1,261+83 | 5.26 M | 56.6 | 29.1 | 25.6 | - | 46.6 | 11.9 | 9.9 | 28.8 GB |
+| seed 1 | 2 | 1000 | 53+6 | 0.18 M | 3.1 | 2.0 | 0.8 | 3.3 | 1.6 | 0.4 | 0.2 | 1.5 GB |
+| seed 1 | 2 | 2000 | 263+38 | 1.04 M | 14.2 | 9.3 | 4.1 | 14.7 | 8.2 | 1.8 | 1.5 | 9.4 GB |
+| seed 1 | 2 | 4000 | 1,315+103 | 5.06 M | 79.7 | 41.8 | 36.2 | 68.6 | 88.5 | 8.9 | 7.0 | 57.1 GB |
+| NewPeaks | 2 | 4000 | 1,119+106 | 5.19 M | 99.3 | 41.4 | 56.2 | 67.5 | 134.7 | 9.1 | 7.7 | 69.3 GB |
+
+"Landmass scan" is green plus wasted (`FindLandmasses`); on version 2 it includes building the peak plans (one per island
+shape: 546 on NewPeaks, against 1,119 green landmasses, because one shape's land can break into several landmasses, which share its plan).
+"Island passes" is green plus wasted `BuildIslands`. Giants, whale roads, endgame sites and naming are under 6 s CPU each.
+
+Client, single thread (ms unless noted; per-island passes on 20 islands):
+
+| world | v | radius | island shapes | peak plans (count, all, slowest) | landmass scan | terrain µs/hex | rivers+bogs ms/1k hex | giants ms/1k hex | camps ms/1k hex |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| seed 1 | 1 | 1000 | 5 | - | 651 | 1.80 | 53.5 | 12.0 | 5.3 |
+| seed 1 | 1 | 4000 | 26 | - | 26,287 | 2.09 | 88.7 | 20.3 | 7.1 |
+| Milfgard | 1 | 4000 | 47 | - | 26,791 | 1.87 | 80.9 | 16.6 | 6.9 |
+| seed 1 | 2 | 1000 | 1 | 22, 1,281, 147 | 609 | 1.54 | 46.1 | 1.5 | 5.4 |
+| seed 1 | 2 | 4000 | 18 | 516, 36,011, 308 | 26,110 | 1.50 | 57.5 | 5.5 | 6.4 |
+| NewPeaks | 2 | 4000 | 30 | 546, 32,895, 295 | 23,644 | 1.44 | 60.8 | 0.7 | 6.5 |
+
+Reading:
+
+- **Server, where the time goes.** About half is the landmass scan (terrain of every land hex, 5 M at radius 4000, plus the
+  flood fill), the rest the island passes, of which rivers and bogs are most. Time grows with the land, not the radius squared
+  (radius 2000 to 4000: 5× the land, 4–6× the time).
+- **Version 2 tail.** A version-2 world's island passes are set by a few small islands, not by the big ones: on NewPeaks island
+  904 (3,258 hexes) takes 46 s, 539 (1,270 hexes) 21 s and 1081 (1,147 hexes) 13 s, while no version-1 island takes over
+  1.4 s. All of it is the bog guarantee's spawn search (`BogGenerator.GuaranteeSpawn` → `TrySpawnSite`): when no site fits
+  (`guaranteeMissed`), it tries up to 80 anchors × spring candidates × lake mouths × 4 exits, and every traced river
+  recomputes the island's whole drainage (`Drainage`). The islands run in parallel, so island 904 alone holds the green
+  island stage at 56 s. Profiled on the client port (same algorithm), 99.7 % of island 904's 28 s is in `trySpawnSite`.
+- **Allocation.** 29 GB per version-1 and 57–69 GB per version-2 world at radius 4000: the GC runs throughout.
+- **Client, live world.** What the client generates itself is island shapes (tens of ms), peak plans and terrain. A peak plan
+  costs about 60 ms (up to 300 ms) here, all 546 of NewPeaks 33 s; terrain about 1.5–2 µs per hex. So the client must build
+  peak plans and terrain per island and only when an island is needed, never for the whole world.
+- **Client, demo mode.** The per-island passes cost about 50–90 ms per 1,000 hexes for rivers and bogs; version-1 giant
+  placement is 12–20 ms per 1,000 hexes (version 2 under 6).
+- Not measured: world creation beyond `Generate` (storing islands, cutting and gzipping the terrain chunks).
+
 ## API under load (measured 2026-12-13)
 
 Measured with the load benchmark (`scripts/load-bench`, branch `perf/load-benchmark`, `--no-browser`): 20 simulated players
