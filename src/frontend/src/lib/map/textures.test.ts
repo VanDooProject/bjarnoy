@@ -2058,6 +2058,26 @@ describe('bog buildings and lake decorations', () => {
     expect(textureKeyFor(hall('grass'))).toBe('longhouse');
   });
 
+  it("draws a Lumberjack in a living forest with its biome's art, in the NE, E and SE rotations the art ships", () => {
+    expect(KEY_FAMILY.lumberjackmixed).toBe('lumberjack_mixed');
+    expect(KEY_FAMILY.lumberjackbirch).toBe('lumberjack_birch');
+    expect(KEY_FAMILY.lumberjacktaiga).toBe('lumberjack_taiga');
+    const lumberjack = (tile: Partial<Tile>): Tile => ({ q: 0, r: 0, terrain: 'forest', buildingType: 'lumberjack', buildingLevel: 4, ...tile });
+
+    expect(textureKeyFor(lumberjack({ forestKind: 'birch' }))).toBe('lumberjackbirch');
+    expect(textureKeyFor(lumberjack({ forestKind: 'taiga' }))).toBe('lumberjacktaiga');
+    expect(textureKeyFor(lumberjack({}))).toBe('lumberjackmixed');
+    expect(textureKeyFor(lumberjack({ forestKind: 'birch', wasted: true }))).toBe('lumberjack');
+
+    const textures = labelled([]);
+    (textures.top as Record<string, unknown>).lumberjackbirch = Object.fromEntries(
+      TILE_ORIENTATIONS.map((o) => [o, ['NE', 'E', 'SE'].includes(o) ? [`lumberjackbirch-top-${o}`] : []]),
+    );
+    const drawn = TILE_ORIENTATIONS.map((o) => topTextureFor(textures, lumberjack({ forestKind: 'birch', orientation: o, buildingLevel: 0 })));
+    // TILE_ORIENTATIONS is E, NE, NW, W, SW, SE; the kept E, NE, SE are taken by index mod 3.
+    expect(drawn).toEqual(['E', 'NE', 'SE', 'E', 'NE', 'SE'].map((o) => `lumberjackbirch-top-${o}`));
+  });
+
   it('draws a Fishing Hut on a half shore with the lake art, and one on the coast with the coastal art', () => {
     const half: Tile = { q: 0, r: 0, terrain: 'bog', orientation: 'NW', buildingType: 'fishinghut', buildingLevel: 2, bog: bog('half', [], null, ['SE', 'E', 'NE']) };
     expect(textureKeyFor(half)).toBe('fisherhutlake');

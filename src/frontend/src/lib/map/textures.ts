@@ -172,6 +172,10 @@ export type TextureKey =
   | 'towerbog'
   // The Longhouse on sand (3D_assets hextile165): a texture-lookup key, the wire type is `longhouse`.
   | 'longhousesand'
+  // The Lumberjack in each living forest biome (3D_assets hextile262-264): texture-lookup keys, the wire type is `lumberjack`.
+  | 'lumberjackmixed'
+  | 'lumberjackbirch'
+  | 'lumberjacktaiga'
   // The palisade's six pieces (`palisadeArtFor`): which one a wall hex draws is decided by its wall neighbours, so these are
   // texture-lookup keys, not wire building types (the wire types are `palisade` and `palisadegate`).
   | 'palisadestraight'
@@ -232,6 +236,11 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   farm: 'farm',
   pumpkinfarm: 'farm_pumpkin',
   lumberjack: 'lumberjack',
+  // The Lumberjack in its forest, one per biome (3D_assets hextile262-264), picked by `textureKeyFor`; the art ships only the
+  // NE, E and SE rotations, which `topOrientationFor` maps every rotation onto.
+  lumberjackmixed: 'lumberjack_mixed',
+  lumberjackbirch: 'lumberjack_birch',
+  lumberjacktaiga: 'lumberjack_taiga',
   storagehouse: 'storagebuilding',
   archeryrange: 'archeryrange',
   // The Siege Workshop (3D_assets hextile147): hall, mangonel and ram on the grass base.
@@ -788,6 +797,13 @@ export const BIOME_FOREST_KEY: Readonly<Record<ForestKind, TextureKey>> = {
 export const MOUNTAIN_SHAPE_KEY: readonly TextureKey[] = ['mountain', 'mountain_table', 'mountain_saddleback', 'mountain_corrie'];
 
 const MOUNTAIN_SHAPE_KEYS: ReadonlySet<TextureKey> = new Set(MOUNTAIN_SHAPE_KEY);
+
+/** The Lumberjack's art key per living forest biome (3D_assets hextile262-264). */
+export const BIOME_LUMBERJACK_KEY: Readonly<Record<ForestKind, TextureKey>> = {
+  taiga: 'lumberjacktaiga',
+  birch: 'lumberjackbirch',
+  mixed: 'lumberjackmixed',
+};
 
 /** `BIOME_FOREST_KEY`'s keys as a list (hoisted so `TERRAIN_TEXTURE_KEYS` can spread it). */
 const BIOME_FOREST_KEYS: readonly TextureKey[] = Object.values(BIOME_FOREST_KEY);
@@ -1942,6 +1958,9 @@ export function textureKeyFor(tile: Tile, riverArt?: RiverArt): TextureKey {
   if (tile.buildingType === 'tower' && tile.terrain === 'forest') return 'towerforest';
   if (tile.buildingType === 'tower' && tile.terrain === 'sand') return 'towersand';
   if (tile.buildingType === 'longhouse' && tile.terrain === 'sand') return 'longhousesand';
+  // A Lumberjack stands in a forest: a living one draws its biome's lumberjack (a forest without a kind is the mixed one, as for
+  // the forest itself); a wasted forest keeps the plain `lumberjack` art.
+  if (tile.buildingType === 'lumberjack' && tile.terrain === 'forest' && !tile.wasted) return BIOME_LUMBERJACK_KEY[tile.forestKind ?? 'mixed'];
   if (tile.buildingType) return tile.buildingType;
   if (tile.wasted) return WASTED_TEXTURE_KEY[seaArt(tile.terrain)] ?? seaArt(tile.terrain);
   if (tile.bog) return bogTextureKey(tile.bog);
