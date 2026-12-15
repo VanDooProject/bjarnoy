@@ -21,11 +21,8 @@ const SPREAD = { ...R6, bogLayout: 'spread' as const, bogGap: 2, lakeMax: 6, mos
 const D7 = { ...SPREAD, cellSpacing: 10, tilesPerSpring: 170 };
 const G = { ...D7, riverAlgo: 'graph' as const };
 const VARIANTS: { id: string; label: string; note: string; params: V3Params }[] = [
-  { id: 'd7', label: 'Round 7 D (walk)', note: 'the chosen round 7 variant, for comparison', params: { ...D7 } },
-  { id: 'a', label: 'Network A', note: 'one pass; shortest real-cost path, then 2 bend passes (runs of 2+, half of them 2 hexes wide)', params: { ...G } },
-  { id: 'b', label: 'Network B: more lakes', note: 'as A; lake inlet counts 16 cheaper, new mouth 14 dearer', params: { ...G, lakeBonus: 16, mouthPenalty: 14 } },
-  { id: 'c', label: 'Network C: calmer', note: 'one bend pass, runs of 3+, mostly 1 hex wide', params: { ...G, meanderPasses: 1, meanderRun: 3, meanderBig: 0.25 } },
-  { id: 'd', label: 'Network D: wilder', note: '3 bend passes, bends right after each other', params: { ...G, meanderPasses: 3, meanderGap: 0, meanderBig: 0.7 } },
+  { id: 'a', label: 'Round 8 A (springs on any mountain)', note: 'the approved round 8 network, for comparison', params: { ...G } },
+  { id: 'p', label: 'Round 9: peak rules', note: 'as A; springs only on peak spring slots, leaving by the slot edge; mountains closed except gorges; a lake takes an inlet only while it can still drain', params: { ...G, peakRules: true } },
 ];
 
 interface PanelOut {
@@ -236,7 +233,8 @@ function islandData(world: WorldSeed, name: string, tilesList: { q: number; r: n
   const plan = peakPlanAt(tilesList[0]!.q, tilesList[0]!.r, world);
   const springCells = (plan?.springs ?? []).map((s) => ({ q: s.cellQ, r: s.cellR, edge: s.edge }));
   const seed = world.seed + islandIndex * 104_729;
-  const isl = buildIsland(tilesList, (q, r) => terrainAt(q, r, world), springCells, seed);
+  const gorgeCells = (plan?.gorges ?? []).map((g) => ({ q: g.q, r: g.r, edgeA: g.edgeA, edgeB: g.edgeB }));
+  const isl = buildIsland(tilesList, (q, r) => terrainAt(q, r, world), springCells, seed, gorgeCells);
   const beach = beachDistance(isl);
   const panels: PanelOut[] = [];
   const [w2, ms2] = v2Water(isl, world, islandIndex);

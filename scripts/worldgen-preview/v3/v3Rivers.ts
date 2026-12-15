@@ -68,8 +68,37 @@ export function graphRivers(
     const b = beach[i]!;
     const shore = b === 0 ? p.shoreCost * 2 : b === 1 ? p.shoreCost : b === 2 ? p.shoreCost * 0.5 : b === 3 ? p.shoreCost * 0.25 : 0;
     const t = isl.tiles[i]!;
-    step[i] = 1 + (isl.terrain[i] === 'mountain' ? p.mountainCost : 0) + shore + 0.5 * hash2(t.q, t.r, isl.seed + 53);
+    const mountain = isl.terrain[i] === 'mountain';
+    if (mountain && p.peakRules && !isl.gorges.has(i)) {
+      step[i] = Infinity;
+      continue;
+    }
+    const extra = !mountain ? 0 : p.peakRules ? p.gorgeCost : p.mountainCost;
+    step[i] = 1 + extra + shore + 0.5 * hash2(t.q, t.r, isl.seed + 53);
   }
+  // peak rules: a spring cell leaves only by its slot edge; a gorge is entered across one gorge edge and left by the other
+  const slotEdge = new Map<number, number>();
+  if (p.peakRules) for (const s of isl.springSlots) slotEdge.set(s.i, s.edge);
+  // the tile past each spring's slot edge: never padded into moss (the spring's stream starts there)
+  const springExit = new Set<number>();
+  for (const s of springs) if (slotEdge.has(s) && nb(s, slotEdge.get(s)!) >= 0) springExit.add(nb(s, slotEdge.get(s)!));
+  const gorgeEdges = p.peakRules ? isl.gorges : new Map<number, [number, number]>();
+  /** may water go from i (entered across edge `inEdge`, -1 at a source) to its neighbour in direction d? */
+  const canStep = (i: number, inEdge: number, d: number): boolean => {
+    if (p.peakRules && slotEdge.has(i) && inEdge < 0) return d === slotEdge.get(i);
+    const gi = gorgeEdges.get(i);
+    if (gi && inEdge >= 0) {
+      const other = gi[0] === inEdge ? gi[1] : gi[0];
+      if (d !== other) return false;
+    }
+    const j = nb(i, d);
+    const gj = j >= 0 ? gorgeEdges.get(j) : undefined;
+    if (gj) {
+      const e = (d + 3) % 6;
+      if (e !== gj[0] && e !== gj[1]) return false;
+    }
+    return true;
+  };
 
   // ---- mouths: coastal tiles with open sea straight ahead of an inland neighbour, bays first, mouthSpacing apart
   const cand: { c: number; a: number; score: number }[] = [];
@@ -221,7 +250,7 @@ export function graphRivers(
           if (bog.get(k) === 'moss' && occupied.has(k) && !pt.creek.includes(k)) return no('besideCreek');
           continue;
         }
-        if ((isl.terrain[k] !== 'grass' && isl.terrain[k] !== 'forest') || isl.coastal[k] || occupied.has(k) || k === pt.o2) return no('padTerrain');
+        if ((isl.terrain[k] !== 'grass' && isl.terrain[k] !== 'forest') || isl.coastal[k] || occupied.has(k) || k === pt.o2 || springExit.has(k)) return no('padTerrain');
         for (let f = 0; f < 6; f++) {
           const m = nb(k, f);
           if (m < 0 || isl.terrain[m] === 'sand') return no('padSand');
@@ -384,9 +413,11 @@ export function graphRivers(
       const ci = cost.get(i)!;
       if (ci > p.exploreCost * reach || ++expanded > p.routeBudget * reach) break;
       if (i !== src && besideRiver(i)) continue;
+      const fi = from.get(i);
+      const inEdge = fi === undefined ? -1 : dirOf(i, fi);
       for (let d = 0; d < 6; d++) {
         const j = nb(i, d);
-        if (j < 0 || closed.has(j) || occupied.has(j) || !Number.isFinite(step[j]!)) continue;
+        if (j < 0 || closed.has(j) || occupied.has(j) || !Number.isFinite(step[j]!) || !canStep(i, inEdge, d)) continue;
         const rl = reserved.get(j);
         if (rl !== undefined && rl !== ownLake && !isPortEnd(j)) continue;
         const v = ci + step[j]! + (nearMoss(j) ? p.bogEdgeCost : 0) + (near2(j) ? p.riverGapCost : 0);
@@ -430,12 +461,16 @@ export function graphRivers(
         const seq = big ? [s1, s1, a, s2, s2] : [s1, a, s2];
         const span = big ? 3 : 2;
         const start = i + Math.floor((run - span) / 2);
+        if (cur.slice(start, start + span + 1).some((x) => gorgeEdges.has(x))) {
+          i += run;
+          continue;
+        }
         const tiles: number[] = [];
         let t = cur[start]!;
         let ok = true;
         for (let k = 0; k < seq.length - 1 && ok; k++) {
           t = nb(t, seq[k]!);
-          if (t < 0 || !Number.isFinite(step[t]!) || occupied.has(t) || closed.has(t) || besideRiver(t) || cur.includes(t)) ok = false;
+          if (t < 0 || !Number.isFinite(step[t]!) || gorgeEdges.has(t) || occupied.has(t) || closed.has(t) || besideRiver(t) || cur.includes(t)) ok = false;
           else {
             const rl = reserved.get(t);
             if (rl !== undefined && rl !== ownLake) ok = false;
@@ -470,6 +505,47 @@ export function graphRivers(
   // route one source (a spring tile or a lake outlet's o2) carrying k springs, with `prefix` the tiles before it
   // (a lake outlet's creek). The target is the cheapest by real cost, with a join or a lake inlet counted cheaper and a
   // new mouth dearer; the path then follows the guide curve, unless that would be a detour
+  // Can lake pt.lake still drain once this inlet (tiles `taken`) is in? Explores from each of its other paddable ports
+  // and looks for a free mouth or a river to join. Keeps lakes between ranges from becoming sinks: an inlet through the
+  // only pass would close it for the outlet.
+  const wayOut = (pt: Port, taken: number[]): boolean => {
+    const L = pt.lake;
+    const cands = lakeOut[L] ? [lakeOut[L]!] : ports[L]!.filter((q) => q !== pt && !q.used && Number.isFinite(dist[q.o2]!) && padPort(q, true));
+    const added = taken.filter((x) => !occupied.has(x));
+    for (const x of added) occAdd(x);
+    let ok = false;
+    for (const q of cands) {
+      if (q.creek.some((c) => pt.creek.some((h) => hexDist(isl.tiles[h]!, isl.tiles[c]!) <= 1))) continue;
+      const prefix = [q.lt, ...q.creek, q.o];
+      const pre = prefix.filter((x) => !occupied.has(x));
+      for (const x of pre) occAdd(x);
+      const { cost } = explore(q.o2, new Set(prefix), L, 3);
+      for (const x of pre) occDel(x);
+      ok = outlets.some((o) => o.group < 0 && cost.has(o.a));
+      if (!ok) {
+        for (const c of cost.keys()) {
+          for (let e = 0; e < 6 && !ok; e++) {
+            const r = nb(c, e);
+            if (r >= 0 && occupied.has(r) && !added.includes(r) && !noJoin.has(r) && !bog.has(r) && (inflows.get(r) ?? 0) < 1) ok = true;
+          }
+          if (ok) break;
+        }
+      }
+      if (ok) break;
+    }
+    for (const x of added) occDel(x);
+    return ok;
+  };
+  // the delta cap, lifted only for a source that finds no target under it (a closed basin's last way out)
+  let capNow = p.deltaCap;
+  const routeAny = (src: number, k: number, prefix: number[], ownLake: number): Target | null => {
+    const t = routeSource(src, k, prefix, true, ownLake) ?? routeSource(src, k, prefix, true, ownLake, 3);
+    if (t) return t;
+    capNow = Infinity;
+    const u = routeSource(src, k, prefix, true, ownLake, 3);
+    capNow = p.deltaCap;
+    return u;
+  };
   const routeSource = (src: number, k: number, prefix: number[], allowLake: boolean, ownLake: number, reach = 1): Target | null => {
     const closed = new Set<number>(prefix);
     const { cost, from } = explore(src, closed, ownLake, reach);
@@ -484,7 +560,7 @@ export function graphRivers(
     for (const r of occupied) {
       if (noJoin.has(r) || bog.has(r) || (inflows.get(r) ?? 0) >= 1 || !(dist[r]! < dist[src]!)) continue;
       const g = tileGroup.get(r);
-      if (g === undefined || groupSprings[root(g)]! + k > p.deltaCap) continue;
+      if (g === undefined || groupSprings[root(g)]! + k > capNow) continue;
       // the approach: a free neighbour of r touching no other river than r and its own neighbours on that river
       let best = -1;
       let bestC = Infinity;
@@ -506,7 +582,9 @@ export function graphRivers(
     }
     if (allowLake) {
       lakes.forEach((_, L) => {
-        if (lakeDone[L] || lakeSprings[L]! + k > p.deltaCap) return;
+        if (lakeDone[L] || lakeSprings[L]! + k > capNow) return;
+        // a lake is a target only while it still has a way out: its held outlet or a free port that can be padded
+        if (!lakeOut[L] && !ports[L]!.some((q) => !q.used && Number.isFinite(dist[q.o2]!) && padPort(q, true))) return;
         for (const pt of ports[L]!) {
           if (pt.used || pt === lakeOut[L] || !(dist[pt.o2]! < dist[src]!)) continue;
           if ([...pt.creek, pt.o].some((x) => reserved.has(x))) continue;
@@ -565,6 +643,7 @@ export function graphRivers(
       }
       // lake inlet: path ... o2, then o, the creek inward, the lake tile
       const pt = t.pt;
+      if (!wayOut(pt, [...path, pt.o, ...pt.creek])) continue;
       padPort(pt, false);
       pt.used = true;
       const g = lakeGroup[pt.lake]!;
@@ -608,7 +687,11 @@ export function graphRivers(
   // ---- nodes upstream first
   const lakeDist = lakes.map((_, L) => Math.min(...ports[L]!.map((pt) => dist[pt.o2]!), Infinity));
   const nodes: { kind: 'spring' | 'lake'; i: number; d: number }[] = [];
-  for (const s of springs) if (Number.isFinite(dist[s]!) || isl.terrain[s] === 'mountain') nodes.push({ kind: 'spring', i: s, d: dist[s]! });
+  for (const s of springs) {
+    const e = slotEdge.has(s) ? nb(s, slotEdge.get(s)!) : -1;
+    const d = e >= 0 ? dist[e]! + 1 : dist[s]!;
+    if (Number.isFinite(d) || isl.terrain[s] === 'mountain') nodes.push({ kind: 'spring', i: s, d });
+  }
   lakes.forEach((_, L) => nodes.push({ kind: 'lake', i: L, d: lakeDist[L]! }));
   nodes.sort((u, v) => (Number.isFinite(v.d) ? v.d : -1) - (Number.isFinite(u.d) ? u.d : -1) || u.i - v.i);
 
@@ -617,7 +700,7 @@ export function graphRivers(
       const s = node.i;
       if (occupied.has(s) || besideRiver(s)) continue;
       // springs are mountains (closed to routing as Infinity? no: mountains are costly but open); start from the spring
-      const t = routeSource(s, 1, [], true, -1) ?? routeSource(s, 1, [], true, -1, 3);
+      const t = routeAny(s, 1, [], -1);
       if (!t) continue;
       starts.push(s);
       noJoin.add(s);
@@ -649,12 +732,15 @@ export function graphRivers(
     let done = false;
     if (process.env.DBG) console.error('lake', L, 'in', lakeIn[L]!.length, 'k', k, 'outs', outs.length, 'padok', outs.filter((pt) => padPort(pt, true)).length);
     for (const pt of outs) {
-      if (!padPort(pt, true)) continue;
+      if (!padPort(pt, true)) {
+        if (process.env.DBG) console.error('   port pad fail', JSON.stringify(why));
+        continue;
+      }
       const lo = pt.lt;
       const prefix = [lo, ...pt.creek, pt.o];
       // reserve the creek while routing on from o2
       for (const x of prefix) occAdd(x);
-      const t = routeSource(pt.o2, k, prefix, true, L) ?? routeSource(pt.o2, k, prefix, true, L, 3);
+      const t = routeAny(pt.o2, k, prefix, L);
       for (const x of prefix) occDel(x);
       if (!t) continue;
       padPort(pt, false);
@@ -696,6 +782,7 @@ export function graphRivers(
     if ((flow.get(e.o2) ?? 0) < 2) widen.push(e.o);
     wideFrom(e.o);
   }
+  if (process.env.DBG) for (const [t] of riverNext) if ((bog.get(t) === 'moss' || bog.get(t) === 'shore') && (shown.get(t) ?? 0) < 2) console.error('STREAMMOSS', t, bog.get(t), 'next', riverNext.get(t), bog.get(riverNext.get(t) ?? -1), 'prev', [...riverNext].filter(([, v]) => v === t).map(([k]) => `${k}:${bog.get(k)}:${isl.terrain[k]}`), 'starts', starts.includes(t));
   if (process.env.DBG) console.error('graph', p.meander, p.guideWeight, JSON.stringify(dbg), JSON.stringify(why), 'lakes', lakes.map((l, L) => `${l.role}:${ports[L]!.length}`).join(' '));
   return { riverNext, flow: shown, starts, mouths, outlets: outlets.map((o) => o.c), widen };
 }

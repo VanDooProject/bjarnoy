@@ -62,6 +62,10 @@ export interface V3Params {
   shoreCost: number;
   /** extra cost of a mountain tile (rivers cut through ranges only where going round is much longer) */
   mountainCost: number;
+  /** springs only on peak spring slots, leaving by the slot edge; mountains closed to water except gorges */
+  peakRules: boolean;
+  /** extra cost of a gorge hex */
+  gorgeCost: number;
   /** field cost of a lake/shore tile and of a moss tile (< 1 pulls rivers in) */
   lakeCost: number;
   mossCost: number;
@@ -119,6 +123,8 @@ export const V3_DEFAULTS: V3Params = {
   valleyScale: 4,
   shoreCost: 12,
   mountainCost: 8,
+  peakRules: false,
+  gorgeCost: 2.5,
   lakeCost: 0.3,
   mossCost: 0.6,
   meanderSteer: 28,
@@ -166,6 +172,10 @@ export interface IslandInput {
   coastal: Uint8Array;
   /** spring start tiles (indices), from the peak plan */
   springStarts: number[];
+  /** peak spring slots on this island: the cell (index), its outflow edge and the slot's index in the plan */
+  springSlots: { i: number; edge: number; slot: number }[];
+  /** gorge cells (index) and their two gorge edges */
+  gorges: Map<number, [number, number]>;
   seed: number;
 }
 
@@ -174,6 +184,7 @@ export function buildIsland(
   terrainOf: (q: number, r: number) => Terrain,
   springCells: { q: number; r: number; edge: number }[],
   seed: number,
+  gorgeCells: { q: number; r: number; edgeA: number; edgeB: number }[] = [],
 ): IslandInput {
   const index = new Map<string, number>();
   tiles.forEach((t, i) => index.set(`${t.q},${t.r}`, i));
@@ -188,11 +199,18 @@ export function buildIsland(
     }
   });
   const springStarts: number[] = [];
-  for (const s of springCells) {
+  const springSlots: { i: number; edge: number; slot: number }[] = [];
+  springCells.forEach((s, slot) => {
     const j = index.get(`${s.q},${s.r}`);
     if (j !== undefined && terrain[j] !== 'sand') springStarts.push(j);
+    if (j !== undefined && terrain[j] === 'mountain') springSlots.push({ i: j, edge: s.edge, slot });
+  });
+  const gorges = new Map<number, [number, number]>();
+  for (const g of gorgeCells) {
+    const j = index.get(`${g.q},${g.r}`);
+    if (j !== undefined) gorges.set(j, [g.edgeA, g.edgeB]);
   }
-  return { tiles, terrain, nb, coastal, springStarts, seed };
+  return { tiles, terrain, nb, coastal, springStarts, springSlots, gorges, seed };
 }
 
 export function hexDist(a: { q: number; r: number }, b: { q: number; r: number }): number {
@@ -650,6 +668,32 @@ export function drainageField(isl: IslandInput, beach: Int32Array, bog: Map<numb
 
 // ---------------------------------------------------------------- rivers: meandering walks on the field
 
+/**
+ * Springs on the peak plan's spring slots (river-generation.md, "Rivers on generation version 2"): only a slot has
+ * spring art. A slot qualifies when the tile past its outflow edge is open land (not sea, coast, sand, mountain or bog).
+ * The most inland first, then farthest-point with the spacing, up to `planned`.
+ */
+export function peakSprings(isl: IslandInput, beach: Int32Array, bog: Map<number, BogKind>, planned: number, p: V3Params): number[] {
+  const ok = isl.springSlots.filter((s) => {
+    const e = isl.nb[s.i * 6 + s.edge]!;
+    return e >= 0 && !isl.coastal[e] && !bog.has(e) && !bog.has(s.i) && isl.terrain[e] !== 'mountain' && isl.terrain[e] !== 'sand';
+  });
+  const out: number[] = [];
+  const near = new Float64Array(ok.length).fill(Infinity);
+  while (out.length < planned) {
+    let best = -1;
+    for (let k = 0; k < ok.length; k++) {
+      if (out.includes(ok[k]!.i)) continue;
+      const b = beach[ok[k]!.i]!;
+      if (best < 0 || (out.length === 0 ? b > beach[ok[best]!.i]! : near[k]! > near[best]! || (near[k] === near[best] && b > beach[ok[best]!.i]!))) best = k;
+    }
+    if (best < 0 || (out.length > 0 && near[best]! < p.springSpacing)) break;
+    out.push(ok[best]!.i);
+    for (let k = 0; k < ok.length; k++) near[k] = Math.min(near[k]!, hexDist(isl.tiles[ok[k]!.i]!, isl.tiles[ok[best]!.i]!));
+  }
+  return out;
+}
+
 export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandWater & { outlets: number[] } {
   const beach = beachDistance(isl);
   const { bog, lakes, mossPatches } = placeBogCells(isl, beach, p);
@@ -705,7 +749,7 @@ export function generateV3(isl: IslandInput, p: V3Params = V3_DEFAULTS): IslandW
   }
   const drySet = new Set(drySpots);
   if (p.riverAlgo === 'graph') {
-    const g = graphRivers(isl, beach, bog, lakes, springs, p);
+    const g = graphRivers(isl, beach, bog, lakes, p.peakRules ? peakSprings(isl, beach, bog, planned, p) : springs, p);
     return { riverNext: g.riverNext, springs: g.starts, flow: g.flow, bog, lakes, mossPatches, outlets: g.outlets, mouths: g.mouths, drySpots: [], widen: g.widen };
   }
   let riverNext = new Map<number, number>();
