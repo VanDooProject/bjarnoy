@@ -76,6 +76,7 @@ test('leaderboard', async ({ page, adminAuth }) => {
   const leaderboard = new LeaderboardPage(page);
   await leaderboard.mockApi({ first: { items: [scoreEntry(1), scoreEntry(2), scoreEntry(3)], nextAfterRank: null } });
   await leaderboard.goto();
+  await leaderboard.waitForMapBehind();
   await expectScreen(page, 'leaderboard');
 });
 
@@ -87,5 +88,6 @@ test('leaderboard-board', async ({ page, adminAuth }, testInfo) => {
   await leaderboard.goto();
   await leaderboard.firstScoreBoard.click();
   await expect(page.getByText('Player 2')).toBeVisible();
+  await leaderboard.waitForMapBehind();
   await expectScreen(page, 'leaderboard-board');
 });

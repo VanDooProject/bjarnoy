@@ -1,4 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test';
+import { waitForBuildingArt, waitForMapReady } from '../support/render';
 
 /**
  * Demo mode has no backend behind it, so `world.worldId` is never set and the leaderboard would only ever show its
@@ -137,5 +138,15 @@ export class LeaderboardPage {
     await this.page.goto('/settlement?leaderboards');
     // The directory fetch is async even against a mocked, instant response: wait for the real tabs to render.
     await this.firstScoreBoard.waitFor();
+  }
+
+  /**
+   * Waits until the settlement map behind the dialog has finished loading: the dialog's backdrop is see-through, so
+   * the "Loading map" overlay, and later the onboarding pointer and plot ring that move once the building art is in,
+   * show through it. A screenshot taken before then catches whichever of those states the map was in.
+   */
+  async waitForMapBehind(): Promise<void> {
+    await waitForMapReady(this.page);
+    await waitForBuildingArt(this.page);
   }
 }
