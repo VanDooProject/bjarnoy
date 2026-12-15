@@ -100,6 +100,9 @@ in this round.
 - Cache a static layer into a texture only where measurement shows the cache is cheaper than drawing it.
 - Same code path for every device and for tests: no "are we in CI / software renderer" branches (`CLAUDE.md`, "tests").
 
-## In the PR
+## In the PR and in review
 
 State which of these rules the change applies or touches, the before/after numbers, and the invalidation of any new cache.
+
+A review checks a diff against these rules the same way, whether or not the change is about performance, and reports a
+break as a finding.
