@@ -9,7 +9,7 @@
 // layer lines up with the static base underneath it instead of assuming
 // every frame fills its own box.
 import { computed, onBeforeUnmount, watch } from 'vue';
-import { ref } from 'vue';
+import { ref, type Ref } from 'vue';
 import type { AtlasFrameRect } from '../lib/map/atlas';
 import type { BuildingLayers } from '../lib/map/buildingArt';
 import { clipFrameIndex, clipTimingOf } from '../lib/map/clipPlayback';
@@ -53,46 +53,63 @@ const baseStyle = computed(() => (props.layers.base ? layerStyle(props.layers.ba
 // exact clip plays, drawn *underneath* the frame layer below rather than
 // swapped with it — the two together make the whole building, same as the
 // old full-frame clips made it in one image. A legacy clip has no `restRect`
-// at all, so this stays null and the top layer alone plays, unchanged.
+// at all, so this stays null and the top layer alone plays, unchanged. A
+// level whose only loop is an action loop takes the action clip's rest image.
 const restStyle = computed(() => {
-  const clip = props.layers.clip;
-  return clip?.restRect ? layerStyle(clip.restRect) : null;
+  const rest = props.layers.clip?.restRect ?? props.layers.actionClip?.restRect;
+  return rest ? layerStyle(rest) : null;
 });
 
-// Elapsed playback time, in ms since this clip (re)started — fed to
+// Elapsed playback time per loop, in ms since its clip (re)started — fed to
 // `clipFrameIndex` (clipPlayback.ts), which owns the loop/pingpong/pause
 // math itself so it isn't duplicated per clip player (see that module and
-// `useAnimationClock.ts`, its multi-sprite sibling).
+// `useAnimationClock.ts`, its multi-sprite sibling). The action loop
+// (3D_assets README "Two loops") runs on a timer of its own at its own fps.
 const elapsed = ref(0);
-let timer: ReturnType<typeof setInterval> | undefined;
+const actionElapsed = ref(0);
+let timers: ReturnType<typeof setInterval>[] = [];
 
 const currentTopFrame = computed<AtlasFrameRect | undefined>(() => {
   const clip = props.layers.clip;
-  if (!clip || clip.frameRects.length === 0) return props.layers.top;
+  // An action-only level draws rest + action frame; its static top would double the building.
+  if (!clip) return props.layers.actionClip?.restRect ? undefined : props.layers.top;
+  if (clip.frameRects.length === 0) return props.layers.top;
   return clip.frameRects[clipFrameIndex(clipTimingOf(clip), props.elapsedMs ?? elapsed.value)];
 });
 
+const currentActionFrame = computed<AtlasFrameRect | undefined>(() => {
+  const clip = props.layers.actionClip;
+  if (!clip?.restRect || clip.frameRects.length === 0) return undefined;
+  return clip.frameRects[clipFrameIndex(clipTimingOf(clip), props.elapsedMs ?? actionElapsed.value)];
+});
+
 const topStyle = computed(() => (currentTopFrame.value ? layerStyle(currentTopFrame.value) : null));
+const actionStyle = computed(() => (currentActionFrame.value ? layerStyle(currentActionFrame.value) : null));
 
 function stopAnimation() {
-  if (timer !== undefined) {
-    clearInterval(timer);
-    timer = undefined;
-  }
+  for (const timer of timers) clearInterval(timer);
+  timers = [];
+}
+
+/** Starts a timer adding one frame-length of `clip` to `counter` per tick, unless a caller clock drives playback or there is nothing to play. */
+function startTimer(clip: BuildingLayers['clip'], counter: Ref<number>) {
+  counter.value = 0;
+  if (props.elapsedMs !== undefined || !clip || clip.frameRects.length <= 1 || !animationPreference.clipsEnabled) return;
+  const period = 1000 / clip.fps;
+  timers.push(
+    setInterval(() => {
+      counter.value += period;
+    }, period),
+  );
 }
 
 function startAnimation() {
   stopAnimation();
-  elapsed.value = 0;
-  const clip = props.layers.clip;
-  if (props.elapsedMs !== undefined || !clip || clip.frameRects.length <= 1 || !animationPreference.clipsEnabled) return;
-  const period = 1000 / clip.fps;
-  timer = setInterval(() => {
-    elapsed.value += period;
-  }, period);
+  startTimer(props.layers.clip, elapsed);
+  startTimer(props.layers.actionClip, actionElapsed);
 }
 
-watch([() => props.layers.clip, () => animationPreference.clipsEnabled], startAnimation, { immediate: true });
+watch([() => props.layers.clip, () => props.layers.actionClip, () => animationPreference.clipsEnabled], startAnimation, { immediate: true });
 onBeforeUnmount(stopAnimation);
 </script>
 
@@ -101,6 +118,7 @@ onBeforeUnmount(stopAnimation);
     <div v-if="baseStyle" class="layer" :style="baseStyle" />
     <div v-if="restStyle" class="layer" :style="restStyle" />
     <div v-if="topStyle" class="layer" :style="topStyle" />
+    <div v-if="actionStyle" class="layer" :style="actionStyle" />
   </div>
 </template>
 

@@ -233,6 +233,16 @@ export interface BuildingLayers {
   base?: AtlasFrameRect;
   top?: AtlasFrameRect;
   clip?: AtlasClip & { frameRects: AtlasFrameRect[]; restRect?: AtlasFrameRect };
+  /**
+   * The level's action loop (`<name>_action`, 3D_assets README "Two loops: ambient and action"): the action parts only, drawn over
+   * `clip`'s frame on its own clock and over the same rest image. Set without `clip` when the level animates nothing else.
+   */
+  actionClip?: AtlasClip & { frameRects: AtlasFrameRect[]; restRect?: AtlasFrameRect };
+}
+
+/** True when `layers` has a clip to play, ambient or action. */
+export function hasBuildingClip(layers: BuildingLayers): boolean {
+  return layers.clip !== undefined || layers.actionClip !== undefined;
 }
 
 /** Same wire-type-to-family resolution `buildingArt` does, for a caller that wants the layered form instead of a flattened picture. Undefined for an unmapped type — it has no `buildings-static` base/top split to animate. */
@@ -263,7 +273,7 @@ export function buildingLayers(family: string, level: number): BuildingLayers {
     const top = findAtlasFrame('buildings-static', name);
     if (top) {
       const base = findAtlasFrame('buildings-static', `${name}_base`) ?? sharedBase;
-      return { base, top, clip: findAtlasClip('buildings-anim', name) };
+      return { base, top, clip: findAtlasClip('buildings-anim', name), actionClip: findAtlasClip('buildings-anim', `${name}_action`) };
     }
   }
   return sharedBase ? { base: sharedBase } : {};
