@@ -23,7 +23,8 @@ public sealed record FullIslandResponse(
     IReadOnlyList<BogTileResponse> BogTiles,
     IReadOnlyList<UtgardWallResponse> UtgardWalls,
     IReadOnlyList<JotunTowerResponse> JotunTowers,
-    IReadOnlyList<TileCoordinate> InlandLakeTiles);
+    IReadOnlyList<TileCoordinate> InlandLakeTiles,
+    IReadOnlyList<HorgrResponse> Horgrs);
 
 public static class FullIslands
 {
@@ -70,6 +71,7 @@ public static class FullIslands
             terrain.TryGetValue(i.Id, out var t2) ? t2.BogTiles : [],
             i.UtgardWalls,
             i.JotunTowers,
-            terrain.TryGetValue(i.Id, out var t3) ? t3.InlandLakeTiles : []))];
+            terrain.TryGetValue(i.Id, out var t3) ? t3.InlandLakeTiles : [],
+            i.Horgrs))];
     }
 }

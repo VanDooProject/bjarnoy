@@ -1497,6 +1497,51 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.ToTable("guild_peace_treaties", (string)null);
                 });
 
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.HorgrEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Q")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("R")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Rune")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("StateChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorldId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IslandId");
+
+                    b.HasIndex("WorldId", "IslandId");
+
+                    b.HasIndex("WorldId", "Q", "R")
+                        .IsUnique();
+
+                    b.ToTable("horgrs", (string)null);
+                });
+
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.IslandEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3120,6 +3165,25 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("ProposerGuild");
 
                     b.Navigation("TargetGuild");
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.HorgrEntity", b =>
+                {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.IslandEntity", "Island")
+                        .WithMany()
+                        .HasForeignKey("IslandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
+                        .WithMany()
+                        .HasForeignKey("WorldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Island");
+
+                    b.Navigation("World");
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.IslandEntity", b =>
