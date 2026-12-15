@@ -91,6 +91,11 @@ export interface BuildingHudRenderer {
   readonly constructionDialList: readonly ConstructionDial[];
   /** The markers playing the blocked-upgrade animation (a quick upgrade hit a building that cannot be upgraded now). Replaced on every change. */
   readonly blockedMarkerList: readonly BlockedMarker[];
+  /**
+   * Called as soon as one of the two lists above was replaced, between map frames too: a refusal's animation is timed from its
+   * own moment, and the next frame can be a second away on a paced map. The layer reads the lists only then (and when it attaches).
+   */
+  setHudListObserver(fn: (() => void) | null): void;
 }
 
 const props = withDefaults(
@@ -586,6 +591,24 @@ function setMouseHovering(on: boolean) {
 let lastDialList: readonly ConstructionDial[] | null = null;
 let lastBlockedList: readonly BlockedMarker[] | null = null;
 
+/**
+ * Takes over the renderer's construction dials and blocked markers when either list was replaced. Runs when the renderer reports
+ * a change (`setHudListObserver`), so a refusal's animation starts the moment it was refused, not at the next map frame, and once
+ * when the layer attaches to a renderer.
+ */
+function syncLists() {
+  const renderer = props.renderer;
+  if (!renderer) return;
+  if (renderer.constructionDialList !== lastDialList) {
+    lastDialList = renderer.constructionDialList;
+    dialsVersion.value += 1;
+  }
+  if (renderer.blockedMarkerList !== lastBlockedList) {
+    lastBlockedList = renderer.blockedMarkerList;
+    blockedAt.value = Object.fromEntries(lastBlockedList.map((b) => [b.key, b.atMs]));
+  }
+}
+
 /** Runs from the renderer's own frame (`setFrameObserver`), never from a rAF of its own: the camera it reads is the one just drawn. */
 function tick() {
   const renderer = props.renderer;
@@ -595,14 +618,6 @@ function tick() {
   if (!renderer) {
     setMouseHovering(false);
     return;
-  }
-  if (renderer.constructionDialList !== lastDialList) {
-    lastDialList = renderer.constructionDialList;
-    dialsVersion.value += 1;
-  }
-  if (renderer.blockedMarkerList !== lastBlockedList) {
-    lastBlockedList = renderer.blockedMarkerList;
-    blockedAt.value = Object.fromEntries(lastBlockedList.map((b) => [b.key, b.atMs]));
   }
   if (tapKey !== null && nowMs - tapAtMs >= DIAL_TAP_REVEAL_MS) tapKey = null;
   // Nothing to place (the landing page without an order, building info off and no dial): no layout read in the map's frame.
@@ -855,6 +870,8 @@ onMounted(() => {
   props.renderer?.setTapObserver(onMapTap);
   props.renderer?.setPointerTarget(pointerTarget);
   props.renderer?.setFrameObserver(tick);
+  props.renderer?.setHudListObserver(syncLists);
+  syncLists();
   props.renderer?.setSettlementBadgeCovered(badgeCovered.value);
 });
 // The settlement badges give way to the markers while those are wanted (the same moment they start to show, so the fades overlap).
@@ -867,10 +884,13 @@ watch(
     previous?.setTapObserver(null);
     previous?.setPointerTarget(null);
     previous?.setFrameObserver(null);
+    previous?.setHudListObserver(null);
     previous?.setSettlementBadgeCovered(false);
     next?.setTapObserver(onMapTap);
     next?.setPointerTarget(pointerTarget);
     next?.setFrameObserver(tick);
+    next?.setHudListObserver(syncLists);
+    syncLists();
     next?.setSettlementBadgeCovered(badgeCovered.value);
   },
 );
@@ -887,6 +907,7 @@ onUnmounted(() => {
   props.renderer?.setTapObserver(null);
   props.renderer?.setPointerTarget(null);
   props.renderer?.setFrameObserver(null);
+  props.renderer?.setHudListObserver(null);
   props.renderer?.setSettlementBadgeCovered(false);
 });
 </script>

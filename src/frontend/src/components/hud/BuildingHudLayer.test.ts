@@ -49,6 +49,8 @@ function runFrame() {
 }
 
 function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
+  let dials: ConstructionDial[] = [];
+  let blocked: BlockedMarker[] = [];
   const renderer = {
     // Screen x grows with q, so the stacking order is easy to predict.
     dialScreenPoint: (coord: { q: number; r: number }) => ({ x: 100 + coord.q * 80, y: 300 + coord.r * 10 }),
@@ -79,10 +81,26 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     setSettlementBadgeCovered(covered: boolean) {
       this.badgeCovered = covered;
     },
-    // The renderer's construction dials; a test replaces the array to change them, like the renderer does.
-    constructionDialList: [] as ConstructionDial[],
-    // The markers playing the blocked-upgrade animation; a test replaces the array, like the renderer does.
-    blockedMarkerList: [] as BlockedMarker[],
+    // The renderer's construction dials; a test replaces the array to change them, and the layer is told, like the renderer does.
+    get constructionDialList(): ConstructionDial[] {
+      return dials;
+    },
+    set constructionDialList(next: ConstructionDial[]) {
+      dials = next;
+      this.hudListObserver?.();
+    },
+    // The markers playing the blocked-upgrade animation; replaced and told the same way.
+    get blockedMarkerList(): BlockedMarker[] {
+      return blocked;
+    },
+    set blockedMarkerList(next: BlockedMarker[]) {
+      blocked = next;
+      this.hudListObserver?.();
+    },
+    hudListObserver: null as (() => void) | null,
+    setHudListObserver(fn: (() => void) | null) {
+      this.hudListObserver = fn;
+    },
     ...overrides,
   };
   return renderer as BuildingHudRenderer & {
@@ -98,6 +116,7 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     badgeCovered: boolean;
     constructionDialList: ConstructionDial[];
     blockedMarkerList: BlockedMarker[];
+    hudListObserver: (() => void) | null;
   };
 }
 
@@ -205,18 +224,22 @@ describe('BuildingHudLayer', () => {
     expect(frames).toEqual([]);
   });
 
-  it('hands the frame observer to a renderer it is given later and lets go of the old one', async () => {
+  it('hands the frame and list observers to a renderer it is given later and lets go of the old one', async () => {
     seedBuildings();
     const first = fakeRenderer();
     wrapper = mountLayer(first);
     expect(first.frameObserver).toBeTypeOf('function');
+    expect(first.hudListObserver).toBeTypeOf('function');
     const second = fakeRenderer();
     await wrapper.setProps({ renderer: second });
     expect(first.frameObserver).toBeNull();
+    expect(first.hudListObserver).toBeNull();
     expect(second.frameObserver).toBeTypeOf('function');
+    expect(second.hudListObserver).toBeTypeOf('function');
     wrapper.unmount();
     wrapper = undefined;
     expect(second.frameObserver).toBeNull();
+    expect(second.hudListObserver).toBeNull();
   });
 
   it('tells the renderer to hide the settlement badges while building info is on, and to bring them back when it goes off', async () => {
@@ -865,6 +888,40 @@ describe('BuildingHudLayer', () => {
       expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(false);
     });
 
+    // Regression (quick-upgrade.spec.ts flake): the layer took the flash over only in the next map frame. With the loop paced
+    // (framePacing.ts) that frame came about a second later, so the 1.5 s refusal, timed from the click, played cut short or not
+    // at all. The renderer's list observer hands it over at once.
+    it('starts the refusal as soon as the renderer reports the hit, without waiting for a map frame', async () => {
+      premium(true);
+      const world = seedBuildings();
+      world.hud.available = { wood: 0, stone: 0, food: 0, iron: 0 };
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      useQuickUpgradeStore().start();
+      runFrame();
+      await flushPromises();
+      const dial = () => wrapper!.get('[data-coord="3,0"] .hud-dial');
+      expect(dial().attributes('data-refused')).toBeUndefined();
+
+      // The renderer replaces the list and tells the layer; no map frame runs.
+      renderer.blockedMarkerList = [{ key: '3,0', atMs: Date.now() }];
+      await flushPromises();
+      expect(dial().attributes('data-refused')).toBeDefined();
+    });
+
+    it('starts a refused order\'s animation as soon as the renderer reports it, without waiting for a map frame', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      runFrame();
+      await flushPromises();
+      expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(false);
+
+      renderer.constructionDialList = [{ coord: { q: 3, r: 0 }, startMs: null, endMs: null, state: 'pending', queuePosition: null, rejectedAtMs: Date.now() }];
+      await flushPromises();
+      expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(true);
+    });
+
     it('a free account keeps the levels: Shift and the mode change nothing', async () => {
       premium(false);
       seedBuildings();
@@ -970,7 +1027,7 @@ describe('BuildingHudLayer', () => {
       id: `w${q}`, q, r: 0, building: 'barracks', kind: 'build' as const, targetLevel: 3, state: 'waiting' as const, slotCost: 1,
       completesAtGameTime: null, completesInSeconds: null, totalSeconds: 0, ...over,
     });
-    /** The renderer hands in a new dial list, the layer's next frame picks it up. */
+    /** The renderer hands in a new dial list (the layer is told at once), and the next frame places the markers. */
     async function setDials(renderer: ReturnType<typeof fakeRenderer>, dials: ConstructionDial[]) {
       renderer.constructionDialList = dials;
       runFrame();
