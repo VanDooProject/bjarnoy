@@ -42,6 +42,7 @@ import {
   worldConfineFrame,
   previewIslandBounds,
   READY_LOAD_STATE,
+  sameTerrainEntries,
   startTextureLoad,
   terrainTitleFor,
   waypointGrabRadiusPx,
@@ -63,7 +64,8 @@ import { GIANT_MAX_NATIVE_H } from './giantTiles';
 import { StaticWorldModel } from './StaticWorldModel';
 import { PREVIEW_ISLAND_RADIUS } from './WorldModel';
 import type { CartShipment, RiverTile, Tile } from './types';
-import { palisadeArtFor, type TileTextures } from './textures';
+import { palisadeArtFor, type TileAnimClip, type TileTextures } from './textures';
+import type { Texture } from 'pixi.js';
 import { coordKey, hexesInRadius, neighbors, type AxialCoord } from '../hex/coords';
 import { isoGridPosition, isoPixelToAxial } from '../hex/geometry';
 
@@ -898,6 +900,7 @@ describe('startTextureLoad', () => {
       setTextures: () => {},
       setIcons: () => {},
       rebuildAll: () => {},
+      redrawChangedArt: () => {},
       emit: () => {},
       ...overrides,
     };
@@ -1080,7 +1083,7 @@ describe('startTextureLoad', () => {
     warn.mockRestore();
   });
 
-  it('merges and redraws each building partial as it arrives, then merges the final result', async () => {
+  it('hands each building partial to redrawChangedArt and rebuilds everything only for level 1 and the final result', async () => {
     const terrain = { id: 'terrain' } as unknown as TileTextures;
     const p1 = { id: 'p1' } as unknown as TileTextures;
     const p2 = { id: 'p2' } as unknown as TileTextures;
@@ -1103,6 +1106,7 @@ describe('startTextureLoad', () => {
         log.push(`set:${((t as { merged?: string[] }).merged ?? []).join('+')}`);
       },
       rebuildAll: () => log.push('rebuild'),
+      redrawChangedArt: () => log.push('redraw'),
     });
 
     const { done } = startTextureLoad(deps);
@@ -1110,9 +1114,9 @@ describe('startTextureLoad', () => {
     expect(log).toEqual([
       'set:',
       'set:p1',
-      'rebuild',
+      'redraw',
       'set:p1+p2',
-      'rebuild',
+      'redraw',
       'set:p1+p2+final',
       'rebuild',
     ]);
@@ -1122,6 +1126,7 @@ describe('startTextureLoad', () => {
     let destroyed = false;
     const setTextures = vi.fn();
     const rebuildAll = vi.fn();
+    const redrawChangedArt = vi.fn();
     const deps = fakeDeps({
       mode: 'settlement',
       loadBuildings: async (_onProgress, onPartial) => {
@@ -1132,6 +1137,7 @@ describe('startTextureLoad', () => {
       isDestroyed: () => destroyed,
       setTextures,
       rebuildAll,
+      redrawChangedArt,
     });
 
     const { done } = startTextureLoad(deps);
@@ -1139,6 +1145,7 @@ describe('startTextureLoad', () => {
     // Only the terrain assignment happened (it ran before the destroy).
     expect(setTextures).toHaveBeenCalledTimes(1);
     expect(rebuildAll).not.toHaveBeenCalled();
+    expect(redrawChangedArt).not.toHaveBeenCalled();
   });
 
   it('propagates a terrain-load rejection through terrainReady, and never narrates buildings/ready', async () => {
@@ -1155,6 +1162,49 @@ describe('startTextureLoad', () => {
     await expect(terrainReady).rejects.toThrow('terrain atlas boom');
     await done; // never itself throws — the failure is only ever observed via terrainReady.
     expect(states).toEqual([{ phase: 'terrain' }]);
+  });
+});
+
+describe('sameTerrainEntries', () => {
+  type Entries = Parameters<typeof sameTerrainEntries>[0];
+  const tex = (label: string) => ({ label }) as unknown as Texture;
+  const clip = (id: string) => ({ id }) as unknown as TileAnimClip;
+  const coord = { q: 0, r: 0 };
+  const T1 = tex('a');
+  const T2 = tex('b');
+  const entries = (...items: [string, Entries extends ReadonlyMap<string, infer E> ? E : never][]): Entries => new Map(items);
+
+  it('is true for the same art on the same hexes', () => {
+    const anim = clip('x');
+    const a = entries(['0,0', { texture: T1, coord, anim }], ['1,0', { texture: T2, coord }]);
+    const b = entries(['0,0', { texture: T1, coord, anim }], ['1,0', { texture: T2, coord }]);
+    expect(sameTerrainEntries(a, b)).toBe(true);
+  });
+
+  it('is false when a hex draws another texture', () => {
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord }]), entries(['0,0', { texture: T2, coord }]))).toBe(false);
+  });
+
+  it('is false when a hex is added or missing', () => {
+    const one = entries(['0,0', { texture: T1, coord }]);
+    const two = entries(['0,0', { texture: T1, coord }], ['1,0', { texture: T1, coord }]);
+    expect(sameTerrainEntries(one, two)).toBe(false);
+    expect(sameTerrainEntries(two, one)).toBe(false);
+    expect(sameTerrainEntries(one, entries(['1,0', { texture: T1, coord }]))).toBe(false);
+  });
+
+  it('is false when a hex draws another animation clip', () => {
+    expect(
+      sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim: clip('x') }]), entries(['0,0', { texture: T1, coord, anim: clip('y') }])),
+    ).toBe(false);
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim: clip('x') }]), entries(['0,0', { texture: T1, coord }]))).toBe(false);
+  });
+
+  it('compares the crop by value, and treats two missing crops as equal', () => {
+    const crop = (nativeH: number) => ({ nativeY: 0, nativeH });
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord, crop: crop(10) }]), entries(['0,0', { texture: T1, coord, crop: crop(10) }]))).toBe(true);
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord, crop: crop(10) }]), entries(['0,0', { texture: T1, coord, crop: crop(12) }]))).toBe(false);
+    expect(sameTerrainEntries(entries(['0,0', { texture: T1, coord }]), entries(['0,0', { texture: T1, coord }]))).toBe(true);
   });
 });
 
