@@ -1,3 +1,4 @@
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
@@ -43,6 +44,7 @@ public sealed class ApiKeyService(
     WorldDbContext worldDb,
     TimeProvider timeProvider,
     IOptions<ApiKeyOptions> options,
+    AdminPermissionService adminPermissions,
     ILogger<ApiKeyService> logger)
 {
     /// <summary>How many extra accounts one key may act as, besides its owner.</summary>
@@ -97,10 +99,9 @@ public sealed class ApiKeyService(
         {
             errors["ownerUserId"] = ["A banned user cannot own an API key."];
         }
-        else if (owner.Role != UserRole.Admin
-            && settings.Features.Keys.Any(f => ApiKeyFeature.Find(f)?.Admin == true))
+        else
         {
-            featureErrors.Add("admin.* features can only be given to a key owned by an admin.");
+            featureErrors.AddRange(await UnheldAdminFeaturesAsync(settings, owner.Id, cancellationToken));
         }
 
         if (featureErrors.Count > 0)
@@ -165,6 +166,39 @@ public sealed class ApiKeyService(
         }
 
         return new ApiKeyValidation(errors);
+    }
+
+    /// <summary>
+    /// The admin features <paramref name="settings"/> asks for that the owner does not hold at the level asked: a key never
+    /// reaches further than its owner (a world-scoped one must be held in every world the key covers).
+    /// </summary>
+    private async Task<List<string>> UnheldAdminFeaturesAsync(
+        ApiKeySettings settings, Guid ownerId, CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        var adminFeatures = settings.Features
+            .Where(f => ApiKeyFeature.Find(f.Key) is { Admin: true })
+            .ToList();
+        if (adminFeatures.Count == 0)
+        {
+            return errors;
+        }
+
+        var held = await adminPermissions.GetAsync(ownerId, cancellationToken);
+        foreach (var (feature, level) in adminFeatures)
+        {
+            var ok = ApiKeyFeature.Find(feature)!.WorldScoped && !settings.AllWorlds
+                ? settings.WorldIds.Count == 0
+                    ? held.LevelAnywhere(feature) >= level
+                    : settings.WorldIds.All(w => held.LevelFor(feature, w) >= level)
+                : held.AllWorldsLevel(feature) >= level;
+            if (!ok)
+            {
+                errors.Add($"The owner does not hold {feature} at {level} for this scope; a key cannot reach further than its owner.");
+            }
+        }
+
+        return errors;
     }
 
     private async Task<List<string>> ValidateAnonymousAsync(
@@ -367,6 +401,10 @@ public sealed class ApiKeyService(
             if (!ApiKeyFeature.IsKnown(feature))
             {
                 errors.Add($"Unknown feature '{feature}'.");
+            }
+            else if (!ApiKeyFeature.Find(feature)!.KeyGrantable)
+            {
+                errors.Add($"Feature '{feature}' cannot be given to an API key.");
             }
             else if (level == ApiKeyAccess.None || !Enum.IsDefined(level))
             {

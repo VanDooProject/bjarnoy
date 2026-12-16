@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Asp.Versioning;
 using Asp.Versioning.Builder;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
@@ -30,8 +31,7 @@ public static class AdminReportEndpoints
             .WithApiVersionSet(versionSet)
             .HasApiVersion(new ApiVersion(1, 0))
             .WithTags("Admin", "Chat", "Profiles")
-            .RequireAuthorization("Admin")
-            .WithApiKeyFeature(ApiKeyFeature.AdminReports);
+            .RequireAdminPermission(ApiKeyFeature.AdminReports);
 
         reports.MapGet("/", ListReports)
             .WithName("AdminListReports")

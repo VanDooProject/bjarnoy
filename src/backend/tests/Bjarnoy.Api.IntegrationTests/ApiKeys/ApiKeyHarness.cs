@@ -42,9 +42,7 @@ internal sealed class ApiKeyHarness(BjarnoyApiFactory factory)
 
         await WithDbAsync(async db =>
         {
-            var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
-            user.Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(auth.User.Id, Ct);
             return 0;
         });
 

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
@@ -61,6 +62,7 @@ public static class LeaderboardEndpoints
         LeaderboardService leaderboards,
         WorldService worlds,
         AuthService auth,
+        AdminPermissionService permissions,
         CancellationToken cancellationToken)
     {
         if (await worlds.GetWorldAsync(worldId, cancellationToken) is null)
@@ -70,7 +72,7 @@ public static class LeaderboardEndpoints
 
         var callerId = CallerId(principal);
         var boards = await leaderboards.GetDirectoryAsync(worldId, callerId, cancellationToken);
-        var (isPremium, isAdmin) = await CallerTierAsync(principal, callerId, auth, cancellationToken);
+        var (isPremium, isAdmin) = await CallerTierAsync(principal, callerId, worldId, auth, permissions, cancellationToken);
         var windows = LeaderboardService.OpenableWindows(
             await leaderboards.GetClosedWindowsAsync(worldId, cancellationToken), isPremium, isAdmin);
 
@@ -90,6 +92,7 @@ public static class LeaderboardEndpoints
         LeaderboardService leaderboards,
         WorldService worlds,
         AuthService auth,
+        AdminPermissionService permissions,
         CancellationToken cancellationToken)
     {
         if (!TryParseScope(scope, out var parsedScope) || !TryParseCategory(category, out var parsedCategory))
@@ -113,7 +116,7 @@ public static class LeaderboardEndpoints
                     new AuthErrorResponse("authentication_required"), statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var (isPremium, isAdmin) = await CallerTierAsync(principal, callerId, auth, cancellationToken);
+            var (isPremium, isAdmin) = await CallerTierAsync(principal, callerId, worldId, auth, permissions, cancellationToken);
             var openable = LeaderboardService.OpenableWindows(
                 await leaderboards.GetClosedWindowsAsync(worldId, cancellationToken), isPremium, isAdmin);
             if (!isAdmin && !openable.Any(w => w.PeriodStart == requested))
@@ -210,9 +213,13 @@ public static class LeaderboardEndpoints
         return Guid.TryParse(idClaim, out var id) ? id : null;
     }
 
-    /// <summary>Premium is a live database read (like <see cref="PremiumUserEndpointFilter"/>); admin comes from the role claim.</summary>
+    /// <summary>
+    /// Premium is a live database read (like <see cref="PremiumUserEndpointFilter"/>); admin means <c>admin.worlds</c> (read)
+    /// for <paramref name="worldId"/>.
+    /// </summary>
     private static async Task<(bool IsPremium, bool IsAdmin)> CallerTierAsync(
-        ClaimsPrincipal principal, Guid? callerId, AuthService auth, CancellationToken cancellationToken)
+        ClaimsPrincipal principal, Guid? callerId, Guid worldId, AuthService auth, AdminPermissionService permissions,
+        CancellationToken cancellationToken)
     {
         if (callerId is not { } id)
         {
@@ -220,7 +227,8 @@ public static class LeaderboardEndpoints
         }
 
         var isPremium = await auth.GetIsPremiumAsync(id, cancellationToken) == true;
-        return (isPremium, principal.IsInRole(nameof(UserRole.Admin)));
+        var admin = (await permissions.GetAsync(id, cancellationToken)).LevelFor(ApiKeyFeature.AdminWorlds, worldId) >= ApiKeyAccess.Read;
+        return (isPremium, admin);
     }
 
     private static ProblemDetails UnknownBoardProblem() => new()

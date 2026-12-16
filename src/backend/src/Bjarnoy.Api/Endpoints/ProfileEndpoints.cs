@@ -3,6 +3,7 @@ using Asp.Versioning;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -114,6 +115,7 @@ public static class ProfileEndpoints
         UpdateLocaleRequest request,
         ProfileService profileService,
         ClaimsPrincipal principal,
+        AdminPermissionService permissions,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -131,7 +133,7 @@ public static class ProfileEndpoints
             {
                 ["preferredLocale"] = ["Unsupported locale."],
             }),
-            _ => TypedResults.Ok(UserResponse.From(user!, time)),
+            _ => TypedResults.Ok(UserResponse.From(user!, time, await permissions.GetAsync(userId, cancellationToken))),
         };
     }
 

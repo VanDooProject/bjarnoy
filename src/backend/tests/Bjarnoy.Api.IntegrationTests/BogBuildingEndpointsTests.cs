@@ -239,8 +239,7 @@ public sealed class BogBuildingEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            (await db.Users.SingleAsync(u => u.Id == registered.User.Id, Ct)).Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(registered.User.Id, Ct);
         }
 
         var token = (await (await client.PostJsonAsync(

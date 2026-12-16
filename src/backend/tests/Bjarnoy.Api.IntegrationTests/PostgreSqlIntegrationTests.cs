@@ -227,9 +227,7 @@ public sealed class PostgreSqlIntegrationTests
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var user = await db.Users.SingleAsync(u => u.Id == registered.User.Id, Ct);
-            user.Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(registered.User.Id, Ct);
         }
 
         var login = await (await client.PostJsonAsync(

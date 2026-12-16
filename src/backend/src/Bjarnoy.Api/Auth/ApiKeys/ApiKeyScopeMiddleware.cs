@@ -25,7 +25,7 @@ public sealed class ApiKeyScopeMiddleware(RequestDelegate next)
     public async Task InvokeAsync(
         HttpContext context,
         ApiKeyRateLimiter rateLimiter,
-        ApiKeyWorldResolver worldResolver)
+        RequestWorldResolver worldResolver)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -108,60 +108,15 @@ public sealed class ApiKeyScopeMiddleware(RequestDelegate next)
 
     /// <summary>Null when the request stays inside the key's worlds, otherwise the refusal text.</summary>
     private static async Task<string?> CheckWorldAsync(
-        HttpContext context, Endpoint endpoint, ApiKeyContext key, ApiKeyWorldResolver resolver)
+        HttpContext context, Endpoint endpoint, ApiKeyContext key, RequestWorldResolver resolver)
     {
-        var cancellationToken = context.RequestAborted;
-        var pattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? string.Empty;
-        var sources = 0;
-        var lists = new List<IReadOnlyList<Guid>>();
-
-        async Task Consider(string routeKey, Func<Guid, Task<IReadOnlyList<Guid>>> resolve)
-        {
-            if (context.Request.RouteValues.TryGetValue(routeKey, out var raw)
-                && Guid.TryParse(raw?.ToString(), out var id))
-            {
-                sources++;
-                lists.Add(await resolve(id));
-            }
-        }
-
-        await Consider("worldId", id => Task.FromResult<IReadOnlyList<Guid>>([id]));
-        await Consider("settlementId", id => resolver.ForSettlementAsync(id, cancellationToken));
-        await Consider("armyId", id => resolver.ForArmyAsync(id, cancellationToken));
-        await Consider("guildId", id => resolver.ForGuildAsync(id, cancellationToken));
-        await Consider("treatyId", id => resolver.ForTreatyAsync(id, cancellationToken));
-        await Consider("offerId", id => resolver.ForTradeOfferAsync(id, cancellationToken));
-
-        if (pattern.StartsWith("/api/v1/reports/", StringComparison.Ordinal))
-        {
-            await Consider("reportId", id => resolver.ForBattleReportAsync(id, cancellationToken));
-        }
-        else if (pattern.StartsWith("/api/v1/field-reports/", StringComparison.Ordinal))
-        {
-            await Consider("reportId", id => resolver.ForFieldReportAsync(id, cancellationToken));
-        }
-        else if (pattern.StartsWith("/api/v1/camp-reports/", StringComparison.Ordinal))
-        {
-            await Consider("reportId", id => resolver.ForCampReportAsync(id, cancellationToken));
-        }
-        else if (pattern.StartsWith("/api/v1/army-reports/", StringComparison.Ordinal))
-        {
-            await Consider("reportId", id => resolver.ForArmyReportAsync(id, cancellationToken));
-        }
-
-        if (endpoint.Metadata.GetMetadata<ApiKeyWorldFromQueryMarker>() is not null
-            && Guid.TryParse(context.Request.Query["worldId"].ToString(), out var queryWorld))
-        {
-            sources++;
-            lists.Add([queryWorld]);
-        }
-
-        if (sources == 0)
+        var requested = await resolver.ResolveAsync(context, endpoint);
+        if (requested.Sources == 0)
         {
             return "API key is limited to specific worlds; this request names none.";
         }
 
-        foreach (var worlds in lists)
+        foreach (var worlds in requested.Lists)
         {
             // An empty list is a resource that does not exist: not a denial, the handler answers 404.
             if (worlds.Count > 0 && !worlds.Any(key.WorldIds.Contains))

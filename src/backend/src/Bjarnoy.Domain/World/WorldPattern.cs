@@ -12,6 +12,13 @@ public static class WorldPattern
     /// <summary>The pattern that covers every world, present and future.</summary>
     public const string AllWorlds = "*";
 
+    /// <summary>Whether <paramref name="pattern"/> covers every world: it is made of <c>*</c> only (and is not empty).</summary>
+    public static bool IsAllWorlds(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return pattern.Length > 0 && pattern.All(c => c == '*');
+    }
+
     public static bool Matches(string pattern, string name)
     {
         ArgumentNullException.ThrowIfNull(pattern);

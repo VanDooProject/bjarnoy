@@ -23,6 +23,7 @@
          database directly. -->
     <ProjectReference Include="..\..\src\Bjarnoy.AppHost\Bjarnoy.AppHost.csproj" />
     <ProjectReference Include="..\..\src\Bjarnoy.Api\Bjarnoy.Api.csproj" />
+    <ProjectReference Include="..\Bjarnoy.TestSupport\Bjarnoy.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

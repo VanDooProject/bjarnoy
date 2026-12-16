@@ -113,7 +113,6 @@ public sealed class AuthService(
         {
             UserName = userName.Trim(),
             NormalizedUserName = normalized,
-            Role = UserRole.Player,
             Status = UserStatus.Active,
             CreatedAt = _timeProvider.GetUtcNow(),
         };
@@ -360,7 +359,7 @@ public sealed class AuthService(
 
     /// <summary>
     /// Seeds the first admin from <c>ADMIN_BOOTSTRAP_USERNAME</c>/
-    /// <c>ADMIN_BOOTSTRAP_PASSWORD</c>, once, if no Admin exists yet. Called
+    /// <c>ADMIN_BOOTSTRAP_PASSWORD</c>, once, if nobody holds the Sysadmin role yet. Called
     /// from <c>Program.cs</c> on every startup; safe to call with either
     /// variable unset — it warns and does nothing, so the app still starts
     /// fine with no bootstrap admin configured (e.g. in tests).
@@ -378,7 +377,8 @@ public sealed class AuthService(
             return;
         }
 
-        if (await _dbContext.Users.AnyAsync(u => u.Role == UserRole.Admin, cancellationToken))
+        if (await _dbContext.RoleAssignments.AnyAsync(
+            a => a.RoleId == SystemRoleIds.Sysadmin, cancellationToken))
         {
             return;
         }
@@ -389,9 +389,9 @@ public sealed class AuthService(
 
         if (existing is not null)
         {
-            existing.Role = UserRole.Admin;
+            _dbContext.RoleAssignments.Add(SysadminAssignment(existing.Id));
             await _dbContext.SaveChangesAsync(cancellationToken);
-            logger.LogInformation("Promoted existing user {UserName} to Admin.", existing.UserName);
+            logger.LogInformation("Promoted existing user {UserName} to Sysadmin.", existing.UserName);
             return;
         }
 
@@ -399,17 +399,26 @@ public sealed class AuthService(
         {
             UserName = userName.Trim(),
             NormalizedUserName = normalized,
-            Role = UserRole.Admin,
             Status = UserStatus.Active,
             CreatedAt = _timeProvider.GetUtcNow(),
         };
         admin.PasswordHash = _hasher.HashPassword(admin, password);
 
         _dbContext.Users.Add(admin);
+        _dbContext.RoleAssignments.Add(SysadminAssignment(admin.Id));
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation("Seeded bootstrap admin account {UserName}.", admin.UserName);
     }
+
+    /// <summary>The Sysadmin role for all worlds (the pattern <c>*</c>), given directly to <paramref name="userId"/>.</summary>
+    private RoleAssignmentEntity SysadminAssignment(Guid userId) => new()
+    {
+        RoleId = SystemRoleIds.Sysadmin,
+        UserId = userId,
+        WorldPatterns = ["*"],
+        CreatedAt = _timeProvider.GetUtcNow(),
+    };
 
     private (string Raw, RefreshTokenEntity Entity) IssueRefreshToken(Guid userId)
     {

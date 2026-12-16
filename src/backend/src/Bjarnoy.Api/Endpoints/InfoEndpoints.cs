@@ -1,4 +1,6 @@
 using Asp.Versioning.Builder;
+using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Hosting;
@@ -27,7 +29,7 @@ namespace Bjarnoy.Api.Endpoints;
 public static class InfoEndpoints
 {
     /// <param name="publicAccess">
-    /// Whether anyone may read it. False puts it behind the Admin policy, which
+    /// Whether anyone may read it. False puts it behind any admin permission, which
     /// is what a production build does — see <c>DiagnosticsOptions</c>.
     /// </param>
     public static IEndpointRouteBuilder MapInfoEndpoints(
@@ -46,7 +48,16 @@ public static class InfoEndpoints
 
         if (!publicAccess)
         {
-            info.RequireAuthorization("Admin");
+            // Any admin permission opens it (the admin UI shows it in its footer).
+            info.RequireAuthorization()
+                .AddEndpointFilter(async (context, next) =>
+                {
+                    var http = context.HttpContext;
+                    var permissions = http.RequestServices.GetRequiredService<AdminPermissionService>();
+                    return http.User.GetUserId() is { } id && (await permissions.GetAsync(id, http.RequestAborted)).HasAny
+                        ? await next(context)
+                        : Results.Problem(title: "Missing admin permission.", statusCode: StatusCodes.Status403Forbidden);
+                });
         }
 
         return app;

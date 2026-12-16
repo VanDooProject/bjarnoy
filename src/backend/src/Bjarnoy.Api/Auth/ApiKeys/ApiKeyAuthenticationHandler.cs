@@ -168,7 +168,6 @@ public sealed class ApiKeyAuthenticationHandler(
                 key.Name, key.Id, actingName, acting?.Id.ToString() ?? "anonymous");
         }
 
-        var hasAdminFeature = key.Features.Keys.Any(f => ApiKeyFeature.Find(f)?.Admin == true);
         var claims = new List<Claim>
         {
             new("unique_name", actingName),
@@ -180,14 +179,10 @@ public sealed class ApiKeyAuthenticationHandler(
         {
             claims.Add(new Claim(ClaimTypes.NameIdentifier, acting.Id.ToString()));
             claims.Add(new Claim("sub", acting.Id.ToString()));
-            if (acting.Role == UserRole.Admin && hasAdminFeature)
-            {
-                claims.Add(new Claim(ClaimTypes.Role, nameof(UserRole.Admin)));
-            }
         }
         else
         {
-            // No id and no role: an anonymous identity owns nothing by user id and is never an admin, whatever the
+            // No id: an anonymous identity owns nothing by user id and is never an admin, whatever the
             // key's owner is. Ownership of its settlements is proven by ApiKeyContext.ActingAnonymousOwnerId.
             claims.Add(new Claim(ApiKeyClaims.Anonymous, "true"));
         }

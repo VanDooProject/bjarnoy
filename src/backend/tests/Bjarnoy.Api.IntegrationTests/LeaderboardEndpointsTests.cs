@@ -226,12 +226,11 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
             user.IsPremium = premium;
+            await db.SaveChangesAsync(Ct);
             if (admin)
             {
-                user.Role = UserRole.Admin;
+                await db.GrantSysadminAsync(user.Id, Ct);
             }
-
-            await db.SaveChangesAsync(Ct);
         }
 
         var loggedIn = await client.PostJsonAsync(

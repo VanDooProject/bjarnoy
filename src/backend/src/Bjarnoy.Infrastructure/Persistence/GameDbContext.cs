@@ -133,6 +133,14 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
     public DbSet<PlayerRenownEntity> PlayerRenown => Set<PlayerRenownEntity>();
 
+    public DbSet<RoleEntity> Roles => Set<RoleEntity>();
+
+    public DbSet<GroupEntity> Groups => Set<GroupEntity>();
+
+    public DbSet<GroupMemberEntity> GroupMembers => Set<GroupMemberEntity>();
+
+    public DbSet<RoleAssignmentEntity> RoleAssignments => Set<RoleAssignmentEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
