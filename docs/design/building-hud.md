@@ -36,7 +36,8 @@
   marker: just the dial, placed, scaled, hovered, tapped and faded under the ring menu like every marker. With the info off
   every construction dial is a dial-only marker, and the dial-only markers do not depend on the switch. The countdown turns
   yellow in its last minute. Switching the info on or off hands each hex over marker by marker, so a hex always shows exactly
-  one dial. The map canvas draws no construction dial itself; the landing page's live settlement preview shows its dial-only
+  one dial. A marker showing an order dial (queued, running, …) keeps its dial when the markers show or hide:
+  the dial swaps with the dial-only marker at once and only the box folds or unfolds. The map canvas draws no construction dial itself; the landing page's live settlement preview shows its dial-only
   markers too (no building markers there).
 - Markers never block the map's wheel and drags. Hovering, clicking or tapping a marker's dial means the marker's own building
   hex (its outline, its ring menu, its quick upgrade), not the hex it is drawn over; while a route is plotted or the send
