@@ -168,7 +168,11 @@ public sealed class IslandWaterSource
 
     private readonly IMemoryCache _cache;
     private readonly SemaphoreSlim _cpu = new(WorldGenerator.MaxParallelism);
+    // Bounds how many islands of the async batch path run on pool threads at once, so islands waiting for a CPU slot hold no thread.
+    private readonly SemaphoreSlim _batch = new(WorldGenerator.MaxParallelism);
     private readonly object _gate = new();
+    // Computations that have not finished, so a full cache that drops a fresh entry still lets racing callers share the one in flight.
+    private readonly Dictionary<(Guid, Guid), Lazy<IslandWaterEntry>> _inFlight = [];
     private readonly ConcurrentDictionary<Guid, int> _computedPerWorld = new();
     private int _computed;
 
@@ -215,7 +219,7 @@ public sealed class IslandWaterSource
             }
 
             locator ??= await IslandWaterLocator.ForAsync(dbOptions, worldId, cancellationToken).ConfigureAwait(false);
-            computed[i] = Task.Run(() => Get(locator, row), CancellationToken.None);
+            computed[i] = ComputeInBatchAsync(locator, row);
         }
 
         await Task.WhenAll(computed.OfType<Task>()).WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -231,6 +235,20 @@ public sealed class IslandWaterSource
         return result;
     }
 
+    private async Task<IslandWaterEntry> ComputeInBatchAsync(IslandWaterLocator locator, IslandWaterRow row)
+    {
+        // The slot is taken before the thread is: islands waiting their turn hold no pool thread.
+        await _batch.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => Get(locator, row), CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _batch.Release();
+        }
+    }
+
     /// <summary>
     /// The water of the green version-3 island <paramref name="row"/> of <paramref name="locator"/>'s world, computed on this thread when it
     /// is not kept yet (about 5 to 50 ms for an island). Racing callers share one computation.
@@ -244,7 +262,9 @@ public sealed class IslandWaterSource
         var lazy = GetOrAdd(key, locator, row);
         try
         {
-            return lazy.Value;
+            var entry = lazy.Value;
+            Finished(key, lazy);
+            return entry;
         }
         catch (Exception)
         {
@@ -255,9 +275,25 @@ public sealed class IslandWaterSource
                 {
                     _cache.Remove(key);
                 }
+
+                if (_inFlight.TryGetValue(key, out var flying) && ReferenceEquals(flying, lazy))
+                {
+                    _inFlight.Remove(key);
+                }
             }
 
             throw;
+        }
+    }
+
+    private void Finished((Guid, Guid) key, Lazy<IslandWaterEntry> lazy)
+    {
+        lock (_gate)
+        {
+            if (_inFlight.TryGetValue(key, out var flying) && ReferenceEquals(flying, lazy))
+            {
+                _inFlight.Remove(key);
+            }
         }
     }
 
@@ -271,7 +307,13 @@ public sealed class IslandWaterSource
                 return existing!;
             }
 
+            if (_inFlight.TryGetValue(key, out var flying))
+            {
+                return flying;
+            }
+
             var lazy = new Lazy<IslandWaterEntry>(() => Compute(locator, row), LazyThreadSafetyMode.ExecutionAndPublication);
+            _inFlight[key] = lazy;
             _cache.Set(key, lazy, new MemoryCacheEntryOptions { SlidingExpiration = SlidingExpiration, Size = 1 });
             return lazy;
         }
