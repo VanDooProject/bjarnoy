@@ -1557,6 +1557,12 @@ describe('RingMenu startPath', () => {
       expect(wrapper.emitted('select')).toBeUndefined();
     });
 
+    it('Ctrl+Shift+click is a Ctrl pick', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click', { ctrlKey: true, shiftKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['hut', false]]);
+    });
+
     it('a bubble that is not pickable takes Shift+click as a normal click', async () => {
       const wrapper = ring({ categories: pickable });
       await bubble(wrapper, 'Build').trigger('click');
