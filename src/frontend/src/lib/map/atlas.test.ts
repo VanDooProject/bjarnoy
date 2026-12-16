@@ -12,6 +12,7 @@ import {
   loadAtlasCategory,
   loadAtlasPackCategory,
   loadOptionalAtlasCategory,
+  pagesFor,
   pagesForIndex,
   unloadAtlasCategory,
   type AtlasClip,
@@ -135,13 +136,31 @@ describe('pagesForIndex', () => {
 // The live index (the vendored manifests, registered by the vitest setup) is scanned once per manifest version rather than
 // once per lookup: a docs page looks up every frame of every clip it shows on each render.
 describe('lookups on the live atlas', () => {
-  it('reuses the scan until another batch of manifests lands', () => {
-    const first = categorySearchOrder('showcase');
-    expect(categorySearchOrder('showcase')).toBe(first);
+  it('reuses the page scan until another batch of manifests lands', () => {
+    const first = pagesFor('terrain');
+    expect(first.length).toBeGreaterThan(0);
+    expect(pagesFor('terrain')).toBe(first);
 
     registerAtlasManifestsForTests({});
 
-    expect(categorySearchOrder('showcase')).not.toBe(first);
+    expect(pagesFor('terrain')).not.toBe(first);
+    expect(pagesFor('terrain')).toEqual(first);
+  });
+
+  it('reuses the showcase search order until another batch lands, and follows the showcase groups that are in', () => {
+    const first = categorySearchOrder('showcase');
+    expect(first).toContain('bog-showcase');
+    expect(categorySearchOrder('showcase')).toBe(first);
+
+    const removed = unregisterAtlasManifestsForTests('bog-showcase');
+    let withoutBog;
+    try {
+      withoutBog = categorySearchOrder('showcase');
+    } finally {
+      registerAtlasManifestsForTests(removed);
+    }
+
+    expect(withoutBog).not.toContain('bog-showcase');
     expect(categorySearchOrder('showcase')).toEqual(first);
   });
 

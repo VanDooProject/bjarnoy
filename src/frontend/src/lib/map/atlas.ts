@@ -762,8 +762,11 @@ export function enableAtlasMipmaps(source: Pick<TextureSource, 'autoGenerateMipm
   source.mipmapFilter = 'linear';
 }
 
-/** The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). */
-function pagesFor(category: string): readonly PageInput[] {
+/**
+ * The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). Exported (only) so
+ * atlas.test.ts can check that the live index's scan is reused (`liveIndexMemo`).
+ */
+export function pagesFor(category: string): readonly PageInput[] {
   return pagesForIndex(REAL_INDEX, category);
 }
 
