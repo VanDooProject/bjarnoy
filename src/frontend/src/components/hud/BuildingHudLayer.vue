@@ -392,7 +392,7 @@ const rowMemo = new Map<string, { vm: BuildingHudViewModel; tier: HudTier; premi
 const rowsByKey = computed<Record<string, HudRow[]>>(() => {
   const out: Record<string, HudRow[]> = {};
   const premium = auth.isPremium;
-  const shift = quick.shiftHeld;
+  const shift = quick.shiftUpgrades;
   for (const m of markers.value) {
     if (levelsOnly.value && hoveredKey.value !== m.key) {
       out[m.key] = [];
