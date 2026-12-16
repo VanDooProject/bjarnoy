@@ -6,7 +6,7 @@ import type { BuildGhost } from '../map/HexMapRenderer';
 import type { HudRing } from '../hud/buildingHud';
 import { REALM_EXAMPLE_LONGHOUSE, REALM_EXAMPLE_LONGHOUSE_LEVEL, type RealmExampleBuilding } from './realmExample';
 
-/** A key the scene shows held: Ctrl (Cmd on a Mac) for quick build and wall painting, Shift for quick upgrade. */
+/** A key the scene shows held: Ctrl (Cmd on a Mac) for quick build and wall painting, Shift for quick upgrade (and wall painting). */
 export type SceneKey = 'ctrl' | 'shift';
 
 /** One step of a scene's loop: how long it lasts and what the mouse and keyboard do meanwhile. */

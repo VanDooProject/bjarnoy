@@ -463,6 +463,17 @@ describe('MapView quick build', () => {
       expect(armed()).toBe(false);
     });
 
+    it('is armed with Shift held as with Ctrl (a Shift+click pick, then a Shift+drag)', async () => {
+      const { quick } = await paintingWorld();
+      quick.setCtrl(false);
+      quick.setShift(true);
+      await flushPromises();
+      expect(armed()).toBe(true);
+      quick.setShift(false);
+      await flushPromises();
+      expect(armed()).toBe(false);
+    });
+
     it('a free account is never armed: Ctrl+drag pans like a plain drag', async () => {
       await paintingWorld({ premium: false });
       expect(armed()).toBe(false);
