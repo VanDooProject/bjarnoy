@@ -54,6 +54,8 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
   const renderer = {
     // Screen x grows with q, so the stacking order is easy to predict.
     dialScreenPoint: (coord: { q: number; r: number }) => ({ x: 100 + coord.q * 80, y: 300 + coord.r * 10 }),
+    // The point an army is drawn at: null (not drawn) falls back to its hex's dial point.
+    armyHudScreenPoint: (() => null) as (armyId: string) => { x: number; y: number } | null,
     // The progress dial's map scale: 1 is the size at the settlement's default zoom.
     dialMapScale: 1,
     keyDrivesMap: vi.fn(() => true),
@@ -983,9 +985,9 @@ describe('BuildingHudLayer', () => {
       const line = wrapper.get('[data-coord="3,0"] .hud-marker__box [data-testid="hud-army-line"]');
       expect(line.get<HTMLElement>('.hud-dot').element.style.background).toBe('rgb(63, 127, 232)');
       expect(line.findAll('.hud-chip').map((c) => c.text())).toEqual(['14', '6']);
-      expect(wrapper.find('[data-coord="a:3,0"]').exists()).toBe(false);
+      expect(wrapper.find('.hud-marker--army[data-coord="3,0"]').exists()).toBe(false);
       // The rival army on open ground: a pill, placed where a dial on its hex would be.
-      const pill = wrapper.get<HTMLElement>('[data-coord="a:7,0"]');
+      const pill = wrapper.get<HTMLElement>('.hud-marker--army[data-coord="7,0"]');
       expect(pill.element.style.transform).toBe('translate3d(660.0px, 300.0px, 0) scale(1.000)');
       expect(pill.get<HTMLElement>('.hud-pill .hud-dot').element.style.background).toBe('rgb(155, 92, 240)');
       // A foreign army shows no march time: its route is only the stretch we see.
@@ -996,9 +998,60 @@ describe('BuildingHudLayer', () => {
       seedBuildings();
       wrapper = mountLayer(fakeRenderer(), [marching('out', 6)]);
       await settle();
-      const pill = wrapper.get('[data-coord="a:7,0"] .hud-pill');
+      const pill = wrapper.get('.hud-marker--army[data-coord="7,0"] .hud-pill');
       expect(pill.get('.hud-eta').text()).toBe('30:00');
       expect(pill.get<HTMLElement>('.hud-bar > b').element.style.width).toBe('75%');
+    });
+
+    it('places an army on the march at the point it is drawn at, and a standing one at its hex while that point is unknown', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      renderer.armyHudScreenPoint = (id) => (id === 'out' ? { x: 123.4, y: 234.5 } : null);
+      wrapper = mountLayer(renderer, [marching('out', 6), army('field', 9)]);
+      await settle();
+      expect(wrapper.get<HTMLElement>('[data-army="out"]').element.style.transform).toBe('translate3d(123.4px, 234.5px, 0) scale(1.000)');
+      expect(wrapper.get<HTMLElement>('[data-army="field"]').element.style.transform).toBe('translate3d(820.0px, 300.0px, 0) scale(1.000)');
+    });
+
+    it('keeps the marching army\'s pill when its step passes the half and its hex changes', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      const now = Date.now();
+      const leg = (doneHours: number) =>
+        army('out', 6, {
+          movement: {
+            path: [
+              { q: 6, r: 0 },
+              { q: 7, r: 0 },
+            ],
+            cumulativeHours: [0, 2],
+            edgeHours: [],
+            departedAtMs: now - doneHours * HOUR,
+            arrivesAtMs: now + (2 - doneHours) * HOUR,
+          },
+        });
+      wrapper = mountLayer(renderer, [leg(0.5)]);
+      await settle();
+      const pill = wrapper.get('[data-army="out"]');
+      expect(pill.attributes('data-coord')).toBe('6,0');
+      await wrapper.setProps({ armies: [leg(1.5)] });
+      await settle();
+      const after = wrapper.get('[data-army="out"]');
+      expect(after.attributes('data-coord')).toBe('7,0');
+      expect(after.element).toBe(pill.element);
+    });
+
+    it('lets standing armies on a hex share one pill and gives a marching army on that hex its own', async () => {
+      seedBuildings();
+      wrapper = mountLayer(fakeRenderer(), [army('one', 7), army('two', 7), marching('out', 6)]);
+      await settle();
+      const shared = wrapper.get('[data-army="one"]');
+      expect(shared.findAll('[data-testid="hud-army-line"]')).toHaveLength(2);
+      expect(wrapper.find('[data-army="two"]').exists()).toBe(false);
+      const own = wrapper.get('[data-army="out"]');
+      expect(own.attributes('data-coord')).toBe('7,0');
+      expect(own.findAll('[data-testid="hud-army-line"]')).toHaveLength(1);
+      expect(wrapper.findAll('.hud-marker--army')).toHaveLength(2);
     });
 
     it('in levels only shows the pill as the owner dot and the total, and an army on a building only in its hovered box', async () => {
@@ -1007,7 +1060,7 @@ describe('BuildingHudLayer', () => {
       const renderer = fakeRenderer();
       wrapper = mountLayer(renderer, [army('home', 3), army('field', 7)]);
       await settle();
-      const pill = wrapper.get('[data-coord="a:7,0"] .hud-pill');
+      const pill = wrapper.get('.hud-marker--army[data-coord="7,0"] .hud-pill');
       expect(pill.findAll('.hud-chip')).toHaveLength(0);
       expect(pill.get('[data-testid="hud-army-line"]').text()).toBe('20');
       expect(wrapper.find('[data-coord="3,0"] .hud-marker__box').exists()).toBe(false);
@@ -1021,10 +1074,10 @@ describe('BuildingHudLayer', () => {
       useHudPrefsStore().setBuildingHudMode('off');
       wrapper = mountLayer(fakeRenderer(), [army('field', 7)]);
       await settle();
-      expect(wrapper.find('[data-coord="a:7,0"]').exists()).toBe(false);
+      expect(wrapper.find('.hud-marker--army[data-coord="7,0"]').exists()).toBe(false);
       useQuickUpgradeStore().shiftHeld = true;
       await settle();
-      expect(wrapper.find('[data-coord="a:7,0"]').exists()).toBe(false);
+      expect(wrapper.find('.hud-marker--army[data-coord="7,0"]').exists()).toBe(false);
     });
 
     it('shows no pill below mid, where the box text would be too small', async () => {
@@ -1032,8 +1085,8 @@ describe('BuildingHudLayer', () => {
       const renderer = fakeRenderer({ dialMapScale: 0.8 });
       wrapper = mountLayer(renderer, [army('field', 7)]);
       await settle();
-      expect(wrapper.get('[data-coord="a:7,0"]').attributes('data-tier')).toBe('dial');
-      expect(wrapper.find('[data-coord="a:7,0"] .hud-pill').exists()).toBe(false);
+      expect(wrapper.get('.hud-marker--army[data-coord="7,0"]').attributes('data-tier')).toBe('dial');
+      expect(wrapper.find('.hud-marker--army[data-coord="7,0"] .hud-pill').exists()).toBe(false);
     });
 
     it('takes no tap and no click on a pill: the hex under it keeps them', async () => {

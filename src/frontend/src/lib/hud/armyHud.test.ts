@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { armyHudLine, armyHudLines, armyLinesSignature, fitBuildingRows } from './armyHud';
+import { armyHudLine, armyHudLines, armyLinesSignature, armyPills, fitBuildingRows } from './armyHud';
 import { campLandMarkerId } from '../map/armyOverlay';
 import type { ArmyOverlayMarker } from '../map/HexMapRenderer';
 
@@ -77,6 +77,13 @@ describe('armyHudLine', () => {
     expect(armyHudLine(army({ ...marching(0.5), foreign: true }), NOW)?.march).toBeNull();
   });
 
+  it('marks an own or foreign army on the march as moving, and one standing or arrived as not', () => {
+    expect(armyHudLine(army(marching(0.5)), NOW)?.moving).toBe(true);
+    expect(armyHudLine(army({ ...marching(0.5), foreign: true }), NOW)?.moving).toBe(true);
+    expect(armyHudLine(army(), NOW)?.moving).toBe(false);
+    expect(armyHudLine(army(marching(3)), NOW)?.moving).toBe(false);
+  });
+
   it('has no line for an army without units', () => {
     expect(armyHudLine(army({ stacks: [] }), NOW)).toBeNull();
     expect(armyHudLine(army({ stacks: undefined }), NOW)).toBeNull();
@@ -105,6 +112,38 @@ describe('armyHudLines', () => {
   it("adds no line for a beach camp's land marker: the army is its fleet's", () => {
     const lines = armyHudLines([army({ id: 'camp', position: { q: 1, r: 0 } }), army({ id: campLandMarkerId('camp'), position: { q: 2, r: 0 } })], NOW);
     expect([...lines.keys()]).toEqual(['1,0']);
+  });
+});
+
+describe('armyPills', () => {
+  const none = new Set<string>();
+
+  it('lets the armies standing on a hex share one pill, keyed by the first', () => {
+    const lines = armyHudLines([army({ id: 'a' }), army({ id: 'b' })], NOW);
+    expect(armyPills(lines, none).map((p) => ({ key: p.key, hexKey: p.hexKey, armyId: p.armyId, lines: p.lines.map((l) => l.id) }))).toEqual([
+      { key: 'a:a', hexKey: '0,0', armyId: 'a', lines: ['a', 'b'] },
+    ]);
+  });
+
+  it('gives an army on the march a pill of its own, keyed by its id even on a hex with standing armies', () => {
+    const lines = armyHudLines([army({ id: 'a' }), army({ id: 'm', ...marching(0.4) })], NOW);
+    const pills = armyPills(lines, none);
+    expect(pills.map((p) => [p.key, p.lines.map((l) => l.id)])).toEqual([
+      ['a:a', ['a']],
+      ['a:m', ['m']],
+    ]);
+  });
+
+  it('keeps the marching army\'s key when its step passes the half and its hex changes', () => {
+    const before = armyPills(armyHudLines([army({ id: 'm', ...marching(0.4) })], NOW), none);
+    const after = armyPills(armyHudLines([army({ id: 'm', ...marching(0.6) })], NOW), none);
+    expect(before.map((p) => [p.key, p.hexKey])).toEqual([['a:m', '0,0']]);
+    expect(after.map((p) => [p.key, p.hexKey])).toEqual([['a:m', '1,0']]);
+  });
+
+  it('gives none on a hex that has a marker of its own', () => {
+    const lines = armyHudLines([army({ id: 'a' }), army({ id: 'm', ...marching(0.4) })], NOW);
+    expect(armyPills(lines, new Set(['0,0']))).toEqual([]);
   });
 });
 

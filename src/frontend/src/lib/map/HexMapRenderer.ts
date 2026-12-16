@@ -7867,6 +7867,17 @@ export class HexMapRenderer {
   }
 
   /**
+   * Screen point of an army's HUD pill, lifted like a dial over the point its marker or figures stand on this frame: worked out now
+   * (`resolveArmyPoint`), since the HUD is placed before this tick draws the armies. Null for an army not on the overlay.
+   */
+  armyHudScreenPoint(armyId: string): { x: number; y: number } | null {
+    const army = this.armyOverlay?.armies.find((a) => a.id === armyId);
+    if (!army) return null;
+    const point = this.resolveArmyPoint(army, Date.now());
+    return this.toScreen({ x: point.x, y: point.y - CONSTRUCTION_DIAL_LIFT });
+  }
+
+  /**
    * Fog v2 (docs/design/map-fog-v2.md §2.4/§3): hands the renderer a freshly
    * fetched (or, in demo mode, generated) mask bitmap and the texel
    * rectangle it covers — the chunk window a live mask is stitched into, or
