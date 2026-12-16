@@ -1,0 +1,83 @@
+/* The one look of every admin table (ui-guidelines §6: one implementation per behaviour).
+   AdminLayout imports this once; the views and admin components only set classes:
+   - `admin-table` on the <table>, `compact` for the dense tables inside panels and editors
+   - `detail-row` on a row that expands under the row above it, `is-open` on that row above
+   - `is-clickable` on a row that reacts to a click (it also needs tabindex="0" and a key handler)
+   - `is-selected` on a row the page points at (the finding on the map, the key a link names)
+   - `num` on number cells, `cell-controls` on a wrapper around several inputs/buttons in one cell
+   View-specific tweaks (column alignment, sticky headers) stay in the view's scoped style.
+   Everything sits in a cascade layer: any unlayered rule, so every view's scoped style, wins over it whatever order
+   the lazy chunks' stylesheets load in. */
+
+@layer admin-table {
+  .admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 16px;
+    font-size: 14px;
+  }
+  .admin-table th,
+  .admin-table td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--panel-border);
+    vertical-align: middle;
+  }
+  .admin-table thead th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .admin-table.compact {
+    font-size: 13px;
+  }
+  .admin-table.compact th,
+  .admin-table.compact td {
+    padding: 4px 8px;
+  }
+
+  /* Row backgrounds. The rules share one specificity, so their order decides: hover, then open/detail, then
+     selected. A detail row belongs to the row above it: it takes the open row's tint and no hover of its own. */
+  .admin-table tbody tr:hover > * {
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .admin-table tbody tr.is-open > *,
+  .admin-table tbody tr.detail-row > * {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+  }
+  .admin-table tbody tr.is-selected > * {
+    background: color-mix(in srgb, var(--gold) 16%, transparent);
+  }
+  .admin-table tbody tr.is-open > * {
+    border-bottom-color: transparent;
+  }
+
+  .admin-table tbody tr.is-clickable {
+    cursor: pointer;
+  }
+  .admin-table tbody tr.is-clickable:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+  }
+
+  .admin-table .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Several controls in one cell. The flex box sits on a wrapper inside the <td>, never on the <td> itself:
+     a flex <td> stops being a table cell, and the cells after it slide one column to the left. */
+  .admin-table .cell-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* A table wider than its panel scrolls sideways inside it. */
+  .admin-table-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+}

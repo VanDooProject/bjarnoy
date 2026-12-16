@@ -31,7 +31,7 @@ export class AdminSettlementsPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.list = new AdminTablePage(page);
+    this.list = new AdminTablePage(page, '[data-testid="settlements-table"]');
     this.hexForm = page.locator('.hex-form');
     this.garrisonForm = page.locator('.garrison-form');
     this.armyEditor = page.locator('.army-editor');
