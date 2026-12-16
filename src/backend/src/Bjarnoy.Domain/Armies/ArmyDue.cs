@@ -22,7 +22,7 @@ public static class ArmyDueKinds
     /// <summary>A supporting army arrives and becomes a guest.</summary>
     public const string Support = "support";
 
-    /// <summary>A fleet reaches a dock, or a land or sea army without a home reaches the end of its leg.</summary>
+    /// <summary>A fleet reaches a dock, a land or sea army without a home reaches the end of its leg, or a land army on a move reaches a garrison spot of its own owner and folds in.</summary>
     public const string Arrive = "arrive";
 
     /// <summary>Two armies of one owner standing on one destination join.</summary>

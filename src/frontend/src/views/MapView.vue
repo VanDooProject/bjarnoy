@@ -1121,7 +1121,7 @@ function ownRealmAt(tile: Tile): string | null {
 }
 /**
  * What the picker aims at on `tile`: an attack names the owning settlement; a hex of the player's own realm names that realm and
- * the garrison spot a support from another realm joins (the tapped hex when it is a spot, else the realm's centre).
+ * the garrison spot a support from another realm moves into (the tapped hex when it is a spot, else the realm's centre).
  */
 function sendPickerTargetAt(tile: Tile, coord: AxialCoord): SendPickerTarget {
   if (sendMissionAt(tile) === 'attack') return { mission: 'attack', targetSettlementId: tile.ownerId ?? undefined };
