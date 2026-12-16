@@ -482,7 +482,7 @@
       "river": {
         "title": "Fluss",
         "lore": "Wasser, das sich selbst einen Weg durch das Land gräbt, von einer Bergquelle hinunter zum Meer. Die Grafik eines Flussfelds ersetzt das Landgelände, über das er fließt, vollständig.",
-        "generation": "Version 1: Der Fluss verläuft von einer Quelle auf einem geeigneten Gebirgscluster (mindestens 2 zusammenhängende Gebirgsfelder) bergab bis zur Küste. Version 2: Die Quellen liegen an den Wasserstellen der Gipfelstücke (eine Karsee-, Quell- oder Wasserfall-Variante, die in der Drehung des Stücks gut lesbar ist) und verlassen sie über deren Kante. Ein Fluss quert nie einen Gebirgszug, außer gerade durch eine einfeldrige Biegung (eine Schlucht). In beiden Versionen mäandert er dabei. Kreuzen sich zwei Flüsse, verschmelzen sie zu einem Zusammenfluss. Alles, was kürzer als 2 Felder ist, wird verworfen."
+        "generation": "Version 1: Der Fluss verläuft von einer Quelle auf einem geeigneten Gebirgscluster (mindestens 2 zusammenhängende Gebirgsfelder) bergab bis zur Küste. Version 2: Die Quellen liegen an den Wasserstellen der Gipfelstücke (eine Karsee-, Quell- oder Wasserfall-Variante, die in der Drehung des Stücks gut lesbar ist) und verlassen sie über deren Kante. Ein Fluss quert nie einen Gebirgszug, außer gerade durch eine einfeldrige Biegung (eine Schlucht). In beiden Versionen mäandert er dabei. Kreuzen sich zwei Flüsse, verschmelzen sie zu einem Zusammenfluss. Alles, was kürzer als 2 Felder ist, wird verworfen. Version 3: Die Quellen liegen an denselben Wasserstellen, etwa eine je 170 Landfelder. Die Flüsse fließen so zusammen, dass auf 2 bis 4 Quellen etwa ein Fluss das Meer erreicht, und viele fließen unterwegs durch einen Moorsee."
       }
     }
   },
@@ -1206,7 +1206,7 @@
   "bogLands": {
     "title": "Moorland",
     "intro": "Nasser Moosboden (altnordisch mýrr), durchzogen von trägen Bächen und dunklen Seen. An rostfarbenen Quellen erkennst du das Raseneisenerz, das hier gegraben wird, und an den Seeufern wird Lehm gestochen. Moore zählen zum lebendigen Land und stoßen an einer Feldkante an Gras.",
-    "status": "Moore gibt es jetzt in den Welten: Auf den meisten großen Inseln liegt ein See, den ein Fluss durchfließt, und wo eine Insel eine Meeresbucht umschließt, entsteht ein See mit Moorring. Die Moorgebäude sind dabei: Raseneisenerz-Grube und Ziegelei auf einfachem Moorboden, die Fischerhütte am Ufer eines Moorsees und die Hammerschmiede an einem Bach (mit der Grafik des Flusswerks, bis sie eine eigene hat).",
+    "status": "Moore gibt es jetzt in den Welten: Auf den meisten großen Inseln liegt ein See, den ein Fluss durchfließt, und wo eine Insel eine Meeresbucht umschließt, entsteht ein See mit Moorring. Auf Welten der Version 3 liegen die Moore über die ganze Insel verteilt, mindestens 10 Felder auseinander, und ein Moorsee kann auch ohne Fluss still daliegen. Die Moorgebäude sind dabei: Raseneisenerz-Grube und Ziegelei auf einfachem Moorboden, die Fischerhütte am Ufer eines Moorsees und die Hammerschmiede an einem Bach (mit der Grafik des Flusswerks, bis sie eine eigene hat).",
     "looks": "Aussehen",
     "camera": "Richtung",
     "stage": "Stufe",

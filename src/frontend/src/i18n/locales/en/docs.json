@@ -482,7 +482,7 @@
       "river": {
         "title": "River",
         "lore": "Water cut through the land itself, from a mountain spring down to the sea — a river tile's art fully replaces whatever land terrain it flows over.",
-        "generation": "Version 1: traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast. Version 2: springs sit on the water slots of the peak pieces (a tarn, spring or waterfall look that reads in the piece's rotation) and leave by the slot's edge; a river never crosses a range, except straight through a one-hex bend (a gorge). Either way it meanders as it goes, two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded."
+        "generation": "Version 1: traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast. Version 2: springs sit on the water slots of the peak pieces (a tarn, spring or waterfall look that reads in the piece's rotation) and leave by the slot's edge; a river never crosses a range, except straight through a one-hex bend (a gorge). Either way it meanders as it goes, two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded. Version 3: springs sit on the same water slots, about one per 170 land tiles. Rivers merge so that about one river reaches the sea for every 2 to 4 springs, and many of them run through bog lakes on the way."
       }
     }
   },
@@ -1206,7 +1206,7 @@
   "bogLands": {
     "title": "Bog lands",
     "intro": "Wet moss ground (Old Norse mýrr), cut by slow creeks and dark lakes. Rust-coloured seeps mark the bog iron that is dug here, and clay is cut from the lake shores. Bogs are part of the living lands and meet grass at a hex edge.",
-    "status": "Bogs now appear in worlds: a lake with a river running through it on most big islands, and a lake with a bog ring where an island encloses a pocket of sea. The bog buildings are in: the bog-ore works and the Clay Brickworks on plain bog, the Fishing Hut on a lake shore, and the Hammer Forge on a creek (with the river mill's art until it has its own).",
+    "status": "Bogs now appear in worlds: a lake with a river running through it on most big islands, and a lake with a bog ring where an island encloses a pocket of sea. On version-3 worlds the bogs are spread over the whole island, at least 10 tiles apart, and a bog lake can also lie still without a river. The bog buildings are in: the bog-ore works and the Clay Brickworks on plain bog, the Fishing Hut on a lake shore, and the Hammer Forge on a creek (with the river mill's art until it has its own).",
     "looks": "Look",
     "camera": "Facing",
     "stage": "Stage",
