@@ -223,7 +223,7 @@ internal sealed class BogGenerator
         return list;
     }
 
-    private int LakeMask(HexCoord t, HashSet<HexCoord> lake)
+    private static int LakeMask(HexCoord t, HashSet<HexCoord> lake)
     {
         var mask = 0;
         for (var d = 0; d < 6; d++)
@@ -2573,15 +2573,7 @@ internal sealed class BogGenerator
                 continue;
             }
 
-            var mask = 0;
-            for (var d = 0; d < 6; d++)
-            {
-                if (lake.Contains(Nb(t, d)))
-                {
-                    mask |= 1 << d;
-                }
-            }
-
+            var mask = LakeMask(t, lake);
             var edges = WaterRun(mask);
             if (mouth.TryGetValue(t, out var m))
             {
