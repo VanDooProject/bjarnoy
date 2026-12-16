@@ -157,11 +157,11 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                 unique: true);
 
             // Every existing admin (users.Role = 1) becomes a Sysadmin for all worlds (the pattern "*"), before the column
-            // that said so goes away. WorldIds/WorldPatterns are JSON text columns (the list converters).
+            // that said so goes away. WorldIds is a comma-separated GUID list (empty here), WorldPatterns a JSON array (the list converters).
             migrationBuilder.Sql(
                 """
                 INSERT INTO role_assignments ("Id", "RoleId", "UserId", "WorldIds", "WorldPatterns", "CreatedAt")
-                SELECT gen_random_uuid(), '00000000-0000-0000-0000-0000000000a1', u."Id", '[]', '["*"]', now()
+                SELECT gen_random_uuid(), '00000000-0000-0000-0000-0000000000a1', u."Id", '', '["*"]', now()
                 FROM users u
                 WHERE u."Role" = 1 AND NOT u."IsSystem"
                 """);

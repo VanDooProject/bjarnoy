@@ -491,6 +491,76 @@ public sealed class MigrationTests
         }
     }
 
+    /// <summary>
+    /// Every account that was an Admin before the roles migration holds the Sysadmin role for all worlds afterwards, a player
+    /// and the reserved system accounts hold nothing, the four default roles exist, and the old column is gone.
+    /// </summary>
+    [Fact]
+    public async Task The_admin_roles_migration_turns_existing_admins_into_sysadmins()
+    {
+        var connectionString = await PostgresTestServer.Current.CreateEmptyDatabaseAsync();
+        try
+        {
+            var options = new DbContextOptionsBuilder<GameDbContext>()
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql))
+                .Options;
+            var adminId = Guid.CreateVersion7();
+            var playerId = Guid.CreateVersion7();
+            var now = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+
+            await using (var context = new GameDbContext(options))
+            {
+                var migrator = context.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+
+                // The last migration before roles: users still carry the Role column.
+                await migrator.MigrateAsync("20261214111751_WorldClaimStatePerIsland", Ct);
+            }
+
+            await using (var connection = new NpgsqlConnection(connectionString))
+            {
+                await connection.OpenAsync(Ct);
+                await ExecuteAsync(
+                    connection,
+                    """
+                    INSERT INTO users ("Id", "UserName", "NormalizedUserName", "PasswordHash", "Role", "Status", "CreatedAt", "IsSystem")
+                    VALUES (@adminId, 'old-admin', 'old-admin', 'x', 1, 0, @now, false),
+                           (@playerId, 'old-player', 'old-player', 'x', 0, 0, @now, false)
+                    """,
+                    ("adminId", adminId), ("playerId", playerId), ("now", now));
+            }
+
+            await using (var context = new GameDbContext(options))
+            {
+                await context.Database.MigrateAsync(Ct);
+            }
+
+            await using (var context = new GameDbContext(options))
+            {
+                var assignments = await context.RoleAssignments.AsNoTracking().ToListAsync(Ct);
+                var assignment = Assert.Single(assignments);
+                Assert.Equal(adminId, assignment.UserId);
+                Assert.Equal(SystemRoleIds.Sysadmin, assignment.RoleId);
+                Assert.Equal(["*"], assignment.WorldPatterns);
+                Assert.Empty(assignment.WorldIds);
+
+                var roles = await context.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync(Ct);
+                Assert.Equal(["Admin", "Chat moderator", "Moderator", "Sysadmin"], roles.Select(r => r.Name));
+                Assert.Equal([SystemRoleIds.Sysadmin], roles.Where(r => r.IsSystem).Select(r => r.Id));
+                var admin = roles.Single(r => r.Id == SystemRoleIds.Admin);
+                Assert.Equal(ApiKeyAccess.ReadWrite, admin.Permissions["admin.worlds"]);
+                Assert.False(admin.Permissions.ContainsKey("admin.roles"));
+
+                Assert.Equal(0, await context.Database
+                    .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'Role'")
+                    .SingleAsync(Ct));
+            }
+        }
+        finally
+        {
+            await PostgresTestServer.Current.DropDatabaseAsync(connectionString);
+        }
+    }
+
     private static async Task ExecuteAsync(
         NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
     {

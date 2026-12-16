@@ -128,12 +128,12 @@ internal sealed class AdminTestKit(BjarnoyApiFactory factory)
         return world.Id;
     }
 
-    /// <summary>Removes every Sysadmin assignment except those of <paramref name="keep"/>, so a test can reach "the last sysadmin".</summary>
+    /// <summary>Removes every direct Sysadmin assignment except those of <paramref name="keep"/> (group-held ones stay), so a test can reach "the last sysadmin".</summary>
     public Task IsolateAsOnlySysadminAsync(Guid keep) =>
         WithDbAsync(async db =>
         {
             await db.RoleAssignments
-                .Where(a => a.RoleId == SystemRoleIds.Sysadmin && a.UserId != keep)
+                .Where(a => a.RoleId == SystemRoleIds.Sysadmin && a.UserId != null && a.UserId != keep)
                 .ExecuteDeleteAsync(Ct);
         });
 }
