@@ -43,7 +43,8 @@ public sealed record RealmClaimContext(
 /// plain <see cref="Settlement.SettleTo"/>. A member only takes part in a re-split from its own stored <c>SettledAt</c> on (it may
 /// have been written later than the others), so a link forming against it never counts its stock twice. Until every member of a
 /// component has joined, the members already in force leave starving, promoting and dropping to the whole component, from the
-/// instant the last one joins, and every member in force keeps its stored share (stock, rate and capacity) until then.
+/// instant the last one joins. Until then the members in force are re-split from their stored shares (summed stock, rate and
+/// capacity), and a change of a member's own net production in that window adds only its difference to its share rate.
 /// </para>
 /// </remarks>
 public sealed class LinkedStore
@@ -225,7 +226,7 @@ public sealed class LinkedStore
                     continue;
                 }
 
-                // A member waiting for its partners keeps its stored share rate (KeepStoredShares), but its own completions re-rate
+                // A member waiting for its partners keeps its share rate (ResplitStoredShares), but its own completions re-rate
                 // its pool to its own net production. Keep the share and add only what the event changed.
                 var keepsShare = WaitsForPartners(_groupOf[slot.Id]);
                 var storedRate = slot.Settlement.Resources.RatePerHour;
@@ -235,12 +236,7 @@ public sealed class LinkedStore
                 slot.Settlement = result.Settlement;
                 if (keepsShare && result.Changed)
                 {
-                    var netAfter = slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour;
-                    var pool = slot.Settlement.Resources;
-                    slot.Settlement = slot.Settlement with
-                    {
-                        Resources = ResourcePool.Create(pool.At(next), storedRate + (netAfter - netBefore), pool.Capacity, next),
-                    };
+                    AdjustShareRate(slot, netBefore, slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour, next, storedRate);
                 }
 
                 slot.Changed |= result.Changed;
@@ -327,8 +323,15 @@ public sealed class LinkedStore
         ArgumentNullException.ThrowIfNull(guests);
 
         var slot = SlotOf(id);
+        var keepsShare = slot.Active && WaitsForPartners(_groupOf[slot.Id]);
+        var netBefore = slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour;
         slot.Guests.Clear();
         slot.Guests.AddRange(guests);
+        if (keepsShare)
+        {
+            AdjustShareRate(slot, netBefore, slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour, Cursor, slot.Settlement.Resources.RatePerHour);
+        }
+
         Normalize(Cursor);
     }
 
@@ -336,7 +339,15 @@ public sealed class LinkedStore
     public void Rerate(double newSpeedFactor)
     {
         SettleTo(Cursor);
+        var waiting = _slots.Where(s => s.Active && WaitsForPartners(_groupOf[s.Id]))
+            .Select(s => (Slot: s, Net: s.Settlement.CurrentTotals(_speedFactor, s.Guests, _terrainAt).ProductionPerHour))
+            .ToList();
         _speedFactor = newSpeedFactor;
+        foreach (var (slot, netBefore) in waiting)
+        {
+            AdjustShareRate(slot, netBefore, slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour, Cursor, slot.Settlement.Resources.RatePerHour);
+        }
+
         Normalize(Cursor);
     }
 
@@ -492,7 +503,7 @@ public sealed class LinkedStore
                 // orders are reserved against the pool, so it must not promote, drop or starve against its own share alone (the
                 // Linked context gates all three in Settlement.SettleTo). Its share keeps its stored trajectory until they join.
                 only.Settlement = only.Settlement with { Linked = new LinkedQueueContext(0, [], only.Settlement.LonghouseLevel, 0, 0, []) };
-                KeepStoredShares(group, t, totalStock);
+                ResplitStoredShares(group, t, totalStock);
                 return;
             }
 
@@ -506,7 +517,7 @@ public sealed class LinkedStore
         var pooledRate = Vector(totals.Aggregate(ResourceAmounts.Zero, (a, x) => a + x.ProductionPerHour));
         var pooledCapacity = Vector(totals.Aggregate(ResourceAmounts.Zero, (a, x) => a + x.Capacity));
 
-        // Members in force while a partner of their component has not joined keep their stored shares (see KeepStoredShares); the
+        // Members in force while a partner of their component has not joined are re-split from their stored shares (see ResplitStoredShares); the
         // full re-split by capacity waits for the instant the last partner joins.
         var waits = WaitsForPartners(group);
         var pools = new ResourcePool[group.Count];
@@ -569,39 +580,61 @@ public sealed class LinkedStore
 
         if (waits)
         {
-            KeepStoredShares(group, t, totalStock);
+            ResplitStoredShares(group, t, totalStock);
         }
     }
 
     /// <summary>
     /// The pools of members in force while a partner of their component has not joined yet (<see cref="WaitsForPartners"/>). Each
     /// stored share is one part of the component's pool, its rate the capacity share of the whole component's net production as of
-    /// its last write; the members in force alone know neither the partner's production nor its capacity, so a re-split among them
-    /// (their own production, their capacities only) would move stock and rates between the members and change the pool's total.
-    /// So the shares keep their stored rate and capacity. Only a spend or deposit (<paramref name="totalStock"/>, the new total of
-    /// the members in force) changes their stock, split by their stored capacities.
+    /// its last write (plus what changed on the member since, see <see cref="AdjustShareRate"/>); the members in force alone know
+    /// neither the partner's production nor its capacity, so re-splitting at their own production and capacities would change the
+    /// pool's total. They are re-split from their stored shares instead: the summed stock (<paramref name="totalStock"/> after a
+    /// spend or deposit), the summed rate and the summed capacity, each member getting its capacity share of stock and rate.
     /// </summary>
-    private static void KeepStoredShares(List<Slot> group, DateTimeOffset t, ResourceAmounts? totalStock)
+    private static void ResplitStoredShares(List<Slot> group, DateTimeOffset t, ResourceAmounts? totalStock)
     {
-        if (totalStock is not { } total)
+        var capacity = Vector(group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.Capacity));
+        var rate = Vector(group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.RatePerHour));
+        var pooled = Vector(totalStock ?? group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.At(t)));
+        for (var i = 0; i < group.Count; i++)
+        {
+            var stored = group[i].Settlement.Resources;
+            var own = Vector(stored.Capacity);
+            var stock = new double[4];
+            var share = new double[4];
+            for (var r = 0; r < 4; r++)
+            {
+                if (capacity[r] > 0)
+                {
+                    stock[r] = Math.Min(pooled[r], capacity[r]) * (own[r] / capacity[r]);
+                    share[r] = rate[r] * (own[r] / capacity[r]);
+                }
+                else
+                {
+                    share[r] = i == 0 ? rate[r] : 0;
+                }
+            }
+
+            SetPool(group[i], ResourcePool.Create(Amounts(stock), Amounts(share), stored.Capacity, t), t);
+        }
+    }
+
+    /// <summary>
+    /// Applies a change of a waiting member's own net production (a completion, a guest arriving or leaving, a new world speed) to
+    /// its share rate: the stored share stays, only the difference is added, so the pool's trajectory moves by exactly that change.
+    /// </summary>
+    private static void AdjustShareRate(Slot slot, ResourceAmounts netBefore, ResourceAmounts netAfter, DateTimeOffset t, ResourceAmounts storedRate)
+    {
+        var pool = slot.Settlement.Resources;
+        var rate = storedRate + (netAfter - netBefore);
+        if (Same(pool.RatePerHour, rate))
         {
             return;
         }
 
-        var capacity = Vector(group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.Capacity));
-        var pooled = Vector(total);
-        foreach (var member in group)
-        {
-            var stored = member.Settlement.Resources;
-            var own = Vector(stored.Capacity);
-            var stock = new double[4];
-            for (var r = 0; r < 4; r++)
-            {
-                stock[r] = capacity[r] > 0 ? Math.Min(pooled[r], capacity[r]) * (own[r] / capacity[r]) : 0;
-            }
-
-            SetPool(member, ResourcePool.Create(Amounts(stock), stored.RatePerHour, stored.Capacity, t), t);
-        }
+        slot.Settlement = slot.Settlement with { Resources = ResourcePool.Create(pool.At(t), rate, pool.Capacity, t) };
+        slot.Changed = true;
     }
 
     /// <summary>Replaces the member's pool when the new one is not the same stock, rate and capacity at <paramref name="t"/>.</summary>

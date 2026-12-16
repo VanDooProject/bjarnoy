@@ -420,6 +420,58 @@ public sealed class LinkedStoreTests
         AssertNear(expectedA + b.Resources.At(join) + c.Resources.At(join), Pooled(store, join, a, b, c), 1e-6);
     }
 
+    [Fact]
+    public void A_guest_change_while_a_partner_has_not_joined_moves_the_pool_by_its_upkeep_only()
+    {
+        // C joins 20 minutes after A and B; after 10 minutes guests arrive at A. The pool's rate changes by their upkeep alone.
+        var a = Member(CentreA, ResourceAmounts.Uniform(100));
+        var b = Member(CentreB, ResourceAmounts.Uniform(100));
+        var c = Member(new HexCoord(8, 0), ResourceAmounts.Uniform(100), settledAt: T0.AddMinutes(20));
+        var store = Store(a, b, c);
+        IReadOnlyList<UnitStack> guests = [new UnitStack(UnitType.Catapult, 100)];
+
+        var arrived = T0.AddMinutes(10);
+        store.SettleTo(arrived);
+        var before = Pooled(store, arrived, a, b);
+        var rateBefore = store.Outcome(a.Id).Settlement.Resources.RatePerHour + store.Outcome(b.Id).Settlement.Resources.RatePerHour;
+        store.SetGuests(a.Id, guests);
+        var join = T0.AddMinutes(20);
+        store.SettleTo(join);
+
+        var upkeep = a.CurrentTotals(1.0, guests).ProductionPerHour - a.CurrentTotals().ProductionPerHour;
+        Assert.NotEqual(ResourceAmounts.Zero, upkeep);
+        var expected = ResourcePool.Create(before, rateBefore + upkeep, a.Resources.Capacity + b.Resources.Capacity, arrived).At(join);
+        AssertNear(expected + c.Resources.At(join), Pooled(store, join, a, b, c), 1e-6);
+    }
+
+    [Fact]
+    public void A_spend_while_a_partner_has_not_joined_keeps_the_pool_total_and_shares_proportional()
+    {
+        // A and B were stored with rates out of proportion to their (equal) capacities; C joins 20 minutes later. A spend through
+        // A's pooled view after 10 minutes leaves the pool on its stored trajectory less the cost, and both shares fill alike.
+        static Settlement Stored(Settlement s, ResourceAmounts rate) =>
+            s with { Resources = ResourcePool.Create(s.Resources.Stock, rate, s.Resources.Capacity, s.Resources.SettledAt) };
+        var a = Stored(Member(CentreA, ResourceAmounts.Uniform(100)), ResourceAmounts.Uniform(60));
+        var b = Stored(Member(CentreB, ResourceAmounts.Uniform(100)), ResourceAmounts.Uniform(6));
+        var c = Member(new HexCoord(8, 0), ResourceAmounts.Uniform(100), settledAt: T0.AddMinutes(20));
+        var store = Store(a, b, c);
+        var spentAt = T0.AddMinutes(10);
+        store.SettleTo(spentAt);
+
+        var view = store.PooledView(a.Id);
+        var cost = ResourceAmounts.Uniform(150);
+        Assert.True(view.Resources.TrySpend(cost, spentAt, out var paid));
+        store.Apply(a.Id, view with { Resources = paid });
+
+        var shareA = store.Outcome(a.Id).Settlement.Resources;
+        var shareB = store.Outcome(b.Id).Settlement.Resources;
+        AssertNear(shareA.RatePerHour, shareB.RatePerHour, 1e-9);
+        var join = T0.AddMinutes(20);
+        store.SettleTo(join);
+        var expected = a.Resources.At(join) + b.Resources.At(join) - cost;
+        AssertNear(expected + c.Resources.At(join), Pooled(store, join, a, b, c), 1e-6);
+    }
+
     // ------------------------------------------------------------------ pooled spend
 
     [Fact]
