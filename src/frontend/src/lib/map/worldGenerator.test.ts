@@ -12,7 +12,12 @@ import {
   generateTile,
   islandsTooClose,
   GENERATION_V1,
+  GENERATION_V2,
+  GENERATION_V3,
+  GENERATION_VERSION_LATEST,
+  GENERATION_VERSION_NEW_WORLD_DEFAULT,
   MOUNTAIN_SHAPE_WEIGHTS,
+  peakPlanAt,
   soilAt,
   terrainAt,
   variantAt,
@@ -193,5 +198,31 @@ describe('generateTile and inland lakes', () => {
   it('does not count a neighbouring inland-lake hex as land for a sea hex', () => {
     const terrainOf = (q: number, r: number) => (q === 1 && r === 0 ? 'inlandlake' : 'sea');
     expect(generateTile(0, 0, world, terrainOf).isCoastalWater).toBeFalsy();
+  });
+});
+
+describe('generation version 3', () => {
+  const v2: WorldSeed = { seed: SEED.seed, generation: { ...DEFAULT_GENERATION, generationVersion: GENERATION_V2 } };
+  const v3: WorldSeed = { seed: SEED.seed, generation: { ...DEFAULT_GENERATION, generationVersion: GENERATION_V3 } };
+
+  it('is the latest version, and a new world still starts on version 2', () => {
+    expect(GENERATION_VERSION_LATEST).toBe(GENERATION_V3);
+    expect(GENERATION_VERSION_NEW_WORLD_DEFAULT).toBe(GENERATION_V2);
+  });
+
+  it('has the terrain and the peak plans of version 2 (it changes only rivers and bogs)', () => {
+    const island = enumerateIslands(v2, DEFAULT_GENERATION.worldRadius)[0]!;
+    let mountains = 0;
+    for (let q = island.q - 40; q <= island.q + 40; q++) {
+      for (let r = island.r - 40; r <= island.r + 40; r++) {
+        const terrain = terrainAt(q, r, v3);
+        expect(terrain).toBe(terrainAt(q, r, v2));
+        if (terrain === 'mountain') mountains++;
+      }
+    }
+
+    expect(mountains).toBeGreaterThan(0);
+    expect(peakPlanAt(island.q, island.r, v3)).toEqual(peakPlanAt(island.q, island.r, v2));
+    expect(peakPlanAt(island.q, island.r, v3)).not.toBeNull();
   });
 });

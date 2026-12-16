@@ -52,7 +52,8 @@ import {
 } from './worldGenerator';
 import type { PeakPlan } from './peakRule';
 import { peakPlacementsFor } from './peakPlacements';
-import { generateRiversWithBogs, isWideRiverTile } from './riverGenerator';
+import { generateIslandWater } from './islandWater';
+import { isWideRiverTile } from './riverGenerator';
 import { enclosedWaterTiles } from './enclosedWater';
 import { placeLakeProps, type LakeProp, type LakePropBuilding } from './lakeProps';
 import { isOutsideRealm } from './realmDecay';
@@ -2730,20 +2731,18 @@ export class WorldModel {
       rivers: riverTiles,
       bogs: bogTiles,
       inlandLakes: greenInlandLakes,
-    } = generateRiversWithBogs(
+    } = generateIslandWater({
       islandTiles,
-      (c) => this.terrainOf(c.q, c.r),
+      world,
+      terrainOf: (c) => this.terrainOf(c.q, c.r),
       depthAt,
       globalIsLand,
       worldSeed,
       islandIndex,
       wasted,
-      !wasted,
-      undefined,
-      // On a version-2 world the rivers start on the peak plan's spring slots and run through its gorges.
-      wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
-      { bogReach: this.generation.bogReach, bogGuaranteeMinTiles: this.generation.bogGuaranteeMinTiles },
-    );
+      lowest,
+      bogOptions: { bogReach: this.generation.bogReach, bogGuaranteeMinTiles: this.generation.bogGuaranteeMinTiles },
+    });
     this.addRiverTiles(riverTiles);
     if (!wasted) this.addPeakPlanAt(lowest);
     // Bogland (placed inside the river pipeline: a river runs through every lake) is terrain from here on, so
