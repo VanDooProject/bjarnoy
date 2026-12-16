@@ -8,6 +8,7 @@
   longhouse, tower or dock, the camp's piles at a beach camp ([troop-movement-range.md](troop-movement-range.md) §1a).
 - A fleet's home is the garrison spot it last folded into. A fleet that reaches another settlement of its own with a dock, or
   a beach camp of its own, folds in there, and that becomes its new home.
+- A land army that reaches a garrison spot of any of its owner's settlements on a move order folds in there, and that becomes its new home.
 - The round-trip food check of an army setting out from a beach camp is measured from the camp.
 - Garrisons eat from the stock of their garrison spot, ships included.
 - An army whose home is destroyed (for example a beach camp while its troops are out) gets the nearest garrison spot of its
