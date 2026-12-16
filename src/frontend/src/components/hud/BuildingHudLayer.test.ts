@@ -1574,6 +1574,54 @@ describe('BuildingHudLayer', () => {
       vi.useRealTimers();
     });
 
+    it('swaps the dial of a marker on an order dial at once on a hide and a show: only its box folds, the dial never spins', async () => {
+      // Shift released with building info off: a queued building's marker must not spin its dial away and pop back as the
+      // dial-only marker; the dial stays put and only the box folds.
+      useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+      seedBuildings();
+      const prefs = useHudPrefsStore();
+      prefs.setBuildingHudMode('off');
+      fake = installFakeAnimate();
+      vi.useFakeTimers();
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      // The barracks (q 3) is queued; the longhouse (q 1) has no order.
+      renderer.constructionDialList = [{ coord: { q: 3, r: 0 }, startMs: null, endMs: null, state: 'queued', queuePosition: 2 }];
+      runFrame();
+      await vi.advanceTimersByTimeAsync(0);
+      const dialOnlyAt = (key: string) => wrapper!.find(`[data-dial-only="${key}"]`).exists();
+      const dialOf = (key: string) => wrapper!.get(`[data-coord="${key}"] .hud-marker__dial`);
+      const animated = (el: Element) => fake!.animations.some((a) => a.target === el);
+      expect(dialOnlyAt('3,0')).toBe(true);
+
+      const quick = useQuickUpgradeStore();
+      quick.setShift(true);
+      await vi.advanceTimersByTimeAsync(0);
+      runFrame();
+      await vi.advanceTimersByTimeAsync(0);
+      // Show: the barracks' marker takes its dial over at once, without a spin; the longhouse's dial spins in.
+      expect(dialOnlyAt('3,0')).toBe(false);
+      expect(dialOf('3,0').classes()).not.toContain('hud-marker__dial--handed-over');
+      expect(animated(dialOf('3,0').element)).toBe(false);
+      expect(animated(dialOf('1,0').element)).toBe(true);
+      fake.finishAll();
+      await vi.advanceTimersByTimeAsync(0);
+
+      quick.setShift(false);
+      await vi.advanceTimersByTimeAsync(0);
+      // Hide: the dial-only marker is back at once and the marker's own dial is hidden under it; the box still folds.
+      expect(dialOnlyAt('3,0')).toBe(true);
+      expect(dialOf('3,0').classes()).toContain('hud-marker__dial--handed-over');
+      const spun = fake.animations.filter((a) => a.target === dialOf('3,0').element);
+      expect(spun).toHaveLength(0);
+      expect(animated(wrapper.get('[data-coord="3,0"] .hud-marker__box').element)).toBe(true);
+      fake.finishAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wrapper.findAll('[data-coord]')).toHaveLength(0);
+      expect(dialOnlyAt('3,0')).toBe(true);
+      vi.useRealTimers();
+    });
+
     it('keeps the same dial-only element on screen while building info is switched on, until its marker takes the dial over', async () => {
       seedBuildings();
       fake = installFakeAnimate();

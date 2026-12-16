@@ -718,8 +718,10 @@ function tick() {
     placeables.value.flatMap((m) => {
       // A pill has no dial to point at: it hovers with its hex, a marching army's own pill with the mouse on the pill.
       if (m.pill || !elements.has(m.key)) return [];
-      // While a hex is handed over, its dial-only marker sits on the building marker's dial: the building marker takes the hit.
-      if (m.key !== m.hexKey && elements.has(m.hexKey)) return [];
+      // While a hex is handed over, its dial-only marker sits on the building marker's dial: the one whose dial shows takes
+      // the hit (the building marker's is hidden while `notOwned` has its hex).
+      const handedOver = notOwned.value.has(m.hexKey);
+      if (m.key === m.hexKey ? handedOver : elements.has(m.hexKey) && !handedOver) return [];
       return [{ key: m.key, ...renderer.dialScreenPoint(m.coord), zs: markerScale(mapScale, hoverT.get(m.key) ?? 0) }];
     }),
   );
@@ -834,7 +836,9 @@ function markerParts(): MarkerParts[] {
     return [
       {
         key: m.key,
-        dial: el.querySelector<HTMLElement>('.hud-marker__dial'),
+        // A marker showing its hex's order dial (queued, running, ...) keeps the dial: the dial-only marker draws the same dial
+        // while it is hidden, so only its box folds and unfolds.
+        dial: 'vm' in m && m.vm.dial.kind !== 'state' && m.vm.dial.order ? null : el.querySelector<HTMLElement>('.hud-marker__dial'),
         box: el.querySelector<HTMLElement>('.hud-marker__box, .hud-pill'),
         delayMs: delays.get(m.key) ?? 0,
       },
@@ -845,7 +849,9 @@ function markerParts(): MarkerParts[] {
 // ---- hand-over of the construction dials ----------------------------------------------------------------------------------
 // While a building marker shows, its dial draws every order state of its hex, so there is no dial-only marker on that hex. Per
 // marker the hand-over follows the marker's own dial: the dial-only marker stays until the show animation begins to draw the
-// marker's dial, and comes back once a hide has taken it away. `notOwned` = markers whose hex a dial-only marker still shows.
+// marker's dial, and comes back once a hide has taken it away. A marker on an order dial does not animate its dial: the two
+// swap at once when the show / hide starts. `notOwned` = markers whose hex a dial-only marker still shows; their own dial is
+// hidden meanwhile.
 
 const notOwned = ref<Set<string>>(new Set());
 const handoverTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -891,7 +897,7 @@ watch(
       const reduced = prefersReducedMotion();
       clearHandovers();
       for (const part of parts) {
-        if (notOwned.value.has(part.key)) handOverAfter(part.key, dialShownAfterMs(part.delayMs, reduced), false);
+        if (notOwned.value.has(part.key)) handOverAfter(part.key, part.dial ? dialShownAfterMs(part.delayMs, reduced) : 0, false);
       }
       await motion.setShown(true, parts);
       allMarkersMoving = false;
@@ -899,7 +905,7 @@ watch(
       const parts = markerParts();
       const reduced = prefersReducedMotion();
       clearHandovers();
-      for (const part of parts) if (!notOwned.value.has(part.key)) handOverAfter(part.key, dialGoneAfterMs(part.delayMs, reduced), true);
+      for (const part of parts) if (!notOwned.value.has(part.key)) handOverAfter(part.key, part.dial ? dialGoneAfterMs(part.delayMs, reduced) : 0, true);
       allMarkersMoving = true;
       await motion.setShown(false, parts);
       allMarkersMoving = false;
@@ -1033,7 +1039,7 @@ onUnmounted(() => {
     <div class="building-hud__markers">
         <div v-for="m in markers" :key="m.key" :ref="(el) => setElement(m.key, el)" class="hud-marker" :data-coord="m.key" :data-tier="tierOf(m.key)">
           <div class="hud-marker__inner" :style="innerStyle" role="img" :aria-label="t('hud.buildingHud.markerLabel', { building: m.name, level: m.level })">
-            <span class="hud-marker__dial">
+            <span class="hud-marker__dial" :class="{ 'hud-marker__dial--handed-over': notOwned.has(m.key) }">
               <BuildingHudDial
                 :radius="DIAL_RADIUS"
                 :ring="m.vm.dial.ring"
@@ -1155,6 +1161,10 @@ onUnmounted(() => {
   display: inline-block;
   line-height: 0;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
+}
+/* The dial-only marker shows this hex's dial (hand-over): the marker draws none on top of it. */
+.hud-marker__dial--handed-over {
+  visibility: hidden;
 }
 /* An army's chips pill: centred on the marker's anchor (the `translate` property, so a fold's transform keeps it there), styled
    like a box, with the lines of BuildingHudBox's army block. */
