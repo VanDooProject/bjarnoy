@@ -380,7 +380,10 @@ public static class WorldEndpoints
             return TypedResults.NotFound(problem);
         }
 
-        return new GzipPayloadResult(await chunks.ChunkAsync(chunk, cancellationToken));
+        // A computed chunk's tag is known before it exists: a client that holds it is answered without computing the chunk.
+        return chunks.TagsKnownBeforeBuild
+            ? new GzipPayloadResult(chunks.ETagOf(chunk), () => chunks.ChunkAsync(chunk, cancellationToken))
+            : new GzipPayloadResult(await chunks.ChunkAsync(chunk, cancellationToken));
     }
 
     /// <summary>Every island's founding plots, served from the in-memory gzip bytes (see <see cref="IslandPayloads"/>).</summary>

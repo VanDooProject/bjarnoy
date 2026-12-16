@@ -155,4 +155,30 @@ public sealed class IslandWaterV3LazyTests(ApiFixture fixture) : IClassFixture<A
         Assert.Equal(manifest.Chunks[1].ETag, again.Headers.ETag?.ToString().Replace("W/", string.Empty));
         Assert.Equal(inChunk.Count, IslandWaterSource.Shared.ComputeCountOf(world.Id));
     }
+
+    [Fact]
+    public void A_computed_chunks_tag_follows_the_builds_of_the_domain_the_infrastructure_and_the_api()
+    {
+        var ids = IslandPayloads.ComputedChunkModuleIds;
+        Assert.Contains(typeof(IslandWater).Module.ModuleVersionId, ids);
+        Assert.Contains(typeof(IslandWaterSource).Module.ModuleVersionId, ids);
+        Assert.Contains(typeof(IslandTerrainResponse).Module.ModuleVersionId, ids);
+        Assert.Equal(3, ids.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_cold_computed_chunk_answers_a_matching_if_none_match_with_304_and_computes_nothing()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateV3WorldAsync(radius: 1500);
+        var manifest = (await client.GetFromJsonAsync<TerrainChunkManifestResponse>(
+            $"/api/v1/worlds/{world.Id}/terrain-chunks", ApiFixture.StrictJson, Ct))!;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/worlds/{world.Id}/terrain-chunks/1");
+        request.Headers.TryAddWithoutValidation("If-None-Match", manifest.Chunks[1].ETag);
+        using var response = await client.SendAsync(request, Ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.NotModified, response.StatusCode);
+        Assert.Equal(0, IslandWaterSource.Shared.ComputeCountOf(world.Id));
+    }
 }

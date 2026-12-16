@@ -50,14 +50,22 @@ public sealed class TerrainChunks
 
     /// <param name="etags">The entity tag of each chunk, which the manifest lists before any chunk is built.</param>
     /// <param name="build">Builds a chunk; its payload's tag is <paramref name="etags"/>' tag of that chunk.</param>
-    public TerrainChunks(IReadOnlyList<string> etags, Func<int, Task<GzipPayload>> build)
+    /// <param name="tagsKnownBeforeBuild">Whether a chunk's tag does not come from its bytes (so a request holding the tag needs no build).</param>
+    public TerrainChunks(IReadOnlyList<string> etags, Func<int, Task<GzipPayload>> build, bool tagsKnownBeforeBuild = false)
     {
+        TagsKnownBeforeBuild = tagsKnownBeforeBuild;
         _etags = [.. etags];
         _build = build;
         _chunks = new Task<GzipPayload>?[_etags.Length];
     }
 
     public int Count => _etags.Length;
+
+    /// <summary>Whether <see cref="ETagOf"/> answers without the chunk being built and is the tag the chunk is served with.</summary>
+    public bool TagsKnownBeforeBuild { get; }
+
+    /// <summary>The tag of chunk <paramref name="index"/>, as the manifest lists it.</summary>
+    public string ETagOf(int index) => _etags[index];
 
     public TerrainChunkManifestResponse Manifest() => new(
         IslandPayloads.TerrainChunkSize,
@@ -148,9 +156,9 @@ public static class IslandPayloads
         if (rows.Any(r => IslandWater.IsComputedOnDemand(r.GenerationVersion)))
         {
             // The tag of a computed chunk cannot be the hash of its bytes (the manifest lists it before the chunk exists). Its content follows
-            // from the island ids (new on every reseed) and the generator that made the water, which the build's module id stands for.
+            // from the island ids (new on every reseed) and the code that made the water and its bytes, which the builds' module ids stand for (Docker builds carry no git revision).
             var etags = layout.Select(chunk => ComputedChunkETag(wastedRevealed, chunk)).ToList();
-            return new TerrainChunks(etags, async index => (await BuildAsync(index).ConfigureAwait(false)) with { ETag = etags[index] });
+            return new TerrainChunks(etags, async index => (await BuildAsync(index).ConfigureAwait(false)) with { ETag = etags[index] }, tagsKnownBeforeBuild: true);
         }
 
         var built = new List<GzipPayload>(layout.Count);
@@ -162,11 +170,22 @@ public static class IslandPayloads
         return new TerrainChunks([.. built.Select(p => p.ETag)], index => Task.FromResult(built[index]));
     }
 
+    /// <summary>
+    /// The builds whose code decides a computed chunk's bytes: the generator (Domain), the mapping to the stored records (Infrastructure) and
+    /// the response shapes and JSON options (Api). A deploy that changes any of them changes every computed chunk's tag.
+    /// </summary>
+    public static IReadOnlyList<Guid> ComputedChunkModuleIds { get; } =
+    [
+        typeof(IslandWater).Module.ModuleVersionId,
+        typeof(IslandWaterSource).Module.ModuleVersionId,
+        typeof(IslandTerrainResponse).Module.ModuleVersionId,
+    ];
+
     private static string ComputedChunkETag(bool wastedRevealed, IReadOnlyList<IslandWaterRow> chunk)
     {
         var text = string.Join(
             ';',
-            [typeof(IslandWater).Module.ModuleVersionId.ToString("N"), wastedRevealed ? "revealed" : "hidden", .. chunk.Select(r => $"{r.Id:N}")]);
+            [.. ComputedChunkModuleIds.Select(id => id.ToString("N")), wastedRevealed ? "revealed" : "hidden", .. chunk.Select(r => $"{r.Id:N}")]);
         return $"\"c-{Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32].ToLowerInvariant()}\"";
     }
 
