@@ -16,9 +16,15 @@ public static class GenerationVersions
     /// </summary>
     public const int V2 = 2;
 
+    /// <summary>
+    /// Version 3: terrain and mountains exactly as version 2; only the island's rivers and bogland differ, from
+    /// <see cref="V3.V3Water"/> (computed on demand per island and never stored, see <see cref="IslandWater"/>).
+    /// </summary>
+    public const int V3 = 3;
+
     /// <summary>The version a new world gets.</summary>
     public const int NewWorldDefault = V2;
 
     /// <summary>The highest version this build generates.</summary>
-    public const int Latest = V2;
+    public const int Latest = V3;
 }

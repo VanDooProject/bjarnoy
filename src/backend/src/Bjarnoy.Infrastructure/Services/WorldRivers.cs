@@ -35,30 +35,49 @@ public static class WorldRivers
 
     private static async Task<RiverData> LoadAsync(WorldDbContext db, Guid worldId)
     {
-        var islands = await db.Islands
+        // The stored water columns (empty on a version-3 green island, whose water is computed per island on first use, see below) ...
+        var rows = await db.Islands
             .AsNoTracking()
             .Where(i => i.WorldId == worldId)
-            .Select(i => new { i.IsWasted, i.RiverTiles, i.Camps })
+            .SelectWaterRows()
             .ToListAsync(CancellationToken.None).ConfigureAwait(false);
+        // ... and the camps (the bear rapids fords), of every island.
+        var camps = await db.Islands
+            .AsNoTracking()
+            .Where(i => i.WorldId == worldId)
+            .Select(i => new { i.Id, i.Camps })
+            .ToDictionaryAsync(i => i.Id, i => i.Camps, CancellationToken.None).ConfigureAwait(false);
+        var islands = rows
+            .Where(r => r.IsWasted || !IslandWater.IsComputedOnDemand(r.GenerationVersion))
+            .Select(r => new { r.IsWasted, Rivers = r.StoredRivers })
+            .ToList();
 
         var wasted = islands
             .Where(i => i.IsWasted)
-            .SelectMany(i => i.RiverTiles)
+            .SelectMany(i => i.Rivers)
             .Select(t => new HexCoord(t.Q, t.R))
             .ToHashSet();
 
-        var index = new RiverIndex(islands
-            .SelectMany(i => i.RiverTiles)
-            .Select(t => new RiverTile(
-                new HexCoord(t.Q, t.R),
-                (RiverTileShape)t.Shape,
-                [.. t.InDirections.Select(d => (TileOrientation)d)],
-                t.OutDirection is { } o ? (TileOrientation)o : null,
-                (RiverWidth)t.Width)),
+        // A version-3 world's green islands are not in the index: it asks the island at a hex for its rivers, computed the first time.
+        var locator = await IslandWaterLocator.ForAsync(db, worldId, CancellationToken.None).ConfigureAwait(false);
+        Func<HexCoord, Dictionary<HexCoord, RiverTile>?>? lazy = locator.Rows.Count == 0
+            ? null
+            : coord => locator.RulesAt(IslandWaterSource.Shared, coord)?.Rivers;
+
+        var index = new RiverIndex(
             islands
-                .SelectMany(i => i.Camps)
+                .SelectMany(i => i.Rivers)
+                .Select(t => new RiverTile(
+                    new HexCoord(t.Q, t.R),
+                    (RiverTileShape)t.Shape,
+                    [.. t.InDirections.Select(d => (TileOrientation)d)],
+                    t.OutDirection is { } o ? (TileOrientation)o : null,
+                    (RiverWidth)t.Width)),
+            camps.Values
+                .SelectMany(c => c)
                 .Where(c => c.Family == CampFamilies.Bearrapids)
-                .Select(c => new HexCoord(c.Q, c.R)));
+                .Select(c => new HexCoord(c.Q, c.R)),
+            lazy);
         return new RiverData(index, wasted);
     }
 }

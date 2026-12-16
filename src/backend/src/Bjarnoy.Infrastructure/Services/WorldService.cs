@@ -301,7 +301,7 @@ public sealed class WorldService(
 
         foreach (var island in generated.Islands)
         {
-            world.Islands.Add(ToIslandEntity(world.Id, island));
+            world.Islands.Add(ToIslandEntity(world.Id, island, usedOptions.GenerationVersion));
         }
     }
 
@@ -475,7 +475,7 @@ public sealed class WorldService(
         world.ApplyGenerationOptions(options);
         foreach (var island in generated.Islands)
         {
-            _dbContext.Islands.Add(ToIslandEntity(worldId, island));
+            _dbContext.Islands.Add(ToIslandEntity(worldId, island, options.GenerationVersion));
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -566,26 +566,31 @@ public sealed class WorldService(
     /// </summary>
     private static bool HasFoundableIslands(GeneratedWorld generated) => generated.Islands.Any(i => !i.IsWasted);
 
-    private static IslandEntity ToIslandEntity(Guid worldId, GeneratedIsland island) => new()
+    private static IslandEntity ToIslandEntity(Guid worldId, GeneratedIsland island, int generationVersion)
     {
-        WorldId = worldId,
-        Index = island.Index,
-        Name = island.Name,
-        CentreQ = island.Centre.Q,
-        CentreR = island.Centre.R,
-        TileCount = island.TileCount,
-        StartPositions = [.. island.StartPositions.Select(p => new HexPoint(p.Q, p.R))],
-        FogChunks = FogChunkLayout.ChunksOf(island.Tiles),
-        RiverTiles = [.. island.RiverTiles.Select(ToRiverTileRecord)],
-        BogTiles = [.. island.BogTiles.Select(ToBogTileRecord)],
-        InlandLakeTiles = [.. island.InlandLakeTiles.Select(p => new HexPoint(p.Q, p.R))],
-        Giants = [.. island.Giants.Select(ToGiantRecord)],
-        Camps = [.. island.Camps.Select(ToCampRecord)],
-        UtgardWalls = [.. island.UtgardWalls.Select(w => new UtgardWallRecord(
-            w.Coord.Q, w.Coord.R, (int)w.Ring, (int)w.Piece, (int)w.Dir, w.IsGate, w.Level))],
-        JotunTowers = [.. island.JotunTowers.Select(t => new JotunTowerRecord(t.Coord.Q, t.Coord.R, (int)t.Orientation))],
-        IsWasted = island.IsWasted,
-    };
+        var stored = island.IsWasted || !IslandWater.IsComputedOnDemand(generationVersion);
+        return new()
+        {
+            WorldId = worldId,
+            Index = island.Index,
+            Name = island.Name,
+            CentreQ = island.Centre.Q,
+            CentreR = island.Centre.R,
+            TileCount = island.TileCount,
+            StartPositions = [.. island.StartPositions.Select(p => new HexPoint(p.Q, p.R))],
+            FogChunks = FogChunkLayout.ChunksOf(island.Tiles),
+            // A version-3 world computes a green island's water on demand (IslandWaterSource) and stores none of it.
+            RiverTiles = stored ? [.. island.RiverTiles.Select(IslandWaterMapping.ToRiverTileRecord)] : [],
+            BogTiles = stored ? [.. island.BogTiles.Select(IslandWaterMapping.ToBogTileRecord)] : [],
+            InlandLakeTiles = stored ? [.. island.InlandLakeTiles.Select(p => new HexPoint(p.Q, p.R))] : [],
+            Giants = [.. island.Giants.Select(ToGiantRecord)],
+            Camps = [.. island.Camps.Select(ToCampRecord)],
+            UtgardWalls = [.. island.UtgardWalls.Select(w => new UtgardWallRecord(
+                w.Coord.Q, w.Coord.R, (int)w.Ring, (int)w.Piece, (int)w.Dir, w.IsGate, w.Level))],
+            JotunTowers = [.. island.JotunTowers.Select(t => new JotunTowerRecord(t.Coord.Q, t.Coord.R, (int)t.Orientation))],
+            IsWasted = island.IsWasted,
+        };
+    }
 
     /// <summary>
     /// Creates <paramref name="name"/> if — and only if — no world exists yet
@@ -1276,23 +1281,6 @@ public sealed class WorldService(
     /// more than a screen at full zoom-out.
     /// </summary>
     public const int MaxTilesPerRequest = 8192;
-
-    /// <summary>The domain's <see cref="RiverTile"/>, as the entity's plain-numeric <see cref="RiverTileRecord"/>.</summary>
-    private static RiverTileRecord ToRiverTileRecord(RiverTile tile) => new(
-        tile.Coord.Q,
-        tile.Coord.R,
-        (int)tile.Shape,
-        [.. tile.InDirections.Select(d => (int)d)],
-        tile.OutDirection is { } outDirection ? (int)outDirection : null,
-        (int)tile.Width);
-
-    private static BogTileRecord ToBogTileRecord(BogTile tile) => new(
-        tile.Coord.Q,
-        tile.Coord.R,
-        (int)tile.Kind,
-        [.. tile.InDirections.Select(d => (int)d)],
-        tile.OutDirection is { } outDirection ? (int)outDirection : null,
-        [.. tile.WaterEdges.Select(d => (int)d)]);
 
     private static CampRecord ToCampRecord(Camp camp) => new(
         camp.Coord.Q,

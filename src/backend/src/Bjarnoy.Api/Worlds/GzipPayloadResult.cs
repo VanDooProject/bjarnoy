@@ -7,8 +7,28 @@ namespace Bjarnoy.Api.Worlds;
 /// does not, with <c>ETag</c> and <c>Cache-Control: no-cache</c> (the client keeps a copy but revalidates it each time) and a 304
 /// for a matching <c>If-None-Match</c>. The app does no response compression of its own, so nothing compresses the bytes twice.
 /// </summary>
-public sealed class GzipPayloadResult(GzipPayload payload) : IResult
+public sealed class GzipPayloadResult : IResult
 {
+    private readonly string _etag;
+    private readonly Func<Task<GzipPayload>> _load;
+
+    public GzipPayloadResult(GzipPayload payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        _etag = payload.ETag;
+        _load = () => Task.FromResult(payload);
+    }
+
+    /// <summary>
+    /// A payload whose tag is known before it exists: <paramref name="load"/> runs only when the request does not already hold that tag,
+    /// so a matching <c>If-None-Match</c> is a 304 without building the payload.
+    /// </summary>
+    public GzipPayloadResult(string etag, Func<Task<GzipPayload>> load)
+    {
+        _etag = etag ?? throw new ArgumentNullException(nameof(etag));
+        _load = load ?? throw new ArgumentNullException(nameof(load));
+    }
+
     public async Task ExecuteAsync(HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
@@ -18,17 +38,18 @@ public sealed class GzipPayloadResult(GzipPayload payload) : IResult
         var acceptsGzip = AcceptsGzip(request.Headers.AcceptEncoding);
 
         // Same bytes the strong tag was made from for gzip; the decompressed form of them gets the weak form of it.
-        var etag = acceptsGzip ? payload.ETag : "W/" + payload.ETag;
+        var etag = acceptsGzip ? _etag : "W/" + _etag;
         response.Headers.ETag = etag;
         response.Headers.CacheControl = "no-cache";
         response.Headers.Vary = HeaderNames.AcceptEncoding;
 
-        if (MatchesIfNoneMatch(request.Headers.IfNoneMatch, payload.ETag))
+        if (MatchesIfNoneMatch(request.Headers.IfNoneMatch, _etag))
         {
             response.StatusCode = StatusCodes.Status304NotModified;
             return;
         }
 
+        var payload = await _load().ConfigureAwait(false);
         response.ContentType = "application/json; charset=utf-8";
         if (acceptsGzip)
         {
