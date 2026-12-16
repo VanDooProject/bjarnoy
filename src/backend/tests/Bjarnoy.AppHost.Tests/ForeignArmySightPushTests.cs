@@ -23,8 +23,8 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
     /// <summary>
     /// How long the page has to reach one <see cref="QuietWindow"/> without a formerly polled read. The load does not end at a fixed
     /// point: a busy main thread runs the first <c>resync</c>'s refetch, and the fog window's rerun behind it, seconds late, and the
-    /// founding above makes the server send a <c>camps</c> event once its 30 s throttle window ends. Each is one read, once; a poll
-    /// never leaves a window this long free.
+    /// second founding above makes the server send a <c>camps</c> event once its 30 s throttle window ends. Each is a short burst,
+    /// once; a poll never leaves a window this long free.
     /// </summary>
     private static readonly TimeSpan QuietDeadline = TimeSpan.FromSeconds(60);
 
@@ -111,14 +111,16 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             }
         }
 
-        // The stream's first event refetches everything shown: wait until that burst has started (a read after the stream's open:
-        // the map page opens it once the renderer has framed the view, which can be after the page's own first reads).
+        // The stream's first event refetches everything shown: wait until that burst has started (a settlements or armies read after
+        // the stream's open, which only the `resync` makes: the map page opens the stream once the renderer has framed the view, which
+        // can be after the page's own first reads, and the fog window that camera asks for can be read before the `resync` lands).
+        string[] resyncReads = ["/settlements", "/armies"];
         bool BurstStarted()
         {
             lock (requests)
             {
                 var opened = requests.FindLastIndex(url => url.Contains($"/api/v1/worlds/{world.Id}/events", StringComparison.Ordinal));
-                return opened >= 0 && requests.Skip(opened + 1).Any(url => url.Contains("/api/v1/", StringComparison.Ordinal) && FormerlyPolled.Any(path => url.Contains(path, StringComparison.Ordinal)));
+                return opened >= 0 && requests.Skip(opened + 1).Any(url => url.Contains("/api/v1/", StringComparison.Ordinal) && resyncReads.Any(path => url.Contains(path, StringComparison.Ordinal)));
             }
         }
 
