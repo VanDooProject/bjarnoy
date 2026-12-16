@@ -134,7 +134,7 @@ public sealed class WorldGenerator
                 }
                 else
                 {
-                    var generated = RiverGenerator.GenerateWithBogs(tiles, land, _sampler, _options, index);
+                    var generated = IslandWater.Generate(tiles, land, _sampler, _options, index);
                     riverTiles = generated.Rivers;
                     bogTiles = generated.Bogs;
                     inlandLakes = generated.InlandLakes;
@@ -274,6 +274,18 @@ public sealed class WorldGenerator
             ? a.Lowest.Q.CompareTo(b.Lowest.Q)
             : a.Lowest.R.CompareTo(b.Lowest.R));
         return masses;
+    }
+
+    /// <summary>
+    /// The green landmass that holds <paramref name="start"/> (a land hex of it, e.g. the island's centre): the same flood fill
+    /// <see cref="FindLandmasses"/> runs, so an island's tiles can be rebuilt from its seed without scanning the world.
+    /// </summary>
+    internal static Landmass LandmassAt(TerrainSampler sampler, HexCoord start)
+    {
+        var terrain = sampler.TerrainAt(start);
+        return terrain.IsLand()
+            ? FloodFill(start, terrain, sampler.TerrainAt, [])
+            : throw new ArgumentException($"{start} is not a land hex of a green island.", nameof(start));
     }
 
     /// <summary>
