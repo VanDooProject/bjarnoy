@@ -59,6 +59,8 @@
     "menusSub": "Radialmenü, Rohstoff-Ticks, Hinweise, Seitenleisten",
     "antialias": "Kantenglättung",
     "antialiasHint": "Glattere Grenzen und Umrisse auf der Karte. Aus ist auf langsamen Geräten schneller; gilt beim nächsten Öffnen der Karte.",
+    "simpleTroops": "Einfache Truppen",
+    "simpleTroopsHint": "Armeen auf der Karte als Flagge statt als Figuren.",
     "status": {
       "forcedOn": "An (auf diesem Gerät)",
       "forcedOff": "Aus (auf diesem Gerät)",

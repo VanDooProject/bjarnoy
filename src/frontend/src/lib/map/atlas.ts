@@ -34,6 +34,12 @@ export interface AtlasFrameMeta {
   layer: 'base' | 'top' | 'composite';
   /** Placement of one part of a multi-hex piece (peak mountains): see `AtlasGiantPlacement`. Absent on every ordinary frame. */
   giant?: AtlasGiantPlacement;
+  /**
+   * A `units` frame's figures (3D_assets `build_atlas.py`): `box` is [x0, y0, x1, y1] round their solid pixels (alpha 64 and up, so
+   * not the shadow the frame carries over the whole hex), in the untrimmed 200 x 300 frame, exclusive of x1/y1. What the grey spot and
+   * the ground ring are sized from (troopGrey.ts `unitFrameMeta`).
+   */
+  unit?: { box: [number, number, number, number] };
 }
 
 /**

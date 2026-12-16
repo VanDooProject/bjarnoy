@@ -6,6 +6,7 @@ import DeviceSettings from './DeviceSettings.vue';
 import { animationPreference } from '../../lib/perf/animationPreference';
 import { motionPreferences } from '../../lib/perf/motionPreferences';
 import { antialiasPreference } from '../../lib/perf/antialiasPreference';
+import { simpleTroopsPreference } from '../../lib/perf/simpleTroopsPreference';
 import { ringSizePreference } from '../../lib/map/ringSize';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { createTestI18n } from '../../test/i18n';
@@ -61,6 +62,7 @@ describe('DeviceSettings', () => {
       'Fog drift',
       'Menu animations',
       'Smooth edges',
+      'Simple troops',
     ]);
     wrapper.unmount();
   });
@@ -96,6 +98,18 @@ describe('DeviceSettings', () => {
     expect(localStorage.getItem('bjarnoy.antialias')).toBe('off');
     expect(offButton.attributes('aria-pressed')).toBe('true');
     antialiasPreference.setting = 'on';
+  });
+
+  it('the simple-troops toggle persists the setting to localStorage', async () => {
+    const wrapper = mountSettings();
+
+    const onButton = wrapper.findAll('.simpleTroops-toggle button').find((button) => button.text() === 'On')!;
+    await onButton.trigger('click');
+
+    expect(simpleTroopsPreference.enabled).toBe(true);
+    expect(localStorage.getItem('bjarnoy.simpleTroops')).toBe('on');
+    expect(onButton.attributes('aria-pressed')).toBe('true');
+    simpleTroopsPreference.setting = 'off';
   });
 
   it('the menu-size control persists the radial menu size to localStorage', async () => {

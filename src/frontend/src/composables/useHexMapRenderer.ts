@@ -3,6 +3,7 @@ import { HexMapRenderer, READY_LOAD_STATE, type HexMapRendererOptions, type MapL
 import { mapCovered } from './useMapCover';
 import { animationPreference } from '../lib/perf/animationPreference';
 import { motionPreferences } from '../lib/perf/motionPreferences';
+import { simpleTroopsPreference } from '../lib/perf/simpleTroopsPreference';
 
 /**
  * Mounts a HexMapRenderer on a <canvas> ref. Deliberately exposes almost
@@ -56,6 +57,7 @@ export function useHexMapRenderer(
   let stopLakeMotionWatch: (() => void) | null = null;
   let stopFogMotionWatch: (() => void) | null = null;
   let stopHudMotionWatch: (() => void) | null = null;
+  let stopSimpleTroopsWatch: (() => void) | null = null;
   let stopCoverWatch: (() => void) | null = null;
   // Bumped on every (re)mount attempt and on unmount, so a mount that
   // resolves after being superseded (retry, or the component going away)
@@ -75,6 +77,8 @@ export function useHexMapRenderer(
     stopFogMotionWatch = null;
     stopHudMotionWatch?.();
     stopHudMotionWatch = null;
+    stopSimpleTroopsWatch?.();
+    stopSimpleTroopsWatch = null;
     stopCoverWatch?.();
     stopCoverWatch = null;
     r?.destroy();
@@ -135,6 +139,10 @@ export function useHexMapRenderer(
     });
     // The mill reach overlay draws and pops, or only fades when the HUD motion setting is off.
     stopHudMotionWatch = watch(() => motionPreferences.hudEnabled, (enabled) => r.setHudMotion(enabled), {
+      immediate: true,
+    });
+    // "Simple troops": the flag and ship markers instead of the 3D troop figures, switched at once.
+    stopSimpleTroopsWatch = watch(() => simpleTroopsPreference.enabled, (enabled) => r.setSimpleTroops(enabled), {
       immediate: true,
     });
     // Stop the ticker while an opaque surface (phone route modal) hides the map.

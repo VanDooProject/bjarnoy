@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Graphics preferences (per device, localStorage): the motion settings and
-// "Smooth edges". Buildings = the map's `buildings-anim` clip art
+// the On/Off rows ("Smooth edges", "Simple troops"). Buildings = the map's `buildings-anim` clip art
 // (lib/perf/animationPreference.ts); water, fog and HUD menus are
 // lib/perf/motionPreferences.ts. Each motion row is Auto | On | Off, where
 // Auto follows the device's own "reduce motion" setting, shown at the top so
@@ -10,7 +10,9 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { animationPreference, type AnimationSetting } from '../../lib/perf/animationPreference';
-import { antialiasPreference, type AntialiasSetting } from '../../lib/perf/antialiasPreference';
+import { antialiasPreference } from '../../lib/perf/antialiasPreference';
+import type { OnOffPreference, OnOffSetting } from '../../lib/perf/onOffPreference';
+import { simpleTroopsPreference } from '../../lib/perf/simpleTroopsPreference';
 import { currentDeviceOs } from '../../lib/perf/deviceOs';
 import { motionPreferences, type MotionSetting } from '../../lib/perf/motionPreferences';
 import type { MessageSchema } from '../../i18n/schema';
@@ -18,7 +20,7 @@ import type { MessageSchema } from '../../i18n/schema';
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 const SETTINGS: AnimationSetting[] = ['auto', 'on', 'off'];
-const ANTIALIAS_SETTINGS: AntialiasSetting[] = ['on', 'off'];
+const ON_OFF_SETTINGS: OnOffSetting[] = ['on', 'off'];
 
 // AnimationReason ('forced-on', ...) -> profile.graphics.status's camelCase
 // key ('forcedOn', ...) — kept as a lookup rather than a string transform so
@@ -66,6 +68,12 @@ const ROWS: MotionRow[] = [
   { id: 'menus', group: 'hud', current: () => motionPreferences.hud, set: (v) => (motionPreferences.hud = v) },
 ];
 const GROUPS = ['map', 'hud'] as const;
+
+// The plain On/Off settings below the motion rows: "Smooth edges" applies at the next map mount, "Simple troops" at once.
+const ON_OFF_ROWS: { id: 'antialias' | 'simpleTroops'; preference: OnOffPreference }[] = [
+  { id: 'antialias', preference: antialiasPreference },
+  { id: 'simpleTroops', preference: simpleTroopsPreference },
+];
 </script>
 
 <template>
@@ -110,21 +118,23 @@ const GROUPS = ['map', 'hud'] as const;
       </div>
     </template>
 
-    <p id="map-antialias-label" class="field-label antialias-label">{{ t('profile.graphics.antialias') }}</p>
-    <div class="setting-toggle antialias-toggle" role="group" aria-labelledby="map-antialias-label">
-      <button
-        v-for="setting in ANTIALIAS_SETTINGS"
-        :key="setting"
-        type="button"
-        class="option"
-        :class="{ active: antialiasPreference.setting === setting }"
-        :aria-pressed="antialiasPreference.setting === setting"
-        @click="antialiasPreference.setting = setting"
-      >
-        {{ t(`profile.graphics.${setting}`) }}
-      </button>
+    <div v-for="row in ON_OFF_ROWS" :key="row.id" class="on-off-row">
+      <p :id="`map-${row.id}-label`" class="field-label">{{ t(`profile.graphics.${row.id}`) }}</p>
+      <div class="setting-toggle" :class="`${row.id}-toggle`" role="group" :aria-labelledby="`map-${row.id}-label`">
+        <button
+          v-for="setting in ON_OFF_SETTINGS"
+          :key="setting"
+          type="button"
+          class="option"
+          :class="{ active: row.preference.setting === setting }"
+          :aria-pressed="row.preference.setting === setting"
+          @click="row.preference.setting = setting"
+        >
+          {{ t(`profile.graphics.${setting}`) }}
+        </button>
+      </div>
+      <p class="status muted">{{ t(`profile.graphics.${row.id}Hint`) }}</p>
     </div>
-    <p class="status muted">{{ t('profile.graphics.antialiasHint') }}</p>
   </section>
 </template>
 
@@ -226,7 +236,7 @@ const GROUPS = ['map', 'hud'] as const;
   margin: 0;
   font-size: 12px;
 }
-.antialias-label {
+.on-off-row {
   margin-top: 14px;
 }
 </style>
