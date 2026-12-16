@@ -158,11 +158,12 @@ public sealed class ArmyDueSource(
                 && spots.Any(c => c.Spot.Coord == hex && GarrisonRelocation.Fits(c.Spot, army.Stacks));
         }
 
-        foreach (var movingOwner in targets.Where(a => domains[a.Id] is { IsFleet: false, Mission: ArmyMission.Move }).Select(a => a.OwnerId).Distinct().ToList())
+        var movingOwners = targets.Where(a => domains[a.Id] is { IsFleet: false, Mission: ArmyMission.Move }).Select(a => a.OwnerId).Distinct().ToList();
+        var spotSampler = movingOwners.Count == 0 ? null : await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
+        foreach (var movingOwner in movingOwners)
         {
-            var sampler = await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
             ownerSpots[movingOwner] = await new GarrisonRelocation(dbContext)
-                .OwnerSpotsAsync(world.Id, movingOwner, sampler.TerrainAt, new Dictionary<Guid, Settlement>(), cancellationToken).ConfigureAwait(false);
+                .OwnerSpotsAsync(world.Id, movingOwner, spotSampler!.TerrainAt, new Dictionary<Guid, Settlement>(), cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var entity in targets)
