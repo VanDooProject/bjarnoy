@@ -77,18 +77,14 @@ public static class IslandPayloads
     // The cached task outlives the request that started it, so it reads through a DbContext of its own, not the request's.
     private static async Task<TerrainChunks> LoadTerrainAsync(DbContextOptions<WorldDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed)
     {
-        var rows = await WorldIslandCaches.LoadAsync(dbOptions, db => db.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId && (wastedRevealed || !i.IsWasted))
-            .OrderBy(i => i.Index)
-            .Select(i => new { i.Id, i.RiverTiles, i.BogTiles, i.InlandLakeTiles })
-            .ToListAsync(CancellationToken.None)).ConfigureAwait(false);
+        var rows = await WorldIslandCaches.LoadAsync(dbOptions, db =>
+            IslandWaterSource.Shared.ForWorldAsync(db, worldId, includeWasted: wastedRevealed, CancellationToken.None)).ConfigureAwait(false);
 
         var chunks = new List<GzipPayload>((rows.Count + TerrainChunkSize - 1) / TerrainChunkSize);
         for (var from = 0; from < rows.Count; from += TerrainChunkSize)
         {
             var islands = rows.Skip(from).Take(TerrainChunkSize)
-                .Select(r => IslandTerrainResponse.From(r.Id, r.RiverTiles, r.BogTiles, r.InlandLakeTiles))
+                .Select(r => IslandTerrainResponse.From(r.IslandId, r.Rivers, r.Bogs, r.InlandLakes))
                 .ToList();
             chunks.Add(GzipPayload.Create(new TerrainChunkResponse(chunks.Count, islands), json));
         }

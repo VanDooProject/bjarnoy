@@ -146,15 +146,11 @@ public static class WorldTerrain
 
     private static async Task<BogData> LoadAsync(WorldDbContext db, Guid worldId)
     {
-        var islands = await db.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId)
-            .Select(i => new { i.BogTiles, i.InlandLakeTiles, i.IsWasted })
-            .ToListAsync(CancellationToken.None).ConfigureAwait(false);
+        var islands = await IslandWaterSource.Shared.ForWorldAsync(db, worldId, includeWasted: true, CancellationToken.None).ConfigureAwait(false);
 
         var overlay = new Dictionary<HexCoord, Terrain>();
         var kinds = new Dictionary<HexCoord, BogTileKind>();
-        foreach (var tile in islands.SelectMany(i => i.BogTiles))
+        foreach (var tile in islands.SelectMany(i => i.Bogs))
         {
             var coord = new HexCoord(tile.Q, tile.R);
             overlay[coord] = tile.Kind == (int)BogTileKind.Lake ? Terrain.Lake : Terrain.Bog;
@@ -162,12 +158,12 @@ public static class WorldTerrain
         }
 
         // A wasted island's terrain is plain sea to the rules until it is revealed, so its inland lakes go into the revealed overlay only.
-        foreach (var tile in islands.Where(i => !i.IsWasted).SelectMany(i => i.InlandLakeTiles))
+        foreach (var tile in islands.Where(i => !i.IsWasted).SelectMany(i => i.InlandLakes))
         {
             overlay[new HexCoord(tile.Q, tile.R)] = Terrain.InlandLake;
         }
 
-        var wastedLakes = islands.Where(i => i.IsWasted).SelectMany(i => i.InlandLakeTiles).Select(t => new HexCoord(t.Q, t.R)).ToList();
+        var wastedLakes = islands.Where(i => i.IsWasted).SelectMany(i => i.InlandLakes).Select(t => new HexCoord(t.Q, t.R)).ToList();
         var revealedOverlay = new Lazy<IReadOnlyDictionary<HexCoord, Terrain>>(() =>
         {
             if (wastedLakes.Count == 0)

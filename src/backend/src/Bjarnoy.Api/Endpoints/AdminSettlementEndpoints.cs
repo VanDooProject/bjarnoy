@@ -186,13 +186,9 @@ public static class AdminSettlementEndpoints
 
         // Rivers and bog shores are not part of the terrain sampler (a river hex is plain grass/forest there), so the editor
         // gets the islands' persisted river/bog tiles by hex to draw them, as the map does.
-        var waterRows = await db.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == entity.WorldId)
-            .Select(i => new { i.RiverTiles, i.BogTiles })
-            .ToListAsync(cancellationToken);
-        var riverAt = waterRows.SelectMany(r => r.RiverTiles).ToDictionary(t => (t.Q, t.R), RiverTileResponse.From);
-        var bogAt = waterRows.SelectMany(r => r.BogTiles).ToDictionary(t => (t.Q, t.R), BogTileResponse.From);
+        var waterRows = await IslandWaterSource.Shared.ForWorldAsync(db, entity.WorldId, includeWasted: true, cancellationToken);
+        var riverAt = waterRows.SelectMany(r => r.Rivers).ToDictionary(t => (t.Q, t.R), RiverTileResponse.From);
+        var bogAt = waterRows.SelectMany(r => r.Bogs).ToDictionary(t => (t.Q, t.R), BogTileResponse.From);
         var sampler = await settlements.GetSamplerAsync(entity.World!, cancellationToken);
         var giants = await settlements.LoadGiantIndexAsync(entity.WorldId, cancellationToken);
 

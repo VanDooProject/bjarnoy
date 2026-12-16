@@ -35,20 +35,28 @@ public static class WorldRivers
 
     private static async Task<RiverData> LoadAsync(WorldDbContext db, Guid worldId)
     {
-        var islands = await db.Islands
+        // One island query: the water columns (empty on a version-3 island, whose water is computed) and the camps.
+        var rows = await db.Islands
             .AsNoTracking()
             .Where(i => i.WorldId == worldId)
-            .Select(i => new { i.IsWasted, i.RiverTiles, i.Camps })
+            .Select(i => new
+            {
+                Water = new IslandWaterRow(
+                    i.Id, i.Index, i.CentreQ, i.CentreR, i.IsWasted, i.World!.GenerationVersion, i.RiverTiles, i.BogTiles, i.InlandLakeTiles),
+                i.Camps,
+            })
             .ToListAsync(CancellationToken.None).ConfigureAwait(false);
+        var water = await IslandWaterSource.Shared.ResolveAsync(db, worldId, [.. rows.Select(r => r.Water)], CancellationToken.None).ConfigureAwait(false);
+        var islands = water.Select((w, k) => new { w.IsWasted, w.Rivers, rows[k].Camps }).ToList();
 
         var wasted = islands
             .Where(i => i.IsWasted)
-            .SelectMany(i => i.RiverTiles)
+            .SelectMany(i => i.Rivers)
             .Select(t => new HexCoord(t.Q, t.R))
             .ToHashSet();
 
         var index = new RiverIndex(islands
-            .SelectMany(i => i.RiverTiles)
+            .SelectMany(i => i.Rivers)
             .Select(t => new RiverTile(
                 new HexCoord(t.Q, t.R),
                 (RiverTileShape)t.Shape,
