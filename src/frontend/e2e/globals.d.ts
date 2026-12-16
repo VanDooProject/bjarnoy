@@ -48,6 +48,7 @@ declare global {
     readonly drawnFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };
+    readonly cameraFrame: { camera: { x: number; y: number; zoom: number }; viewport: { width: number; height: number } };
     readonly cameraAnimating: boolean;
     /** An arrow key is down, or a released one still owes part of its press step: the camera is still panning. */
     readonly keyPanning: boolean;
