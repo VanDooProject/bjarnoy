@@ -11,7 +11,7 @@ namespace Bjarnoy.Api.Contracts;
 public sealed record ApiKeyFeatureResponse(string Id, bool WorldScoped, bool Admin, string Description);
 
 /// <summary>An account a key may act as besides its owner.</summary>
-public sealed record ApiKeyAccountResponse(Guid UserId, string UserName, string Role);
+public sealed record ApiKeyAccountResponse(Guid UserId, string UserName);
 
 /// <summary>
 /// An account-less (anonymous) settlement a key may act as, by its jarl (<c>X-Act-As: jarl:&lt;Label&gt;</c>). The client-local
@@ -94,7 +94,7 @@ public sealed record ApiKeyResponse(
             requestUserCode,
             [.. key.Accounts.Where(a => a.User is not null)
                 .OrderBy(a => a.User!.UserName, StringComparer.OrdinalIgnoreCase)
-                .Select(a => new ApiKeyAccountResponse(a.UserId, a.User!.UserName, a.User.Role.ToString().ToLowerInvariant()))],
+                .Select(a => new ApiKeyAccountResponse(a.UserId, a.User!.UserName))],
             key.OwnerCanAct,
             [.. key.AnonymousAccounts
                 .OrderBy(a => a.Label, StringComparer.OrdinalIgnoreCase)

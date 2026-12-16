@@ -1,0 +1,17 @@
+{
+  "brand": "Bjarnøy-Admin",
+  "tabs": {
+    "worlds": "Welten",
+    "users": "Nutzer",
+    "settlements": "Siedlungen",
+    "reports": "Meldungen",
+    "activity": "Aktivität",
+    "economy": "Wirtschaft",
+    "pacingBench": "Tempo-Prüfstand",
+    "apiKeys": "API-Schlüssel",
+    "roles": "Rollen",
+    "tools": "Werkzeuge"
+  },
+  "noWorlds": "Noch keine Welten – lege eine an",
+  "logout": "Abmelden"
+}

@@ -106,7 +106,8 @@ beforeEach(() => {
   auth.user = {
     id: 'a1',
     userName: 'boss',
-    role: 'admin',
+    permissions: { 'admin.apikeys': 'ReadWrite' },
+    adminWorldIds: {},
     status: 'active',
     displayName: null,
     isPremium: false,
@@ -188,7 +189,7 @@ describe('AdminApiKeysView', () => {
     ]);
     mocks.adminLookupUsers.mockImplementation(async (q: string) =>
       q === 'ally'
-        ? [{ kind: 'user', settlementId: null, settlementName: null, userId: 'u2', userName: 'Ally', displayName: null, role: 'player', status: 'active', via: 'user', matchedName: null, worldName: null }]
+        ? [{ kind: 'user', settlementId: null, settlementName: null, userId: 'u2', userName: 'Ally', displayName: null, status: 'active', via: 'user', matchedName: null, worldName: null }]
         : [],
     );
     mocks.adminApproveApiKeyRequest.mockResolvedValue(request('ABCD-2345', { status: 'Approved' }));
@@ -208,7 +209,7 @@ describe('AdminApiKeysView', () => {
     ]);
     mocks.adminLookupUsers.mockImplementation(async (q: string) =>
       q === 'jarl-a741'
-        ? [{ kind: 'user', settlementId: null, settlementName: null, userId: 'u9', userName: 'player9', displayName: null, role: 'player', status: 'active', via: 'jarl', matchedName: 'Jarl-a741', worldName: 'Midgard' }]
+        ? [{ kind: 'user', settlementId: null, settlementName: null, userId: 'u9', userName: 'player9', displayName: null, status: 'active', via: 'jarl', matchedName: 'Jarl-a741', worldName: 'Midgard' }]
         : [],
     );
     mocks.adminApproveApiKeyRequest.mockResolvedValue(request('ABCD-2345', { status: 'Approved' }));
@@ -227,8 +228,8 @@ describe('AdminApiKeysView', () => {
       request('ABCD-2345', { requestedOwnerUserName: 'Jarl-a741' }),
     ]);
     mocks.adminLookupUsers.mockResolvedValue([
-      { kind: 'user', settlementId: null, settlementName: null, userId: 'u8', userName: 'p8', displayName: null, role: 'player', status: 'active', via: 'jarl', matchedName: 'Jarl-a741', worldName: null },
-      { kind: 'user', settlementId: null, settlementName: null, userId: 'u9', userName: 'p9', displayName: null, role: 'player', status: 'active', via: 'jarl', matchedName: 'Jarl-a741', worldName: null },
+      { kind: 'user', settlementId: null, settlementName: null, userId: 'u8', userName: 'p8', displayName: null, status: 'active', via: 'jarl', matchedName: 'Jarl-a741', worldName: null },
+      { kind: 'user', settlementId: null, settlementName: null, userId: 'u9', userName: 'p9', displayName: null, status: 'active', via: 'jarl', matchedName: 'Jarl-a741', worldName: null },
     ]);
     const wrapper = await mountAt('/admin/api-keys');
     await wrapper.get('[data-testid="approve-ABCD-2345"]').trigger('click');
@@ -242,7 +243,7 @@ describe('AdminApiKeysView', () => {
       request('ABCD-2345', { requestedOwnerUserName: 'Jarl-a741' }),
     ]);
     mocks.adminLookupUsers.mockResolvedValue([
-      { kind: 'anonymous', userId: null, userName: 'Jarl-a741', displayName: null, role: null, status: null, via: 'jarl', matchedName: 'Jarl-a741', worldName: 'Midgard', settlementId: 's7', settlementName: 'Hedeby' },
+      { kind: 'anonymous', userId: null, userName: 'Jarl-a741', displayName: null, status: null, via: 'jarl', matchedName: 'Jarl-a741', worldName: 'Midgard', settlementId: 's7', settlementName: 'Hedeby' },
     ]);
     mocks.adminApproveApiKeyRequest.mockResolvedValue(request('ABCD-2345', { status: 'Approved' }));
     const wrapper = await mountAt('/admin/api-keys');
@@ -263,7 +264,7 @@ describe('AdminApiKeysView', () => {
     mocks.adminListApiKeyRequests.mockResolvedValue([
       request('ABCD-2345', { requestedOwnerUserName: 'Jarl-a741' }),
     ]);
-    const anon = (id: string) => ({ kind: 'anonymous', userId: null, userName: 'Jarl-a741', displayName: null, role: null, status: null, via: 'jarl', matchedName: 'Jarl-a741', worldName: null, settlementId: id, settlementName: null });
+    const anon = (id: string) => ({ kind: 'anonymous', userId: null, userName: 'Jarl-a741', displayName: null, status: null, via: 'jarl', matchedName: 'Jarl-a741', worldName: null, settlementId: id, settlementName: null });
     mocks.adminLookupUsers.mockResolvedValue([anon('s1'), anon('s2')]);
     const wrapper = await mountAt('/admin/api-keys');
     await wrapper.get('[data-testid="approve-ABCD-2345"]').trigger('click');

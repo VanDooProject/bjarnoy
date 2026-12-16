@@ -117,7 +117,7 @@ describe('WorldList rows', () => {
   });
 
   it('marks a hidden world for an admin', async () => {
-    useAuthStore().user = { role: 'admin' } as never;
+    useAuthStore().user = { permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } } as never;
     const { wrapper } = await mountOnLanding();
     const rows = wrapper.findAll('[data-testid="world-picker-row"]');
 

@@ -23,7 +23,7 @@ vi.mock('../config', async (importOriginal) => {
   return { ...actual, DEMO_MODE: false };
 });
 
-const user = { id: 'u1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+const user = { id: 'u1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
 const signedIn = (returnUrl: string): ExternalCompleteResponse => ({
   status: 'signedIn',
   auth: { accessToken: 'a', refreshToken: 'r', user },

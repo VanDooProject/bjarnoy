@@ -12,7 +12,7 @@ import DocsDemoStores from '../DocsDemoStores.vue';
 const props = defineProps<{ premium: boolean }>();
 
 function seed(pinia: Pinia) {
-  useAuthStore(pinia).user = { role: 'player', isPremium: props.premium } as unknown as UserResponse;
+  useAuthStore(pinia).user = { permissions: {}, adminWorldIds: {}, isPremium: props.premium } as unknown as UserResponse;
   const leaderboard = useLeaderboardStore(pinia);
   if (!props.premium) return;
   // The server lists oldest first; the board shows the second newest of the closed weeks, so both arrows are live.

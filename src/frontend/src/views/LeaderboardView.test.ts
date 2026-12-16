@@ -85,7 +85,7 @@ function stubViewport(isPhone: boolean) {
 }
 
 function setUser(over: Partial<UserResponse>) {
-  useAuthStore().user = { id: 'me', role: 'player', isPremium: false, ...over } as UserResponse;
+  useAuthStore().user = { id: 'me', permissions: {}, adminWorldIds: {}, isPremium: false, ...over } as UserResponse;
 }
 
 async function mountView(opts: { phone?: boolean } = {}) {
@@ -244,7 +244,7 @@ describe('LeaderboardView on desktop', () => {
     });
 
     it('is open for an admin', async () => {
-      const { wrapper } = await openWeekly({ role: 'admin' });
+      const { wrapper } = await openWeekly({ permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } });
       expect(wrapper.get('[data-testid=week-earlier]').attributes('disabled')).toBeUndefined();
     });
   });

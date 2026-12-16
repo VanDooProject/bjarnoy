@@ -22,7 +22,7 @@ function hit(id: string, overrides: Partial<AdminUserLookupResponse> = {}): Admi
     userId: id,
     userName: `user-${id}`,
     displayName: null,
-    role: 'player',
+   
     status: 'active',
     via: 'user',
     matchedName: null,
@@ -64,7 +64,7 @@ describe('UserLookupInput', () => {
         kind: 'anonymous',
         userId: null,
         userName: 'Jarl-aae5',
-        role: null,
+       
         status: null,
         via: 'jarl',
         matchedName: 'Jarl-aae5',

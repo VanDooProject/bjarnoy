@@ -13,7 +13,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// The admin user-management surface (issue #29): the 401/403 matrix, list/
-/// search/filter, the edit PATCH (with its last-admin guard), the status POST
+/// search/filter, the edit PATCH, the status POST
 /// (with its self-action guard), and that the status change is actually
 /// enforced elsewhere (login, and <see cref="Bjarnoy.Api.Auth.ActiveUserEndpointFilter"/>).
 /// </summary>
@@ -37,9 +37,7 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
         await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
-            user.Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(auth.User.Id, Ct);
         }
 
         var loggedIn = await client.PostJsonAsync(
@@ -61,28 +59,6 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
 
     private static void Authorize(HttpClient client, string accessToken) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-
-    /// <summary>
-    /// The shared fixture accumulates an Admin account from every test in this
-    /// class that calls <see cref="CreateAdminAsync"/>, so "the last admin"
-    /// cannot be assumed just because this test only made one. This demotes
-    /// every admin except <paramref name="keep"/> down to Player first, so the
-    /// guard under test is exercised against a DB that genuinely has exactly
-    /// one admin left, regardless of what earlier tests in the class left behind.
-    /// </summary>
-    private async Task IsolateAsOnlyAdminAsync(Guid keep)
-    {
-        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var otherAdmins = await db.Users
-            .Where(u => u.Role == UserRole.Admin && u.Id != keep)
-            .ToListAsync(Ct);
-        foreach (var admin in otherAdmins)
-        {
-            admin.Role = UserRole.Player;
-        }
-        await db.SaveChangesAsync(Ct);
-    }
 
     [Fact]
     public async Task Anonymous_and_player_callers_are_refused_the_admin_users_surface()
@@ -195,11 +171,11 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
     }
 
     [Fact]
-    public async Task Admin_can_edit_display_name_and_role_leaving_an_omitted_field_unchanged()
+    public async Task Admin_can_edit_the_display_name_and_the_response_lists_the_roles_held()
     {
         using var client = _fixture.CreateClient();
         var (_, _, userId) = await CreatePlayerAsync(client);
-        var (adminToken, _) = await CreateAdminAsync(client);
+        var (adminToken, adminId) = await CreateAdminAsync(client);
         Authorize(client, adminToken);
 
         var response = await client.PatchJsonAsync(
@@ -207,29 +183,12 @@ public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.ReadStrictAsync<AdminUserResponse>(Ct);
         Assert.Equal("Ragnar", updated.DisplayName);
-        Assert.Equal("player", updated.Role);
+        Assert.False(updated.IsSysadmin);
+        Assert.Empty(updated.Roles);
 
-        // Omitting Role must leave it unchanged; a second PATCH sets it alone.
-        var roleOnly = await client.PatchJsonAsync(
-            $"/api/v1/admin/users/{userId}", new UpdateAdminUserRequest(Role: "admin"), Ct);
-        Assert.Equal(HttpStatusCode.OK, roleOnly.StatusCode);
-        var afterRole = await roleOnly.ReadStrictAsync<AdminUserResponse>(Ct);
-        Assert.Equal("Ragnar", afterRole.DisplayName);
-        Assert.Equal("admin", afterRole.Role);
-    }
-
-    [Fact]
-    public async Task Demoting_the_last_remaining_admin_is_rejected()
-    {
-        using var client = _fixture.CreateClient();
-        var (adminToken, adminId) = await CreateAdminAsync(client);
-        await IsolateAsOnlyAdminAsync(adminId);
-        Authorize(client, adminToken);
-
-        var response = await client.PatchJsonAsync(
-            $"/api/v1/admin/users/{adminId}", new UpdateAdminUserRequest(Role: "player"), Ct);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var admin = await (await client.GetAsync($"/api/v1/admin/users/{adminId}", Ct)).ReadStrictAsync<AdminUserDetailResponse>(Ct);
+        Assert.True(admin.IsSysadmin);
+        Assert.Equal(["Sysadmin"], admin.Roles);
     }
 
     [Fact]

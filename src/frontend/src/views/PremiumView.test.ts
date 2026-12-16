@@ -53,7 +53,7 @@ beforeAll(async () => {
   localStorage.clear();
   appPinia = createPinia();
   useBuildingCatalogueStore(appPinia).definitions = buildingCatalogue.data as BuildingDefinitionResponse[];
-  useAuthStore(appPinia).user = { role: 'player', isPremium: false } as unknown as UserResponse;
+  useAuthStore(appPinia).user = { permissions: {}, adminWorldIds: {}, isPremium: false } as unknown as UserResponse;
   page = await mountPage();
 }, 30_000);
 

@@ -792,10 +792,17 @@ export interface LoginRequest {
 export interface UserResponse {
   id: string;
   userName: string;
-  role: string;
   status: string;
   displayName: string | null;
   isPremium: boolean;
+  /**
+   * The admin permissions the account holds, id to level: the all-worlds level, or for a world-scoped permission held only
+   * in some worlds the highest level it has in any of them. `{}` for a player. The UI shows the admin area from this;
+   * the server enforces the real rule on every call.
+   */
+  permissions: Record<string, ApiKeyAccess>;
+  /** World-scoped permission id to the worlds it is held in; `null` = all worlds. Other permissions have no entry. */
+  adminWorldIds: Record<string, string[] | null>;
   /** One of `SupportedLocale` (`i18n/locale.ts`); `null` if unset. */
   preferredLocale: string | null;
 }
@@ -1186,7 +1193,6 @@ export interface AdminUserLookupResponse {
   userId: string | null;
   userName: string;
   displayName: string | null;
-  role: string | null;
   status: string | null;
   via: 'user' | 'settlement' | 'jarl';
   matchedName: string | null;
@@ -1199,7 +1205,10 @@ export interface AdminUserResponse {
   id: string;
   userName: string;
   displayName: string | null;
-  role: string;
+  /** The account holds the Sysadmin role in all worlds. */
+  isSysadmin: boolean;
+  /** Names of the roles the account holds, directly or through a group. */
+  roles: string[];
   status: string;
   statusReason: string | null;
   statusChangedAt: string | null;
@@ -1223,7 +1232,8 @@ export interface AdminUserDetailResponse {
   id: string;
   userName: string;
   displayName: string | null;
-  role: string;
+  isSysadmin: boolean;
+  roles: string[];
   status: string;
   statusReason: string | null;
   statusChangedAt: string | null;
@@ -1242,7 +1252,6 @@ export interface PagedAdminUsersResponse {
 /** All fields optional: only send what should change. */
 export interface UpdateAdminUserRequest {
   displayName?: string;
-  role?: string;
 }
 
 /** `status`: one of `active`, `locked`, `banned`. */
@@ -2386,6 +2395,105 @@ export interface ApiKeyFeatureInfo {
   description: string;
 }
 
+/** One row of `GET /admin/permissions`: an admin permission a role can hold. */
+export interface AdminPermissionInfo {
+  id: string;
+  worldScoped: boolean;
+  description: string;
+}
+
+/** Permission id to level; a missing id means none. */
+export type PermissionMap = Record<string, ApiKeyAccess>;
+
+export interface AdminRoleResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+  permissions: PermissionMap;
+  assignmentCount: number;
+}
+
+export interface SaveRoleRequest {
+  name: string;
+  description: string | null;
+  permissions: PermissionMap;
+}
+
+export interface AdminGroupResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+}
+
+export interface SaveGroupRequest {
+  name: string;
+  description: string | null;
+}
+
+export interface AdminGroupMemberResponse {
+  userId: string;
+  userName: string;
+  displayName: string | null;
+}
+
+export interface AdminRoleAssignmentResponse {
+  id: string;
+  roleId: string;
+  roleName: string;
+  userId: string | null;
+  userName: string | null;
+  groupId: string | null;
+  groupName: string | null;
+  worldIds: string[];
+  /** Case-insensitive globs on the world name; `*` alone is all worlds. */
+  worldPatterns: string[];
+  /** The worlds the assignment covers right now. */
+  matchedWorldIds: string[];
+}
+
+export interface CreateRoleAssignmentRequest {
+  roleId: string;
+  userId?: string;
+  groupId?: string;
+  worldIds: string[];
+  worldPatterns: string[];
+}
+
+export interface UpdateRoleAssignmentRequest {
+  worldIds: string[];
+  worldPatterns: string[];
+}
+
+export interface WorldPatternPreviewEntry {
+  worldId: string;
+  name: string;
+}
+
+export interface AdminUserPermissionEntry {
+  id: string;
+  /** The level in all worlds, or null when held only in some worlds. */
+  allWorlds: ApiKeyAccess | null;
+  worlds: { worldId: string; access: ApiKeyAccess }[];
+}
+
+export interface AdminUserPermissionsResponse {
+  isSysadmin: boolean;
+  permissions: AdminUserPermissionEntry[];
+  groups: { id: string; name: string }[];
+}
+
+export interface AdminExternalLoginResponse {
+  provider: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface AdminUnlinkResponse {
+  hasLoginMethodLeft: boolean;
+}
+
 /** The scope shape shared by keys, requests and every create/edit body. */
 export interface ApiKeyScope {
   features: ApiKeyFeatureMap;
@@ -2424,7 +2532,6 @@ export interface AnonymousAccountInput {
 export interface ApiKeyAccount {
   userId: string;
   userName: string;
-  role: string;
 }
 
 export interface ApiKeyResponse extends ApiKeyScope {

@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Bjarnoy.Api.Auth.Admin;
+using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Infrastructure.Entities;
 
 namespace Bjarnoy.Api.Contracts;
@@ -30,28 +32,53 @@ public sealed record LogoutRequest([property: Required] string RefreshToken);
 /// before a click, not just rejected after one — instead of only learning
 /// about the restriction from a 403/409 once the request is already sent.
 /// </param>
+/// <param name="Permissions">
+/// The admin permissions the account holds, id to level (<c>Read</c> or <c>ReadWrite</c>): the all-worlds level, and for a
+/// world-scoped permission held only in some worlds the highest level it has in any of them. Empty for a player without
+/// admin rights. The UI shows the admin area and its tabs from this; the server enforces the real rule on every call.
+/// </param>
+/// <param name="AdminWorldIds">
+/// For each world-scoped permission in <paramref name="Permissions"/>: the worlds it covers, or null for all worlds
+/// (also those created later). Absent for permissions that are not world-scoped.
+/// </param>
 public sealed record UserResponse(
     Guid Id,
     string UserName,
-    string Role,
     string Status,
     string? DisplayName,
     bool IsPremium,
-    string? PreferredLocale)
+    string? PreferredLocale,
+    IReadOnlyDictionary<string, ApiKeyAccess> Permissions,
+    IReadOnlyDictionary<string, IReadOnlyList<Guid>?> AdminWorldIds)
 {
-    public static UserResponse From(UserEntity user, TimeProvider time)
+    public static UserResponse From(UserEntity user, TimeProvider time, EffectivePermissions permissions)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(permissions);
+
+        var held = new Dictionary<string, ApiKeyAccess>(StringComparer.Ordinal);
+        var worlds = new Dictionary<string, IReadOnlyList<Guid>?>(StringComparer.Ordinal);
+        foreach (var permission in permissions.HeldPermissions)
+        {
+            held[permission] = permissions.LevelAnywhere(permission);
+            if (ApiKeyFeature.Find(permission)?.WorldScoped == true)
+            {
+                worlds[permission] = permissions.AllWorldsLevel(permission) > ApiKeyAccess.None
+                    ? null
+                    : [.. permissions.WorldGrants(permission).Keys];
+            }
+        }
 
         return new UserResponse(
             user.Id,
             user.UserName,
-            user.Role.ToString().ToLowerInvariant(),
             user.Status.ToString().ToLowerInvariant(),
             user.DisplayName,
             user.IsPremiumAt(time.GetUtcNow()),
-            user.PreferredLocale);
+            user.PreferredLocale,
+            held,
+            worlds);
     }
 }
 

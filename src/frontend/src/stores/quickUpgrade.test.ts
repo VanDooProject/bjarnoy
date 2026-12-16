@@ -4,7 +4,7 @@ import { useAuthStore } from './auth';
 import { useQuickUpgradeStore } from './quickUpgrade';
 
 function account(isPremium: boolean) {
-  useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium } as never;
+  useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium } as never;
 }
 
 describe('quickUpgrade store', () => {

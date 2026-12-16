@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Domain.Buildings;
@@ -35,8 +36,7 @@ public static class AdminSettlementEndpoints
             .WithApiVersionSet(versionSet)
             .HasApiVersion(new ApiVersion(1, 0))
             .WithTags("Admin", "Settlements")
-            .RequireAuthorization("Admin")
-            .WithApiKeyFeature(ApiKeyFeature.AdminSettlements);
+            .RequireAdminPermission(ApiKeyFeature.AdminSettlements);
 
         settlements.MapGet("/", Search)
             .WithName("AdminSearchSettlements")

@@ -9,10 +9,21 @@ import { useAdminWorldStore } from '../../stores/adminWorld';
 import { useAuthStore } from '../../stores/auth';
 import { createTestI18n } from '../../test/i18n';
 import adminUsers from '../../i18n/locales/en/adminUsers.json';
+import adminRoles from '../../i18n/locales/en/adminRoles.json';
+import type { UserResponse } from '../../api/types';
 
-const global = { plugins: [createTestI18n({ adminUsers })] };
+const ALL_USER_PERMISSIONS: UserResponse['permissions'] = {
+  'admin.users': 'ReadWrite',
+  'admin.users.moderation': 'ReadWrite',
+  'admin.users.entitlements': 'ReadWrite',
+  'admin.users.security': 'ReadWrite',
+  'admin.worlds': 'ReadWrite',
+  'admin.roles': 'ReadWrite',
+};
 
-const { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor } = vi.hoisted(() => ({
+const global = { plugins: [createTestI18n({ adminUsers, adminRoles })] };
+
+const { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor, adminGetUserPermissions, adminListUserExternalLogins } = vi.hoisted(() => ({
   adminListWorldRenown: vi.fn(),
   adminListUsers: vi.fn(),
   adminUpdateUser: vi.fn(),
@@ -21,13 +32,15 @@ const { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatu
   adminSetUserRenown: vi.fn(),
   adminSetUserExtraQueueSlots: vi.fn(),
   adminResetUserTwoFactor: vi.fn(),
+  adminGetUserPermissions: vi.fn(),
+  adminListUserExternalLogins: vi.fn(),
 }));
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor },
+    api: { adminListWorldRenown, adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor, adminGetUserPermissions, adminListUserExternalLogins },
   };
 });
 
@@ -36,7 +49,8 @@ function user(overrides: Partial<AdminUserResponse> = {}): AdminUserResponse {
     id: 'user-1',
     userName: 'ragnar',
     displayName: null,
-    role: 'admin',
+    isSysadmin: false,
+    roles: ['Moderator'],
     status: 'active',
     statusReason: null,
     statusChangedAt: null,
@@ -55,6 +69,16 @@ beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
   useAdminWorldStore().selectWorld('world-1');
+  useAuthStore().user = {
+    id: 'viewer',
+    userName: 'viewer',
+    permissions: ALL_USER_PERMISSIONS,
+    adminWorldIds: { 'admin.worlds': null },
+    status: 'active',
+    displayName: null,
+    isPremium: false,
+    preferredLocale: null,
+  };
   adminListWorldRenown.mockResolvedValue([]);
   window.confirm = vi.fn(() => true);
   window.prompt = vi.fn(() => '');
@@ -63,14 +87,15 @@ beforeEach(() => {
 describe('AdminUsersView guards', () => {
   it("disables an admin's own lock/ban buttons, but not another user's", async () => {
     const self = user({ id: 'admin-1', userName: 'me' });
-    const other = user({ id: 'player-1', userName: 'someone-else', role: 'player' });
+    const other = user({ id: 'player-1', userName: 'someone-else' });
     adminListUsers.mockResolvedValue({ items: [self, other], totalCount: 2, page: 1, pageSize: 25 });
 
     const auth = useAuthStore();
     auth.user = {
       id: 'admin-1',
       userName: 'me',
-      role: 'admin',
+      permissions: ALL_USER_PERMISSIONS,
+      adminWorldIds: { 'admin.worlds': null },
       status: 'active',
       displayName: null,
       isPremium: false,
@@ -97,51 +122,111 @@ describe('AdminUsersView guards', () => {
     }
   });
 
-  it('renders the last-admin-demotion rejection as a row error instead of applying the change', async () => {
-    const onlyAdmin = user({ id: 'admin-1', userName: 'lone-admin' });
-    adminListUsers.mockResolvedValue({ items: [onlyAdmin], totalCount: 1, page: 1, pageSize: 25 });
-    adminUpdateUser.mockRejectedValue(
-      new ApiError(400, { title: 'Bad Request', detail: 'This is the last remaining admin; demote another admin first.' }),
-    );
+  it('saves only the display name and renders a server rejection as a row error', async () => {
+    adminListUsers.mockResolvedValue({ items: [user({ id: 'u-1', userName: 'someone' })], totalCount: 1, page: 1, pageSize: 25 });
+    adminUpdateUser.mockRejectedValue(new ApiError(400, { title: 'Bad Request', detail: 'The display name is taken.' }));
 
-    const auth = useAuthStore();
-    auth.user = {
-      id: 'other-admin',
-      userName: 'someone-else-entirely',
-      role: 'admin',
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    await wrapper.find('input.cell-input').setValue('Ragnar');
+    await wrapper.findAll('button').find((b) => b.text() === 'Save')!.trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateUser).toHaveBeenCalledWith('u-1', { displayName: 'Ragnar' });
+    expect(wrapper.text()).toContain('The display name is taken.');
+    expect(wrapper.find('.status').text()).toBe('active');
+  });
+});
+
+describe('AdminUsersView permissions', () => {
+  function actAs(permissions: UserResponse['permissions']) {
+    useAuthStore().user = {
+      id: 'viewer',
+      userName: 'viewer',
+      permissions,
+      adminWorldIds: { 'admin.worlds': null },
       status: 'active',
       displayName: null,
       isPremium: false,
       preferredLocale: null,
     };
+  }
 
+  it('shows the roles of each user, Sysadmin as a badge, and no role select', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [
+        user({ id: 'a', userName: 'boss', isSysadmin: true, roles: ['Sysadmin'] }),
+        user({ id: 'b', userName: 'mod', roles: ['Moderator', 'Chat moderator'] }),
+        user({ id: 'c', userName: 'plain', roles: [] }),
+      ],
+      totalCount: 3,
+      page: 1,
+      pageSize: 25,
+    });
     const wrapper = mount(AdminUsersView, { global });
     await flushPromises();
 
-    const roleSelect = wrapper.find('select.cell-input');
-    await roleSelect.setValue('player');
+    expect(wrapper.get('[data-testid="user-roles-a"]').text()).toContain('Sysadmin');
+    expect(wrapper.get('[data-testid="user-roles-b"]').text()).toContain('Moderator, Chat moderator');
+    expect(wrapper.get('[data-testid="user-roles-c"]').text()).toContain('None');
+    expect(wrapper.find('select.cell-input').exists()).toBe(false);
+  });
 
-    const saveButton = wrapper.findAll('button').find((b) => b.text() === 'Save')!;
-    await saveButton.trigger('click');
+  it('opens the access panel of a user with their effective permissions and sign-in links', async () => {
+    adminListUsers.mockResolvedValue({ items: [user({ id: 'u-1' })], totalCount: 1, page: 1, pageSize: 25 });
+    adminGetUserPermissions.mockResolvedValue({ isSysadmin: false, permissions: [{ id: 'admin.reports', allWorlds: 'Read', worlds: [] }], groups: [] });
+    adminListUserExternalLogins.mockResolvedValue([]);
+    const wrapper = mount(AdminUsersView, { global: { ...global, stubs: { RouterLink: true } } });
     await flushPromises();
 
-    expect(adminUpdateUser).toHaveBeenCalledWith('admin-1', { displayName: '', role: 'player' });
-    expect(wrapper.text()).toContain('This is the last remaining admin; demote another admin first.');
-    // The row's own status/role display is untouched by the rejected edit.
-    expect(wrapper.find('.status').text()).toBe('active');
+    await wrapper.get('[data-testid="user-access-toggle-u-1"]').trigger('click');
+    await flushPromises();
+
+    expect(adminGetUserPermissions).toHaveBeenCalledWith('u-1');
+    expect(wrapper.get('[data-testid="user-access-u-1"]').text()).toContain('Reports');
+    expect(wrapper.find('[data-testid="access-sign-in"]').exists()).toBe(true);
+  });
+
+  it('hides the actions the viewer has no permission for', async () => {
+    actAs({ 'admin.users': 'Read' });
+    adminListUsers.mockResolvedValue({ items: [user({ twoFactorEnabled: true })], totalCount: 1, page: 1, pageSize: 25 });
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    const buttons = wrapper.findAll('button').map((b) => b.text());
+    expect(buttons).not.toContain('Save');
+    expect(buttons.some((b) => /Lock|Ban|Unlock/.test(b))).toBe(false);
+    expect(buttons.some((b) => /premium/i.test(b))).toBe(false);
+    expect(buttons).not.toContain('Reset 2FA');
+    expect(wrapper.find('input.extra-queue-slots-input').exists()).toBe(false);
+    expect(wrapper.find('input.cell-input').exists()).toBe(false);
+    // Not allowed to read renown either: the list is not even requested.
+    expect(adminListWorldRenown).not.toHaveBeenCalled();
+  });
+
+  it('shows each control to the viewer who holds its permission', async () => {
+    actAs({ 'admin.users': 'Read', 'admin.users.moderation': 'ReadWrite' });
+    adminListUsers.mockResolvedValue({ items: [user({ id: 'other' })], totalCount: 1, page: 1, pageSize: 25 });
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    const buttons = wrapper.findAll('button').map((b) => b.text());
+    expect(buttons.some((b) => /Lock/.test(b))).toBe(true);
+    expect(buttons.some((b) => /premium/i.test(b))).toBe(false);
   });
 });
 
 describe('AdminUsersView renown', () => {
   it("shows the selected world's renown and sends the world id when saving", async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      items: [user({ id: 'player-1', userName: 'someone' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
     });
     adminListWorldRenown.mockResolvedValue([{ userId: 'player-1', renown: 12.7 }]);
-    adminSetUserRenown.mockResolvedValue(user({ id: 'player-1', userName: 'someone', role: 'player' }));
+    adminSetUserRenown.mockResolvedValue(user({ id: 'player-1', userName: 'someone' }));
 
     const wrapper = mount(AdminUsersView, { global });
     await flushPromises();
@@ -170,7 +255,7 @@ describe('AdminUsersView renown', () => {
 
   it('shows 0 for a player without a renown row in the world', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      items: [user({ id: 'player-1', userName: 'someone' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
@@ -184,7 +269,7 @@ describe('AdminUsersView renown', () => {
 
   it('reloads the renown and drops typed drafts when the world changes', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      items: [user({ id: 'player-1', userName: 'someone' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
@@ -207,7 +292,7 @@ describe('AdminUsersView renown', () => {
   it('hides the renown column and action while no world is selected', async () => {
     useAdminWorldStore().selectWorld(null);
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      items: [user({ id: 'player-1', userName: 'someone' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
@@ -223,7 +308,7 @@ describe('AdminUsersView renown', () => {
 
   it('does not call the API for a negative renown and shows a row error', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      items: [user({ id: 'player-1', userName: 'someone' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
@@ -244,12 +329,12 @@ describe('AdminUsersView renown', () => {
 describe('AdminUsersView extra queue slots', () => {
   it('sets the typed extra queue slots and shows the value the server returns', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player', extraQueueSlots: 1 })],
+      items: [user({ id: 'player-1', userName: 'someone', extraQueueSlots: 1 })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
     });
-    adminSetUserExtraQueueSlots.mockResolvedValue(user({ id: 'player-1', userName: 'someone', role: 'player', extraQueueSlots: 4 }));
+    adminSetUserExtraQueueSlots.mockResolvedValue(user({ id: 'player-1', userName: 'someone', extraQueueSlots: 4 }));
 
     const wrapper = mount(AdminUsersView, { global });
     await flushPromises();
@@ -266,7 +351,7 @@ describe('AdminUsersView extra queue slots', () => {
 
   it('does not call the API for a negative value and shows a row error', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      items: [user({ id: 'player-1', userName: 'someone' })],
       totalCount: 1,
       page: 1,
       pageSize: 25,
@@ -287,7 +372,7 @@ describe('AdminUsersView extra queue slots', () => {
 describe('AdminUsersView two-factor reset', () => {
   it('offers the reset only for accounts with two-factor on, asks first, then resets and hides the button', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'a', userName: 'with-2fa', role: 'player', twoFactorEnabled: true }), user({ id: 'b', userName: 'without', role: 'player' })],
+      items: [user({ id: 'a', userName: 'with-2fa', twoFactorEnabled: true }), user({ id: 'b', userName: 'without' })],
       totalCount: 2,
       page: 1,
       pageSize: 25,
@@ -313,7 +398,7 @@ describe('AdminUsersView two-factor reset', () => {
 
   it('shows the failure when the reset is refused', async () => {
     adminListUsers.mockResolvedValue({
-      items: [user({ id: 'a', userName: 'with-2fa', role: 'player', twoFactorEnabled: true })],
+      items: [user({ id: 'a', userName: 'with-2fa', twoFactorEnabled: true })],
       totalCount: 1,
       page: 1,
       pageSize: 25,

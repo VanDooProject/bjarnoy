@@ -648,9 +648,7 @@ public sealed class TwoFactorEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
-            user.Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(auth.User.Id, Ct);
         }
 
         // The role rides in the token, so log in again.

@@ -4,7 +4,7 @@ import { expect, type Locator, type Page, type Route } from '@playwright/test';
 export const REGISTER_PLAYER_ID = 'player_11111111-1111-1111-1111-111111111111';
 
 /** The account `/auth/register` answers with in the mocked flow. */
-export const REGISTERED_USER = { id: 'u-1', userName: 'newjarl', role: 'player', status: 'active', displayName: null };
+export const REGISTERED_USER = { id: 'u-1', userName: 'newjarl', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null };
 
 /** What the register request carried. */
 export interface RegisterRequest {

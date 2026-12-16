@@ -44,7 +44,7 @@ import { waitForMapReady, waitForSettlementRoute } from './support/render';
 async function foundAndFinishGuidedBuilds(page: Page) {
   const username = `e2ejarl${Date.now()}`;
   const password = 'correct horse battery staple';
-  const registeredUser = { id: 'u-happy-path', userName: username, role: 'player', status: 'active', displayName: null };
+  const registeredUser = { id: 'u-happy-path', userName: username, permissions: {}, adminWorldIds: {}, status: 'active', displayName: null };
 
   let registerRequestBody: { userName: string; password: string; existingOwnerId: string | null } | undefined;
   await page.route('**/api/v1/auth/register', (route: Route) => {

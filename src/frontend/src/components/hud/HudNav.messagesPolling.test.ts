@@ -25,7 +25,7 @@ vi.mock('../../config', async (importOriginal) => {
   };
 });
 
-const signedIn = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null } as const;
+const signedIn = { id: 'u', userName: 'r', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null } as const;
 
 async function mountNav() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', name: 'settlement', component: { template: '<div />' } }] });

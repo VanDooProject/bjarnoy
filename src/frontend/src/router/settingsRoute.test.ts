@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { router } from './index';
 import { resolveAuthGuard } from './authGuard';
 
-const ANONYMOUS = { isAuthenticated: false, isAdmin: false, sessionEnded: false };
+const ANONYMOUS = { isAuthenticated: false, hasAdminAccess: false, can: () => false, sessionEnded: false };
 
 describe('modal windows are not routes', () => {
   it.each(['/settings', '/reports', '/reports/r1', '/profile', '/profile/floki', '/leaderboards', '/guild'])(

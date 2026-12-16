@@ -40,7 +40,7 @@ describe('DocsHistoryNote', () => {
   });
 
   it('renders nothing for a player, even with the stored switch on, and offers no switch', () => {
-    useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
     useDocsHistoryNotes().setEnabled(true);
     const wrapper = mountPage();
 
@@ -50,7 +50,7 @@ describe('DocsHistoryNote', () => {
   });
 
   it('shows to an admin only with the history switch on, separately from admin notes', async () => {
-    useAuthStore().user = { role: 'admin' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } } as unknown as UserResponse;
     const wrapper = mountPage();
 
     expect(wrapper.find('[data-testid=history-note]').exists()).toBe(false);

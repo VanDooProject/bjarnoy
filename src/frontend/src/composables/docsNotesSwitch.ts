@@ -10,9 +10,9 @@ export function createDocsNotesSwitch(storageKey: string) {
   return () => {
     const auth = useAuthStore();
     return {
-      canToggle: computed(() => auth.isAdmin),
+      canToggle: computed(() => auth.hasAdminAccess),
       enabled,
-      visible: computed(() => auth.isAdmin && enabled.value),
+      visible: computed(() => auth.hasAdminAccess && enabled.value),
       setEnabled,
     };
   };

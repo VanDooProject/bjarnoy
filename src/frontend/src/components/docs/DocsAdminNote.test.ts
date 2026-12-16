@@ -33,7 +33,7 @@ describe('DocsAdminNote', () => {
   });
 
   it('renders nothing for a player, even with the stored toggle on, and offers no toggle', () => {
-    useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
     useDocsAdminNotes().setEnabled(true);
     const wrapper = mountPage();
 
@@ -43,7 +43,7 @@ describe('DocsAdminNote', () => {
   });
 
   it('hides the note from an admin until the toggle is switched on', async () => {
-    useAuthStore().user = { role: 'admin' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } } as unknown as UserResponse;
     const wrapper = mountPage();
 
     expect(wrapper.find('[data-testid=admin-note]').exists()).toBe(false);

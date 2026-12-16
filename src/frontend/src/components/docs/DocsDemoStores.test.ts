@@ -14,7 +14,7 @@ describe('DocsDemoStores', () => {
   it('seeds its own stores, leaves the app stores alone and hands the active pinia back', () => {
     const appPinia = createPinia();
     setActivePinia(appPinia);
-    useAuthStore(appPinia).user = { role: 'player', isPremium: false } as unknown as UserResponse;
+    useAuthStore(appPinia).user = { permissions: {}, adminWorldIds: {}, isPremium: false } as unknown as UserResponse;
 
     let seenInChild: boolean | null = null;
     const Child = defineComponent({
@@ -24,7 +24,7 @@ describe('DocsDemoStores', () => {
       },
     });
     const wrapper = mount(DocsDemoStores, {
-      props: { seed: (pinia) => void (useAuthStore(pinia).user = { role: 'player', isPremium: true } as unknown as UserResponse) },
+      props: { seed: (pinia) => void (useAuthStore(pinia).user = { permissions: {}, adminWorldIds: {}, isPremium: true } as unknown as UserResponse) },
       slots: { default: () => h(Child) },
       global: { plugins: [appPinia] },
     });
@@ -47,7 +47,7 @@ describe('DocsDemoStores', () => {
     });
     const seeded = (isPremium: boolean) =>
       mount(DocsDemoStores, {
-        props: { seed: (pinia) => void (useAuthStore(pinia).user = { role: 'player', isPremium } as unknown as UserResponse) },
+        props: { seed: (pinia) => void (useAuthStore(pinia).user = { permissions: {}, adminWorldIds: {}, isPremium } as unknown as UserResponse) },
         slots: { default: () => h(Reader) },
         global: { plugins: [appPinia] },
       });

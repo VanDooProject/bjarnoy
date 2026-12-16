@@ -37,7 +37,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   useBuildingCatalogueStore().definitions = buildingCatalogue.data as BuildingDefinitionResponse[];
   useUnitCatalogueStore().definitions = unitCatalogue.data as UnitDefinitionResponse[];
-  useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+  useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
   useDocsAdminNotes().setEnabled(false);
 });
 
@@ -147,7 +147,7 @@ describe('ShipsView', () => {
   });
 
   it('shows the admin note to an admin with the notes switched on', async () => {
-    useAuthStore().user = { role: 'admin' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } } as unknown as UserResponse;
     useDocsAdminNotes().setEnabled(true);
     const wrapper = await mountPage();
 

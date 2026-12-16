@@ -17,11 +17,27 @@ import type { Page, Route } from '@playwright/test';
  * it.
  */
 
-/** The session `authStore.isAdmin` accepts, and the `/admin` route's `requiresAdmin` guard lets through. */
+/** Every admin permission, as the server lists them for a Sysadmin in `/auth/me`. */
+const ALL_ADMIN_PERMISSIONS = [
+  'admin.worlds',
+  'admin.settlements',
+  'admin.armies',
+  'admin.users',
+  'admin.users.moderation',
+  'admin.users.entitlements',
+  'admin.users.security',
+  'admin.reports',
+  'admin.activity',
+  'admin.apikeys',
+  'admin.roles',
+];
+
+/** The session the auth store reads as an admin (`hasAdminAccess`), and the `/admin` route guards let through. */
 export const ADMIN_USER = {
   id: 'admin-1',
   userName: 'e2e-admin',
-  role: 'admin',
+  permissions: Object.fromEntries(ALL_ADMIN_PERMISSIONS.map((id) => [id, 'ReadWrite'])),
+  adminWorldIds: { 'admin.worlds': null, 'admin.settlements': null, 'admin.armies': null },
   status: 'active',
   displayName: 'E2E Admin',
 };
@@ -29,7 +45,8 @@ export const ADMIN_USER = {
 export interface SessionUser {
   id: string;
   userName: string;
-  role: string;
+  permissions: Record<string, string>;
+  adminWorldIds: Record<string, string[] | null>;
   status: string;
   displayName: string | null;
   isPremium?: boolean;
@@ -50,7 +67,15 @@ export class AdminAuthFixture {
   /** Logs in as an ordinary player, by user name (leaderboard.spec.ts's own case). */
   loginAsPlayer(userName: string, opts: { isPremium?: boolean } = {}): Promise<void> {
     return this.loginAs(
-      { id: 'user-1', userName, role: 'player', status: 'active', displayName: userName, isPremium: opts.isPremium ?? false },
+      {
+        id: 'user-1',
+        userName,
+        permissions: {},
+        adminWorldIds: {},
+        status: 'active',
+        displayName: userName,
+        isPremium: opts.isPremium ?? false,
+      },
       `seed-refresh-${userName}`,
     );
   }

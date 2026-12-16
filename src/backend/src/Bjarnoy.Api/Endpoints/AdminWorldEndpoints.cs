@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Asp.Versioning;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Hosting;
@@ -33,10 +34,10 @@ public static class AdminWorldEndpoints
             .WithApiVersionSet(versionSet)
             .HasApiVersion(new ApiVersion(1, 0))
             .WithTags("Admin", "Worlds")
-            .RequireAuthorization("Admin")
-            .WithApiKeyFeature(ApiKeyFeature.AdminWorlds);
+            .RequireAdminPermission(ApiKeyFeature.AdminWorlds);
 
         worlds.MapGet("/", ListWorlds)
+            .AdminWorldFiltered()
             .WithName("AdminListWorlds")
             .WithSummary("Lists every world with its admin-only fields.");
 
@@ -99,9 +100,16 @@ public static class AdminWorldEndpoints
 
     private static async Task<Ok<IReadOnlyList<AdminWorldResponse>>> ListWorlds(
         WorldService worlds,
+        AdminPermissionService permissions,
+        ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
-        var entities = await worlds.GetWorldsAsync(cancellationToken);
+        // A holder limited to some worlds sees only those (null: all worlds, also ones created later).
+        var allowed = (await permissions.GetAsync(user.GetUserId()!.Value, cancellationToken))
+            .WorldsWith(ApiKeyFeature.AdminWorlds, ApiKeyAccess.Read);
+        var entities = (await worlds.GetWorldsAsync(cancellationToken))
+            .Where(w => allowed is null || allowed.Contains(w.Id))
+            .ToList();
         var playerCounts = await worlds.GetPlayerCountsAsync(cancellationToken);
         var spawnCapacity = await worlds.GetSpawnCapacityAsync(cancellationToken: cancellationToken);
 

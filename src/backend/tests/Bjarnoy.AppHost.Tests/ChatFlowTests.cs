@@ -5,6 +5,7 @@ using Aspire.Hosting.Testing;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -148,7 +149,7 @@ public class ChatFlowTests(AppHostFixture fixture)
     }
 
     /// <summary>
-    /// Flips a freshly registered user to <see cref="UserRole.Admin"/> by
+    /// Gives a freshly registered user the Sysadmin role by
     /// writing straight to the same Postgres database the orchestration
     /// just stood up — mirroring how the integration suite's
     /// <c>AdminUserEndpointsTests.CreateAdminAsync</c> promotes a user via a
@@ -166,9 +167,7 @@ public class ChatFlowTests(AppHostFixture fixture)
 
         var options = new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(connectionString).Options;
         await using var db = new GameDbContext(options);
-        var user = await db.Users.SingleAsync(u => u.Id == userId, cancellationToken);
-        user.Role = UserRole.Admin;
-        await db.SaveChangesAsync(cancellationToken);
+        await db.GrantSysadminAsync(userId, cancellationToken);
     }
 
     /// <summary>

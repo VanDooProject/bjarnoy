@@ -125,7 +125,6 @@ function selfOwner(): ScopeEditorOwner {
   return {
     id: auth.user?.id ?? '',
     userName: auth.user?.userName ?? '',
-    role: auth.user?.role ?? 'player',
   };
 }
 
@@ -162,7 +161,7 @@ async function resolveHint(name: string | null): Promise<ResolvedHint> {
         },
       };
     }
-    return { kind: 'user', owner: { id: hit.userId as string, userName: hit.userName, role: hit.role as string } };
+    return { kind: 'user', owner: { id: hit.userId as string, userName: hit.userName } };
   } catch {
     return null;
   }
@@ -174,8 +173,8 @@ async function resolveOwner(userName: string | null): Promise<ScopeEditorOwner |
   return hint?.kind === 'user' ? hint.owner : null;
 }
 
-function toEditorAccount(a: { userId: string; userName: string; role: string }): ScopeEditorOwner {
-  return { id: a.userId, userName: a.userName, role: a.role };
+function toEditorAccount(a: { userId: string; userName: string }): ScopeEditorOwner {
+  return { id: a.userId, userName: a.userName };
 }
 
 function openNew() {
@@ -197,7 +196,6 @@ async function openEdit(key: ApiKeyResponse) {
   const owner = found ?? {
     id: key.ownerUserId,
     userName: key.ownerUserName,
-    role: Object.keys(key.features).some((id) => id.startsWith('admin.')) ? 'admin' : 'player',
   };
   editor.value = {
     kind: 'edit',

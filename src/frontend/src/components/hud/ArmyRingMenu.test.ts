@@ -31,7 +31,7 @@ describe('ArmyRingMenu', () => {
     setActivePinia(createPinia());
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+    useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: true } as never;
     useUnitCatalogueStore().definitions = [{ type: 'spearman', class: 'infantry' } as UnitDefinitionResponse];
   });
   afterEach(() => {
@@ -90,7 +90,7 @@ describe('ArmyRingMenu', () => {
     await bubble(ring, 'Append goal').trigger('click');
     expect(ring.emitted('field-order')).toEqual([['own-1']]);
 
-    useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: false } as never;
+    useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: false } as never;
     // Still on the way out: appending a goal mid-march costs premium.
     useWorldStore().armies = [ownArmy()];
     await flushPromises();
