@@ -232,33 +232,7 @@ public sealed class WorldGenerator
             0,
             shapes.Count,
             ParallelOptionsFor(cancellationToken),
-            i =>
-            {
-                var shape = shapes[i];
-                var visited = new HashSet<HexCoord>();
-                var found = new List<Landmass>();
-                var firstCol = shape.MinCol + (shape.MinCol & 1);
-                var firstRow = shape.MinRow + (shape.MinRow & 1);
-                for (var col = firstCol; col <= shape.MaxCol; col += 2)
-                {
-                    for (var row = firstRow; row <= shape.MaxRow; row += 2)
-                    {
-                        var coord = HexCoord.FromOddQ(new OffsetCoord(col, row));
-                        if (visited.Contains(coord))
-                        {
-                            continue;
-                        }
-
-                        var terrain = terrainOf(coord);
-                        if (terrain.IsLand())
-                        {
-                            found.Add(FloodFill(coord, terrain, terrainOf, visited));
-                        }
-                    }
-                }
-
-                perShape[i] = found;
-            });
+            i => perShape[i] = ScanShape(terrainOf, shapes[i]));
 
         var byLowest = new Dictionary<HexCoord, Landmass>();
         foreach (var found in perShape)
@@ -274,6 +248,37 @@ public sealed class WorldGenerator
             ? a.Lowest.Q.CompareTo(b.Lowest.Q)
             : a.Lowest.R.CompareTo(b.Lowest.R));
         return masses;
+    }
+
+    /// <summary>
+    /// The landmasses found in <paramref name="shape"/>'s land box: its even-column/even-row lattice scanned, a flood fill started at
+    /// every land sample not already inside a found landmass (each landmass comes back whole, wherever it extends past the box).
+    /// </summary>
+    internal static List<Landmass> ScanShape(Func<HexCoord, Terrain> terrainOf, IslandShape shape)
+    {
+        var visited = new HashSet<HexCoord>();
+        var found = new List<Landmass>();
+        var firstCol = shape.MinCol + (shape.MinCol & 1);
+        var firstRow = shape.MinRow + (shape.MinRow & 1);
+        for (var col = firstCol; col <= shape.MaxCol; col += 2)
+        {
+            for (var row = firstRow; row <= shape.MaxRow; row += 2)
+            {
+                var coord = HexCoord.FromOddQ(new OffsetCoord(col, row));
+                if (visited.Contains(coord))
+                {
+                    continue;
+                }
+
+                var terrain = terrainOf(coord);
+                if (terrain.IsLand())
+                {
+                    found.Add(FloodFill(coord, terrain, terrainOf, visited));
+                }
+            }
+        }
+
+        return found;
     }
 
     /// <summary>

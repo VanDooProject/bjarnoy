@@ -195,7 +195,7 @@ internal static partial class RiverGenerator
 
         // Large prime spacing so two islands never draw from overlapping
         // noise, the same trick IslandNames uses for its own per-index offset.
-        var seed = options.Seed + (islandIndex * 104_729);
+        var seed = IslandWater.IslandSeed(options, islandIndex);
 
         // Wasted islands use the wasted-depth field (their own separate cell
         // grid); green islands use the ordinary one. Passed through rather

@@ -45,8 +45,7 @@ public static class IslandWater
         var water = V3Water.Generate(tiles, sampler.TerrainAt, plan, IslandSeed(options, islandIndex));
 
         // V3 fills no enclosed sea pocket with bog: every pocket stays an inland lake, as a pocket the version-2 bog left alone does.
-        var lakes = EnclosedWater.Pockets(tiles, sampler.IsLand).SelectMany(p => p).ToList();
-        lakes.Sort(static (a, b) => a.Q != b.Q ? a.Q.CompareTo(b.Q) : a.R.CompareTo(b.R));
+        var lakes = EnclosedWater.Tiles(tiles, sampler.IsLand);
         return new IslandWaterData(water.Rivers, water.Bogs, lakes, water.SpringLooks);
     }
 
@@ -59,4 +58,24 @@ public static class IslandWater
         var mass = WorldGenerator.LandmassAt(sampler, centre);
         return Generate(mass.SortedTiles(), mass.Land, sampler, options, islandIndex);
     }
+
+    /// <summary>
+    /// The green islands' shapes whose land box holds <paramref name="coord"/>: where an island whose water is computed on demand can
+    /// be found from a hex (its land, or the sea its land encloses). Empty for open sea.
+    /// </summary>
+    public static IReadOnlyList<IslandShape> ShapesCovering(TerrainSampler sampler, HexCoord coord) => sampler.GreenShapesCovering(coord);
+
+    /// <summary>
+    /// Every green landmass found in <paramref name="shape"/>'s land box (the scan world generation runs, see
+    /// <see cref="WorldGenerator.FindLandmasses"/>), each with the sea it encloses: what maps a hex back to the island it belongs to.
+    /// </summary>
+    public static IReadOnlyList<LandmassTiles> LandmassesIn(TerrainSampler sampler, IslandShape shape) =>
+        [.. WorldGenerator.ScanShape(sampler.TerrainAt, shape).Select(m =>
+        {
+            var tiles = m.SortedTiles();
+            return new LandmassTiles(tiles, EnclosedWater.Tiles(tiles, sampler.IsLand));
+        })];
 }
+
+/// <summary>One green landmass: its land hexes (sorted by Q, R) and the enclosed sea (inland lake hexes) inside it.</summary>
+public sealed record LandmassTiles(IReadOnlyList<HexCoord> Tiles, IReadOnlyList<HexCoord> EnclosedWater);
