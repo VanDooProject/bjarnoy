@@ -179,7 +179,7 @@ onBeforeUnmount(stopDetailPolling);
     <p v-else-if="loadError" class="error">{{ loadError }}</p>
 
     <template v-else>
-      <table class="admin-table">
+      <table class="admin-table" data-testid="settlements-table">
         <thead>
           <tr>
             <th>{{ $t('adminSettlements.columns.name') }}</th>

@@ -707,6 +707,10 @@ function costText(line: { wood: number; stone: number; food: number; iron: numbe
 .admin-table th.group {
   text-align: center;
   border-left: 1px solid var(--panel-border);
+  /* The profile row heads the Live / What-if row under it. */
+  font-size: 14px;
+  color: var(--text);
+  white-space: normal;
 }
 .admin-table th.sub {
   font-size: 12px;

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 /**
- * The shared `table.table` list rendering (issue #189's fourth duplicated
+ * The shared table list rendering (issue #189's fourth duplicated
  * selector): the leaderboard board, the admin worlds/settlements lists and
  * the admin activity user list all render the same table shell, and four
  * specs each spelled `table.table tbody tr` / `tbody tr` / `tr.user-row` /

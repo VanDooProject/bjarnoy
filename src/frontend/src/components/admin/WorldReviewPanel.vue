@@ -192,6 +192,9 @@ const FILTERS: { value: SeverityFilter; labelKey: 'filterAll' | 'filterError' | 
   position: sticky;
   top: 0;
   background: var(--panel-bg-solid);
+  /* A collapsed border doesn't stay with a sticky cell: the line under the header is a shadow instead. */
+  border-bottom: none;
+  box-shadow: inset 0 -1px 0 var(--panel-border);
 }
 .sev {
   font-weight: 600;
