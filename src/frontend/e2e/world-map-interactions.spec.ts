@@ -17,24 +17,20 @@ import { WorldMapPage } from './pages';
 // interaction through a render" shape that's been observed needing the
 // extra headroom under this suite's software-rendered headless Chromium.
 test.describe('world map interactions', () => {
-  test('world map drifts on its own before any input', async ({ page }) => {
+  test('world map camera stays still without input', async ({ page }) => {
     test.setTimeout(HEAVY_MAP_SPEC_TIMEOUT_MS);
-    const world = await WorldMapPage.open(page);
+    await WorldMapPage.open(page);
 
-    await expect(world.canvas).toBeVisible();
-    const box = await world.box();
-    expect(box.width).toBeGreaterThan(100);
-    expect(box.height).toBeGreaterThan(100);
-
-    // zip 4: the camera drifts on its own before any interaction — confirm
-    // the canvas is actually being redrawn, not a static frame. Poll for the
-    // diff instead of sleeping a fixed 1200ms then checking once: on a slow
-    // CI runner the drift may simply need longer than that to become
-    // visible, and polling finds it as soon as it happens on a fast one too.
-    const before = await world.screenshot();
-    await expect.poll(async () => Buffer.compare(before, await world.screenshot()), { timeout: 10_000 }).not.toBe(
-      0,
-    );
+    // The world map once drifted on its own (a fixed camera step every tick) and restarted that drift on every
+    // return from a settlement. Without input the camera must not move across a run of ticks.
+    const moved = await page.evaluate(async () => {
+      const renderer = window.__settlementRenderer();
+      const before = { ...renderer.cameraFrame.camera };
+      for (let i = 0; i < 60; i++) await renderer.whenFrameRendered();
+      const after = renderer.cameraFrame.camera;
+      return { x: after.x - before.x, y: after.y - before.y, zoom: after.zoom - before.zoom };
+    });
+    expect(moved).toEqual({ x: 0, y: 0, zoom: 0 });
   });
 
   test('hovering an island renders a highlight that follows the cursor', async ({ page }) => {
