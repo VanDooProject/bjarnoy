@@ -124,7 +124,7 @@ internal static class V3Rivers
         var n = isl.N;
         var inf = double.PositiveInfinity;
         int Nb(int i, int d) => isl.Nb[(i * 6) + d];
-        double HD(int a, int b) => isl.HexDist(a, b);
+        int HD(int a, int b) => isl.Coord(a).DistanceTo(isl.Coord(b));
 
         // bog: a copy we pad, in the insertion order of the input
         var bog = new OMap<byte>(n);
@@ -540,6 +540,11 @@ internal static class V3Rivers
         {
             var add = new List<int>();
             var creek = pt.Creek;
+            if (bog.Has(pt.O) || bog.Has(pt.O2))
+            {
+                return null;
+            }
+
             foreach (var c in creek)
             {
                 if (occupied.Has(c))
@@ -576,6 +581,23 @@ internal static class V3Rivers
                     if ((isl.Terrain[k] != Terrain.Grass && isl.Terrain[k] != Terrain.Forest) || isl.Coastal[k] != 0 || occupied.Has(k) || k == pt.O2 || springExit[k])
                     {
                         return null;
+                    }
+
+                    // the padding never turns another lake's held outlet, or an unused port's o / o2, into moss
+                    if (reserved[k] >= 0 && reserved[k] != pt.Lake)
+                    {
+                        return null;
+                    }
+
+                    foreach (var lp in ports)
+                    {
+                        foreach (var q in lp)
+                        {
+                            if (!q.Used && (q.O == k || q.O2 == k))
+                            {
+                                return null;
+                            }
+                        }
                     }
 
                     for (var f = 0; f < 6; f++)
@@ -1367,7 +1389,17 @@ internal static class V3Rivers
                     continue;
                 }
 
-                PadPort(pt2, false);
+                // the creek's moss padding must not cover a tile of the path leading to it
+                var padAdd = PadCheck(pt2);
+                if (padAdd != null && padAdd.Any(x => path.Contains(x)))
+                {
+                    continue;
+                }
+
+                if (padAdd != null)
+                {
+                    ApplyPad(padAdd);
+                }
                 pt2.Used = true;
                 var gg = lakeGroup[pt2.Lake];
                 var inward = new List<int>(pt2.Creek);

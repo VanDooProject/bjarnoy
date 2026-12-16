@@ -226,6 +226,60 @@ public class V3WaterTests
 
     [Theory]
     [MemberData(nameof(Cases))]
+    public void No_river_runs_on_moss_or_flows_into_it(Scenario scenario)
+    {
+        AssertRiversAvoidMoss(scenario.Name, Generate(scenario).Water);
+    }
+
+    /// <summary>
+    /// The same property over every green island of the default-preset version-2 worlds of seeds 1 to 3 (the islands the golden ones come
+    /// from): a lake port's moss padding must never cover another port's o / o2 (the river tile beside the creek and the one after it).
+    /// </summary>
+    [Fact]
+    public void No_river_runs_on_moss_or_flows_into_it_on_every_island_of_seeds_1_to_3()
+    {
+        foreach (var seed in new[] { 1, 2, 3 })
+        {
+            var options = WorldGenerationOptions.ForSeed(seed) with { Radius = Radius, GenerationVersion = GenerationVersions.V2 };
+            var world = TestWorlds.Generate(options);
+            var sampler = new TerrainSampler(options);
+            foreach (var island in world.Islands)
+            {
+                var plan = sampler.PeakPlanAt(island.Tiles[0]);
+                if (plan is null)
+                {
+                    continue;
+                }
+
+                var water = V3Water.Generate(island.Tiles, c => sampler.TerrainAt(c), plan, seed + (island.Index * 104_729));
+                AssertRiversAvoidMoss($"seed {seed} island {island.Index}", water);
+            }
+        }
+    }
+
+    private static void AssertRiversAvoidMoss(string name, V3WaterResult water)
+    {
+        var bogs = water.Bogs.ToDictionary(b => b.Coord, b => b.Kind);
+        foreach (var t in water.Rivers)
+        {
+            Assert.False(bogs.ContainsKey(t.Coord), $"{name}: river tile {t.Coord} sits on a bog tile ({(bogs.TryGetValue(t.Coord, out var k) ? k : default)}).");
+            if (t.OutDirection is not { } dir)
+            {
+                continue;
+            }
+
+            var next = t.Coord + HexCoord.Directions[(int)dir];
+            if (bogs.TryGetValue(next, out var nextKind))
+            {
+                Assert.True(
+                    nextKind is BogTileKind.Creek or BogTileKind.Mouth or BogTileKind.CreekSpring,
+                    $"{name}: river tile {t.Coord} ({t.Shape}) flows into {next}, a {nextKind} bog tile.");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
     public void Is_deterministic(Scenario scenario)
     {
         var first = Generate(scenario).Water;
@@ -246,13 +300,14 @@ public class V3WaterTests
         Assert.SkipUnless(Environment.GetEnvironmentVariable(EnvVar) == "1", $"set {EnvVar}=1 to regenerate");
 
         // Real islands of default-preset version-2 worlds: no bog (a bare mountain island), lakes with a confluence and a river-stream join,
-        // and a lake that is no through-lake.
+        // a lake that is no through-lake, and an inlet creek whose moss padding borders the river leading to it.
         var picks = new (string Name, int Seed, int Index)[]
         {
             ("v3_seed1_island44_no_bog", 1, 44),
             ("v3_seed3_island5_lakes_confluence", 3, 5),
             ("v3_seed1_island51_still_lake", 1, 51),
             ("v3_seed2_island19_river_stream_join", 2, 19),
+            ("v3_seed1_island0_inlet_creek_beside_its_path", 1, 0),
         };
         var sb = new StringBuilder();
         sb.Append("{\n  \"_comment\": ").Append(JsonSerializer.Serialize(

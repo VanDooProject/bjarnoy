@@ -150,12 +150,7 @@ internal sealed class V3Island
         return _grid[(y * _w) + x];
     }
 
-    public double HexDist(int a, int b)
-    {
-        var dq = Q[a] - Q[b];
-        var dr = R[a] - R[b];
-        return (Math.Abs(dq) + Math.Abs(dr) + Math.Abs(dq + dr)) / 2.0;
-    }
+    public HexCoord Coord(int i) => new(Q[i], R[i]);
 
     /// <summary>Builds the island from its tiles, which must be sorted by (Q, R) (the index order breaks ties).</summary>
     public static V3Island Build(

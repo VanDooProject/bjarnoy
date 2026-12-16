@@ -504,7 +504,7 @@ internal static class V3BogLayout
             chosen.Add(ok[best].Tile);
             for (var k = 0; k < ok.Count; k++)
             {
-                near[k] = Math.Min(near[k], isl.HexDist(ok[k].Tile, ok[best].Tile));
+                near[k] = Math.Min(near[k], isl.Coord(ok[k].Tile).DistanceTo(isl.Coord(ok[best].Tile)));
             }
         }
 

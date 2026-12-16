@@ -4,6 +4,7 @@
 // sides give the same island (src/shared/v3-water-golden.json). The rivers are in v3Rivers.ts, the conversion to the
 // existing river and bog tiles in v3Water.ts.
 import type { Terrain } from './types';
+import { hexDistance } from '../hex/coords';
 import type { PeakGorge, PeakSpring } from './peakRule';
 import { hash2, valueNoise } from './worldGenerator';
 
@@ -141,12 +142,6 @@ export function buildV3Island(
     if (j !== undefined) gorgeMap.set(j, [g.edgeA, g.edgeB]);
   }
   return { tiles, terrain, nb, coastal, springSlots, gorges: gorgeMap, seed };
-}
-
-export function hexDist(a: { q: number; r: number }, b: { q: number; r: number }): number {
-  const dq = a.q - b.q;
-  const dr = a.r - b.r;
-  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
 }
 
 /** Distance of every tile to the beach: 0 on sand or a coastal tile, BFS over the island. */
@@ -434,7 +429,7 @@ export function peakSprings(isl: V3Island, beach: Int32Array, bog: Map<number, V
     }
     if (best < 0 || (out.length > 0 && near[best]! < p.springSpacing)) break;
     out.push(ok[best]!.i);
-    for (let k = 0; k < ok.length; k++) near[k] = Math.min(near[k]!, hexDist(isl.tiles[ok[k]!.i]!, isl.tiles[ok[best]!.i]!));
+    for (let k = 0; k < ok.length; k++) near[k] = Math.min(near[k]!, hexDistance(isl.tiles[ok[k]!.i]!, isl.tiles[ok[best]!.i]!));
   }
   return out;
 }

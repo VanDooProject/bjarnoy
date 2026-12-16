@@ -9,7 +9,8 @@
 // Peak rules: a spring leaves only by its slot edge, mountains are closed to water except gorges, a gorge is crossed straight
 // (entered across one gorge edge, left by the other). Bit-exact twin of the backend's `V3Rivers`.
 import { hash2 } from './worldGenerator';
-import { MinHeap, hexDist, type V3BogKind, type V3Island, type V3Lake, type V3Params } from './v3Island';
+import { hexDistance } from '../hex/coords';
+import { MinHeap, type V3BogKind, type V3Island, type V3Lake, type V3Params } from './v3Island';
 
 interface Outlet {
   /** the coastal mouth tile */
@@ -138,7 +139,7 @@ export function graphRivers(
   cand.sort((u, v) => v.score - u.score || u.c - v.c);
   const outlets: Outlet[] = [];
   for (const k of cand) {
-    if (outlets.every((o) => hexDist(isl.tiles[o.c]!, isl.tiles[k.c]!) >= p.mouthSpacing)) outlets.push({ c: k.c, a: k.a, group: -1 });
+    if (outlets.every((o) => hexDistance(isl.tiles[o.c]!, isl.tiles[k.c]!) >= p.mouthSpacing)) outlets.push({ c: k.c, a: k.a, group: -1 });
   }
 
   // ---- sea cost from every tile (to order nodes upstream first and to keep targets downstream)
@@ -274,6 +275,7 @@ export function graphRivers(
   // creek's own land tile o excepted. Null if a side can't be padded (sand, coast, mountain, a river), else the tiles to pad
   const padCheck = (pt: Port): number[] | null => {
     const add: number[] = [];
+    if (bog.has(pt.o) || bog.has(pt.o2)) return null;
     if (pt.creek.some((c) => occupied.has(c))) return null;
     for (const c of pt.creek) {
       for (let e = 0; e < 6; e++) {
@@ -285,6 +287,10 @@ export function graphRivers(
           continue;
         }
         if ((isl.terrain[k] !== 'grass' && isl.terrain[k] !== 'forest') || isl.coastal[k] || occupied.has(k) || k === pt.o2 || springExit.has(k)) return null;
+        // the padding never turns another lake's held outlet, or an unused port's o / o2, into moss
+        const rl = reserved.get(k);
+        if (rl !== undefined && rl !== pt.lake) return null;
+        if (ports.some((lp) => lp.some((q) => !q.used && (q.o === k || q.o2 === k)))) return null;
         for (let f = 0; f < 6; f++) {
           const m = nb(k, f);
           if (m < 0 || isl.terrain[m] === 'sand') return null;
@@ -448,7 +454,7 @@ export function graphRivers(
     for (const x of added) occAdd(x);
     let ok = false;
     for (const q of cands) {
-      if (q.creek.some((c) => pt.creek.some((h) => hexDist(isl.tiles[h]!, isl.tiles[c]!) <= 1))) continue;
+      if (q.creek.some((c) => pt.creek.some((h) => hexDistance(isl.tiles[h]!, isl.tiles[c]!) <= 1))) continue;
       const prefix = [q.lt, ...q.creek, q.o];
       const pre = prefix.filter((x) => !occupied.has(x));
       for (const x of pre) occAdd(x);
@@ -492,7 +498,7 @@ export function graphRivers(
     const T: Target[] = [];
     for (const o of outlets) {
       if (o.group >= 0 || occupied.has(o.a) || occupied.has(o.c)) continue;
-      if (mouths.some((m) => hexDist(isl.tiles[m]!, isl.tiles[o.c]!) < p.mouthSpacing)) continue;
+      if (mouths.some((m) => hexDistance(isl.tiles[m]!, isl.tiles[o.c]!) < p.mouthSpacing)) continue;
       const c = cost.get(o.a);
       if (c === undefined || (o.a !== src && besideRiver(o.a))) continue;
       T.push({ kind: 'mouth', o, est: c + p.mouthPenalty, goal: o.a, joinAt: -1 });
@@ -535,7 +541,7 @@ export function graphRivers(
         if ([...pt.creek, pt.o].some((x) => reserved.has(x))) continue;
         // keep clear of the lake's held outlet: no creek beside its creek
         const held = lakeOut[L];
-        if (held && pt.creek.some((c) => held.creek.some((h) => h === c || hexDist(isl.tiles[h]!, isl.tiles[c]!) <= 1))) continue;
+        if (held && pt.creek.some((c) => held.creek.some((h) => h === c || hexDistance(isl.tiles[h]!, isl.tiles[c]!) <= 1))) continue;
         const c = cost.get(pt.o2);
         if (c === undefined || from.get(pt.o2) === pt.o || besideRiver(pt.o2)) continue;
         if (!padPort(pt, true)) continue;
@@ -585,7 +591,10 @@ export function graphRivers(
       // lake inlet: path ... o2, then o, the creek inward, the lake tile
       const pt = t.pt;
       if (!wayOut(pt, [...path, pt.o, ...pt.creek])) continue;
-      padPort(pt, false);
+      // the creek's moss padding must not cover a tile of the path leading to it
+      const padAdd = padCheck(pt);
+      if (padAdd && padAdd.some((x) => path.includes(x))) continue;
+      if (padAdd) applyPad(padAdd);
       pt.used = true;
       const g = lakeGroup[pt.lake]!;
       const inward = [...pt.creek].reverse(); // moss ... shore

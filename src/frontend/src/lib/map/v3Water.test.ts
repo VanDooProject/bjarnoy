@@ -84,6 +84,17 @@ describe.each(v3Scenarios)('V3 water on $name', (scenario: V3Scenario) => {
     expect(overCap).toBeLessThanOrEqual(net.capLifts);
   });
 
+  it('never runs a river on moss or into it', () => {
+    const { water } = run(scenario);
+    const bogs = new Map(water.bogs.map((t) => [coordKey(t), t]));
+    for (const t of water.rivers) {
+      expect(bogs.has(coordKey(t)), `river tile ${coordKey(t)} sits on a bog tile`).toBe(false);
+      if (t.outDirection === null) continue;
+      const next = bogs.get(coordKey(step(t.q, t.r, idx(t.outDirection))));
+      if (next) expect(['creek', 'mouth', 'creekspring'], `river tile ${coordKey(t)} flows into a ${next.kind} bog tile`).toContain(next.kind);
+    }
+  });
+
   it('draws every confluence', () => {
     const { water } = run(scenario);
     const rivers = new Map<string, RiverTile>(water.rivers.map((t) => [coordKey(t), t]));
