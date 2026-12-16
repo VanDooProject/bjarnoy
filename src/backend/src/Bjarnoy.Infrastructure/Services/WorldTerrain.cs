@@ -32,8 +32,19 @@ public static class WorldTerrain
     private sealed record BogData(
         IReadOnlyDictionary<HexCoord, Terrain> Overlay,
         Lazy<IReadOnlyDictionary<HexCoord, Terrain>> RevealedOverlay,
-        IReadOnlyDictionary<HexCoord, BogTileKind> Kinds)
+        IReadOnlyDictionary<HexCoord, BogTileKind> Kinds,
+        IslandWaterLocator Locator)
     {
+        /// <summary>
+        /// The overlay terrain of a hex of a version-3 green island (its bog and inland lakes are computed per island, the first time a hex
+        /// of it is asked about), or <see langword="null"/> for none. A world that stores its water has no such islands.
+        /// </summary>
+        public Terrain? LazyOverlayAt(HexCoord coord) =>
+            Locator.RulesAt(IslandWaterSource.Shared, coord) is { } rules && rules.Overlay.TryGetValue(coord, out var terrain) ? terrain : null;
+
+        public TerrainSampler WithOverlay(TerrainSampler sampler, IReadOnlyDictionary<HexCoord, Terrain> overlay) =>
+            Locator.Rows.Count == 0 ? sampler.WithBogOverlay(overlay) : sampler.WithBogOverlay(overlay, LazyOverlayAt);
+
         /// <summary>
         /// The world's samplers, kept with the overlay so their per-island caches (island shapes, peak plans) survive the request:
         /// a fresh sampler rebuilt the peak plan of an island on every request that read its terrain, which was most of the cost
@@ -43,9 +54,8 @@ public static class WorldTerrain
         public ConcurrentDictionary<(WorldGenerationOptions Options, bool Revealed), TerrainSampler> Samplers { get; } = new();
 
         public TerrainSampler SamplerFor(WorldGenerationOptions options, bool revealed) =>
-            Samplers.GetOrAdd((options, revealed), key => new TerrainSampler(key.Options)
-                .WithBogOverlay(key.Revealed ? RevealedOverlay.Value : Overlay)
-                .WithWastedRevealed(key.Revealed));
+            Samplers.GetOrAdd((options, revealed), key =>
+                WithOverlay(new TerrainSampler(key.Options), key.Revealed ? RevealedOverlay.Value : Overlay).WithWastedRevealed(key.Revealed));
     }
 
     private static readonly PerWorldCache<BogData> Cache = WorldIslandCaches.Register(new PerWorldCache<BogData>(MaxCachedWorlds));
@@ -87,11 +97,11 @@ public static class WorldTerrain
             if (revealed)
             {
                 return grounds.Revealed ??= ClaimGround.FromTerrain(
-                    new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(data.RevealedOverlay.Value).WithWastedRevealed(true).TerrainAt);
+                    data.WithOverlay(new TerrainSampler(world.ToGenerationOptions()), data.RevealedOverlay.Value).WithWastedRevealed(true).TerrainAt);
             }
 
             return grounds.Hidden ??= ClaimGround.FromTerrain(
-                new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(data.Overlay).WithWastedRevealed(false).TerrainAt);
+                data.WithOverlay(new TerrainSampler(world.ToGenerationOptions()), data.Overlay).WithWastedRevealed(false).TerrainAt);
         }
     }
 
@@ -123,9 +133,41 @@ public static class WorldTerrain
         return hex => revealed.TerrainAt(hex) != Terrain.Sea && hidden.TerrainAt(hex) == Terrain.Sea;
     }
 
-    /// <summary>The overlay (bog / lake / inland lake per hex) of a world's islands.</summary>
-    public static async Task<IReadOnlyDictionary<HexCoord, Terrain>> OverlayAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
-        (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).Overlay;
+    /// <summary>
+    /// The overlay (bog / lake / inland lake per hex) of every island of a world. A version-3 world's green islands are computed for it,
+    /// every one of them: the rules never need this (they ask <see cref="SamplerAsync"/> or <see cref="BogKindAtAsync"/>, which compute
+    /// only the island a hex lies on); it is for the callers that really want the whole world.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<HexCoord, Terrain>> OverlayAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default)
+    {
+        var data = await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        if (data.Locator.Rows.Count == 0)
+        {
+            return data.Overlay;
+        }
+
+        var whole = new Dictionary<HexCoord, Terrain>(data.Overlay);
+        foreach (var row in data.Locator.Rows)
+        {
+            foreach (var (coord, terrain) in IslandWaterSource.Shared.Get(data.Locator, row).Rules.Overlay)
+            {
+                whole[coord] = terrain;
+            }
+        }
+
+        return whole;
+    }
+
+    /// <summary>
+    /// A new sampler (not the cached one) of the seed's terrain with the green islands' bog laid over it, the wasted layer never revealed. For
+    /// a window far outside the world, where the cached sampler's per-cell caches must not grow.
+    /// </summary>
+    public static async Task<TerrainSampler> ThrowawaySamplerAsync(WorldDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
+        return data.WithOverlay(new TerrainSampler(world.ToGenerationOptions()), data.Overlay);
+    }
 
     /// <summary>
     /// What kind of bog hex stands on <paramref name="coord"/> (plain moss, a shore, a creek, ...), or <see langword="null"/> when it is not a
@@ -134,7 +176,12 @@ public static class WorldTerrain
     public static async Task<BogTileKind?> BogKindAtAsync(WorldDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default)
     {
         var data = await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false);
-        return data.Kinds.TryGetValue(coord, out var kind) ? kind : null;
+        if (data.Kinds.TryGetValue(coord, out var kind))
+        {
+            return kind;
+        }
+
+        return data.Locator.RulesAt(IslandWaterSource.Shared, coord) is { } rules && rules.BogKinds.TryGetValue(coord, out var computed) ? computed : null;
     }
 
     private static Task<BogData> DataAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
@@ -146,7 +193,9 @@ public static class WorldTerrain
 
     private static async Task<BogData> LoadAsync(WorldDbContext db, Guid worldId)
     {
-        var islands = await IslandWaterSource.Shared.ForWorldAsync(db, worldId, includeWasted: true, CancellationToken.None).ConfigureAwait(false);
+        // The stored islands only: a version-3 green island's bog is laid over the terrain per island, when a hex of it is asked about.
+        var islands = await IslandWaterRows.StoredForWorldAsync(db, worldId, CancellationToken.None).ConfigureAwait(false);
+        var locator = await IslandWaterLocator.ForAsync(db, worldId, CancellationToken.None).ConfigureAwait(false);
 
         var overlay = new Dictionary<HexCoord, Terrain>();
         var kinds = new Dictionary<HexCoord, BogTileKind>();
@@ -180,6 +229,6 @@ public static class WorldTerrain
             return withWasted;
         });
 
-        return new BogData(overlay, revealedOverlay, kinds);
+        return new BogData(overlay, revealedOverlay, kinds, locator);
     }
 }

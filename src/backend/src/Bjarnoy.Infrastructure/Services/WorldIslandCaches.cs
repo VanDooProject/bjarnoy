@@ -48,9 +48,16 @@ public static class WorldIslandCaches
     public static DbContextOptions<WorldDbContext> OptionsOf(WorldDbContext db)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var options = db.GetService<IDbContextOptions>();
+        return Detached(new DbContextOptions<WorldDbContext>(db.GetService<IDbContextOptions>().Extensions.ToDictionary(e => e.GetType())));
+    }
 
-        // Same provider and connection, but not the request scope's service provider: it is disposed with the request.
+    /// <summary>
+    /// <paramref name="options"/> without the request scope's service provider (which is disposed with the request): the same provider and
+    /// connection, safe to keep in something that outlives the request.
+    /// </summary>
+    public static DbContextOptions<WorldDbContext> Detached(DbContextOptions<WorldDbContext> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
         return new DbContextOptions<WorldDbContext>(options.Extensions.ToDictionary(
             e => e.GetType(),
             e => e is CoreOptionsExtension core ? core.WithApplicationServiceProvider(null) : e));

@@ -48,8 +48,6 @@ if (builder.Configuration.GetSection("Push").Get<PushBusOptions>()?.Bus == PushB
 }
 
 builder.Services.AddScoped<WorldService>();
-// A generation-version-3 island's rivers and bogs are computed on demand and kept in memory (IslandWaterSource); one instance for every reader.
-builder.Services.AddSingleton<IIslandWaterSource>(IslandWaterSource.Shared);
 builder.Services.AddScoped<CampService>();
 builder.Services.AddScoped<WorldClaims>();
 builder.Services.AddScoped<LinkedGroupLoader>();

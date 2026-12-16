@@ -368,19 +368,19 @@ public static class WorldEndpoints
         }
 
         var chunks = await IslandPayloads.TerrainAsync(dbOptions, json.Value.SerializerOptions, worldId, world.EndbossTriggeredAt is not null, cancellationToken);
-        if (chunk < 0 || chunk >= chunks.Chunks.Count)
+        if (chunk < 0 || chunk >= chunks.Count)
         {
             var problem = new ProblemDetails
             {
                 Title = "No such terrain chunk.",
-                Detail = $"The world's terrain has {chunks.Chunks.Count} chunk(s), numbered from 0.",
+                Detail = $"The world's terrain has {chunks.Count} chunk(s), numbered from 0.",
                 Status = StatusCodes.Status404NotFound,
             };
             problem.Extensions["error"] = "terrain_chunk_not_found";
             return TypedResults.NotFound(problem);
         }
 
-        return new GzipPayloadResult(chunks.Chunks[chunk]);
+        return new GzipPayloadResult(await chunks.ChunkAsync(chunk, cancellationToken));
     }
 
     /// <summary>Every island's founding plots, served from the in-memory gzip bytes (see <see cref="IslandPayloads"/>).</summary>
@@ -848,7 +848,7 @@ public static class WorldEndpoints
         var rim = world.Radius + FarWindowMargin;
         var sampler = Math.Max(Math.Max(Math.Abs(qMin), Math.Abs(qMax)), Math.Max(Math.Abs(rMin), Math.Abs(rMax))) <= rim
             ? await WorldTerrain.UnrevealedSamplerAsync(db, world, cancellationToken)
-            : new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(await WorldTerrain.OverlayAsync(db, world.Id, cancellationToken));
+            : await WorldTerrain.ThrowawaySamplerAsync(db, world, cancellationToken);
         IReadOnlyList<TileResponse> tiles =
         [
             .. WorldService.GetTiles(sampler, qMin, qMax, rMin, rMax).Select(TileResponse.From),

@@ -35,19 +35,22 @@ public static class WorldRivers
 
     private static async Task<RiverData> LoadAsync(WorldDbContext db, Guid worldId)
     {
-        // One island query: the water columns (empty on a version-3 island, whose water is computed) and the camps.
+        // The stored water columns (empty on a version-3 green island, whose water is computed per island on first use, see below) ...
         var rows = await db.Islands
             .AsNoTracking()
             .Where(i => i.WorldId == worldId)
-            .Select(i => new
-            {
-                Water = new IslandWaterRow(
-                    i.Id, i.Index, i.CentreQ, i.CentreR, i.IsWasted, i.World!.GenerationVersion, i.RiverTiles, i.BogTiles, i.InlandLakeTiles),
-                i.Camps,
-            })
+            .SelectWaterRows()
             .ToListAsync(CancellationToken.None).ConfigureAwait(false);
-        var water = await IslandWaterSource.Shared.ResolveAsync(db, worldId, [.. rows.Select(r => r.Water)], CancellationToken.None).ConfigureAwait(false);
-        var islands = water.Select((w, k) => new { w.IsWasted, w.Rivers, rows[k].Camps }).ToList();
+        // ... and the camps (the bear rapids fords), of every island.
+        var camps = await db.Islands
+            .AsNoTracking()
+            .Where(i => i.WorldId == worldId)
+            .Select(i => new { i.Id, i.Camps })
+            .ToDictionaryAsync(i => i.Id, i => i.Camps, CancellationToken.None).ConfigureAwait(false);
+        var islands = rows
+            .Where(r => r.IsWasted || !IslandWater.IsComputedOnDemand(r.GenerationVersion))
+            .Select(r => new { r.IsWasted, Rivers = r.StoredRivers })
+            .ToList();
 
         var wasted = islands
             .Where(i => i.IsWasted)
@@ -55,18 +58,26 @@ public static class WorldRivers
             .Select(t => new HexCoord(t.Q, t.R))
             .ToHashSet();
 
-        var index = new RiverIndex(islands
-            .SelectMany(i => i.Rivers)
-            .Select(t => new RiverTile(
-                new HexCoord(t.Q, t.R),
-                (RiverTileShape)t.Shape,
-                [.. t.InDirections.Select(d => (TileOrientation)d)],
-                t.OutDirection is { } o ? (TileOrientation)o : null,
-                (RiverWidth)t.Width)),
+        // A version-3 world's green islands are not in the index: it asks the island at a hex for its rivers, computed the first time.
+        var locator = await IslandWaterLocator.ForAsync(db, worldId, CancellationToken.None).ConfigureAwait(false);
+        Func<HexCoord, Dictionary<HexCoord, RiverTile>?>? lazy = locator.Rows.Count == 0
+            ? null
+            : coord => locator.RulesAt(IslandWaterSource.Shared, coord)?.Rivers;
+
+        var index = new RiverIndex(
             islands
-                .SelectMany(i => i.Camps)
+                .SelectMany(i => i.Rivers)
+                .Select(t => new RiverTile(
+                    new HexCoord(t.Q, t.R),
+                    (RiverTileShape)t.Shape,
+                    [.. t.InDirections.Select(d => (TileOrientation)d)],
+                    t.OutDirection is { } o ? (TileOrientation)o : null,
+                    (RiverWidth)t.Width)),
+            camps.Values
+                .SelectMany(c => c)
                 .Where(c => c.Family == CampFamilies.Bearrapids)
-                .Select(c => new HexCoord(c.Q, c.R)));
+                .Select(c => new HexCoord(c.Q, c.R)),
+            lazy);
         return new RiverData(index, wasted);
     }
 }

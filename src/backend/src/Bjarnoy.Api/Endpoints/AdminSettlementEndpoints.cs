@@ -186,9 +186,6 @@ public static class AdminSettlementEndpoints
 
         // Rivers and bog shores are not part of the terrain sampler (a river hex is plain grass/forest there), so the editor
         // gets the islands' persisted river/bog tiles by hex to draw them, as the map does.
-        var waterRows = await IslandWaterSource.Shared.ForWorldAsync(db, entity.WorldId, includeWasted: true, cancellationToken);
-        var riverAt = waterRows.SelectMany(r => r.Rivers).ToDictionary(t => (t.Q, t.R), RiverTileResponse.From);
-        var bogAt = waterRows.SelectMany(r => r.Bogs).ToDictionary(t => (t.Q, t.R), BogTileResponse.From);
         var sampler = await settlements.GetSamplerAsync(entity.World!, cancellationToken);
         var giants = await settlements.LoadGiantIndexAsync(entity.WorldId, cancellationToken);
 
@@ -202,14 +199,17 @@ public static class AdminSettlementEndpoints
         // here. Giant hexes are filtered out by the same territory rule PlaceBuilding enforces (Territory.Claims): a giant
         // only paints as claimable once every one of its 7 footprint hexes is covered by these discs.
         var discs = (await settlements.LoadRealmAsync(entity, domain, cancellationToken)).DiscsOf(entity.Id).ToList();
+        var painted = discs
+            .SelectMany(disc => disc.Centre.WithinRadius(disc.Radius))
+            .Where(coord => !giants.TryGetGiant(coord, out var giant) || Territory.IsFullyCovered(discs, giant))
+            .Concat(domain.Buildings.Select(b => b.Coord))
+            .Distinct()
+            .OrderBy(c => c.R).ThenBy(c => c.Q)
+            .ToList();
+        var water = await IslandWaterSource.Shared.LookupAsync(db, entity.WorldId, painted, cancellationToken);
         IReadOnlyList<AdminSettlementHexResponse> hexes =
         [
-            .. discs
-                .SelectMany(disc => disc.Centre.WithinRadius(disc.Radius))
-                .Where(coord => !giants.TryGetGiant(coord, out var giant) || Territory.IsFullyCovered(discs, giant))
-                .Concat(domain.Buildings.Select(b => b.Coord))
-                .Distinct()
-                .OrderBy(c => c.R).ThenBy(c => c.Q)
+            .. painted
                 .Select(coord =>
                 {
                     var standing = domain.Buildings.FirstOrDefault(b => b.Coord == coord);
@@ -223,8 +223,8 @@ public static class AdminSettlementEndpoints
                         occupied ? standing.Type.ToWireName() : null,
                         occupied ? standing.Level : null,
                         coord == domain.Centre,
-                        bogAt.GetValueOrDefault((coord.Q, coord.R)),
-                        riverAt.GetValueOrDefault((coord.Q, coord.R)));
+                        water.BogAt(coord) is { } bog ? BogTileResponse.From(bog) : null,
+                        water.RiverAt(coord) is { } river ? RiverTileResponse.From(river) : null);
                 }),
         ];
 
