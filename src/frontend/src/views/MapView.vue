@@ -2036,12 +2036,12 @@ function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
   return true;
 }
 
-// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held, a drag on the map lays a line of wall
+// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl or Shift held, a drag on the map lays a line of wall
 // ghosts instead of panning (the renderer reports the hex under the pointer, `onPaintDrag`; the line runs from the start hex to it in straights); letting go asks for confirmation, and
 // a confirm orders every green hex through `orderBuild`, one after the other.
 
 
-/** The drag paints: premium, Ctrl held, the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
+/** The drag paints: premium, Ctrl or Shift held, the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
 const wallPaintArmed = computed(
   () =>
     mode.value === 'settlement' &&

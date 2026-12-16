@@ -22,7 +22,7 @@ Premium only. Shortcuts for placing buildings faster than going through the ring
 - Desktop only.
 - Works only while the Palisade is the building in hand: the last building ordered, or picked with Ctrl+click (Cmd on
   Mac) or Shift+click on the Palisade bubble in the build ring (that pick orders nothing and closes the ring).
-- Ctrl+drag (Cmd on Mac) from a hex lays a wall from that hex to the hex under the pointer: one straight line when
+- Ctrl+drag (Cmd on Mac) or Shift+drag from a hex lays a wall from that hex to the hex under the pointer: one straight line when
   both lie on a straight line of the hex grid, else two straight lines joined by one wide bend. The first straight runs
   in the direction the drag first moved; the second ends under the pointer.
 - While dragging, each hex of the line shows a Palisade ghost: green where it can go, red where not. The walls' rules
@@ -32,4 +32,4 @@ Premium only. Shortcuts for placing buildings faster than going through the ring
   no room left for; its ghost stays red.
 - On release a confirm dialog shows the number of wall hexes and the full cost. Confirm orders every green hex;
   Cancel or Esc orders nothing.
-- Without the Palisade in hand, Ctrl+drag pans the map like a plain drag.
+- Without the Palisade in hand, Ctrl+drag and Shift+drag pan the map like a plain drag.
