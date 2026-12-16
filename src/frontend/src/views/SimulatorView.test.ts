@@ -65,7 +65,7 @@ async function mountView() {
 beforeEach(() => {
   setActivePinia(createPinia());
   useUnitCatalogueStore().definitions = unitCatalogue.data as UnitDefinitionResponse[];
-  useAuthStore().user = { role: 'player', isPremium: true } as unknown as UserResponse;
+  useAuthStore().user = { permissions: {}, adminWorldIds: {}, isPremium: true } as unknown as UserResponse;
   simulate.mockReset();
   simulate.mockResolvedValue(fleetResult);
 });

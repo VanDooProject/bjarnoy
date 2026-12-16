@@ -15,7 +15,7 @@ const leaderboard = useLeaderboardStore();
 
 const steps = computed(() => leaderboard.weekSteps);
 const index = computed(() => Math.max(0, steps.value.indexOf(leaderboard.selectedPeriodStart)));
-const hasHistory = computed(() => auth.isPremium || auth.isAdmin);
+const hasHistory = computed(() => auth.isPremium || auth.can('admin.worlds'));
 // The server only lists windows a caller may open; the free case is gated here too so the control never offers a step it would refuse.
 const canStepBack = computed(() => hasHistory.value && index.value > 0);
 const canStepForward = computed(() => hasHistory.value && index.value < steps.value.length - 1);

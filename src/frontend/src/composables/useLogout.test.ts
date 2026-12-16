@@ -24,7 +24,7 @@ function fakeLocalStorage() {
 const user = {
   id: 'user-1',
   userName: 'ragnar42',
-  role: 'player',
+  permissions: {}, adminWorldIds: {},
   isPremium: false,
   preferredLocale: null,
 };

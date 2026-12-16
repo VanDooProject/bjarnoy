@@ -12,7 +12,7 @@ vi.stubGlobal('localStorage', {
 vi.mock('../config', () => ({ API_BASE_URL: '/api/v1', DEMO_MODE: false }));
 vi.mock('../i18n', () => ({ setLocale: () => {} }));
 
-const user = { id: 'u1', userName: 'admin', role: 'admin', preferredLocale: null };
+const user = { id: 'u1', userName: 'admin', permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null }, preferredLocale: null };
 
 function authResponse(refreshToken: string) {
   return { user, accessToken: `access-${refreshToken}`, refreshToken };
@@ -343,5 +343,55 @@ describe('auth store two-factor login', () => {
 
     await expect(auth.loginTwoFactor('ch-1', '000000')).rejects.toMatchObject({ status: 401, problem: { error: 'invalidCode' } });
     expect(auth.isAuthenticated).toBe(false);
+  });
+});
+
+describe('admin permissions', () => {
+  async function asUser(permissions: Record<string, 'Read' | 'ReadWrite'>, adminWorldIds: Record<string, string[] | null> = {}) {
+    const store = await loadStore();
+    store.user = { id: 'u1', userName: 'someone', permissions, adminWorldIds } as never;
+    return store;
+  }
+
+  it('has no admin access without a user or with no permissions', async () => {
+    expect((await loadStore()).hasAdminAccess).toBe(false);
+    expect((await asUser({})).hasAdminAccess).toBe(false);
+  });
+
+  it('has admin access with any permission', async () => {
+    expect((await asUser({ 'admin.reports': 'Read' })).hasAdminAccess).toBe(true);
+  });
+
+  it('can() checks the level, read by default', async () => {
+    const store = await asUser({ 'admin.users': 'Read', 'admin.reports': 'ReadWrite' });
+
+    expect(store.can('admin.users')).toBe(true);
+    expect(store.can('admin.users', 'ReadWrite')).toBe(false);
+    expect(store.can('admin.reports', 'ReadWrite')).toBe(true);
+    expect(store.can('admin.reports', 'Read')).toBe(true);
+    expect(store.can('admin.roles')).toBe(false);
+  });
+
+  it('can() without a user is false', async () => {
+    expect((await loadStore()).can('admin.users')).toBe(false);
+  });
+
+  it('can() with a world follows adminWorldIds: null is all worlds, a list only those', async () => {
+    const store = await asUser(
+      { 'admin.worlds': 'ReadWrite', 'admin.settlements': 'Read' },
+      { 'admin.worlds': null, 'admin.settlements': ['w1'] },
+    );
+
+    expect(store.can('admin.worlds', 'Read', 'any-world')).toBe(true);
+    expect(store.can('admin.settlements', 'Read', 'w1')).toBe(true);
+    expect(store.can('admin.settlements', 'Read', 'w2')).toBe(false);
+    // The list does not widen the level.
+    expect(store.can('admin.settlements', 'ReadWrite', 'w1')).toBe(false);
+  });
+
+  it('can() with a world on a permission that is not world-scoped only checks the level', async () => {
+    const store = await asUser({ 'admin.users': 'Read' });
+
+    expect(store.can('admin.users', 'Read', 'w1')).toBe(true);
   });
 });

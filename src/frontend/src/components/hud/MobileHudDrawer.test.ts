@@ -39,7 +39,7 @@ describe('MobileHudDrawer entries', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
   it('logged in and founded: lists the same entries as the nav inline + avatar menu, without Landing', async () => {
-    useAuthStore().user = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u', userName: 'r', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     usePlayerStore().hasFoundedSettlement = true;
     const { nav, drawer } = await mountBoth('/settlement');
     await nav.find('[data-testid="account-menu-trigger"]').trigger('click');
@@ -52,7 +52,7 @@ describe('MobileHudDrawer entries', () => {
   });
 
   it('logged in: header and Switch world come first, then nav links and language, then Profile, Settings, Log out', async () => {
-    useAuthStore().user = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u', userName: 'r', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     usePlayerStore().hasFoundedSettlement = true;
     const { drawer } = await mountBoth('/settlement');
     const order = ['account-menu-header', 'account-switch-world', 'drawer-links-entries', 'drawer-account-profile', 'drawer-account-settings', 'drawer-account-logout'];
@@ -167,7 +167,7 @@ describe('MobileHudDrawer account section', () => {
     useAuthStore().user = {
       id: 'user-1',
       userName: 'ragnar',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,
@@ -186,7 +186,7 @@ describe('MobileHudDrawer account section', () => {
     const world = useWorldStore();
     world.worldName = 'Fenrir';
     world.worldSpeedFactor = 2;
-    useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'user-1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     const wrapper = await mountDrawer('/settlement', { hasResourceBar: true });
     expect(wrapper.get('[data-testid="account-menu-name"]').text()).toBe('Ragnar');
     expect(wrapper.get('[data-testid="account-menu-world"]').text()).toBe('Fenrir · 2x speed');

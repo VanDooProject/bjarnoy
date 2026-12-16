@@ -1,0 +1,192 @@
+{
+  "title": "Rollen und Gruppen",
+  "loading": "Rollen werden geladen …",
+  "loadError": "Die Rollen und Gruppen konnten nicht geladen werden.",
+  "scopeNote": "Berechtigungen einer Rolle, die nicht pro Welt gelten, wirken nur über eine Zuweisung für alle Welten.",
+  "access": {
+    "None": "Keine",
+    "Read": "Lesen",
+    "ReadWrite": "Lesen und Schreiben"
+  },
+  "worldScoped": "pro Welt",
+  "permissions": {
+    "admin_worlds": {
+      "name": "Welten",
+      "hint": "Welten anlegen und bearbeiten, ausgeblendete Welten sehen, Bestenlisten-Verlauf"
+    },
+    "admin_settlements": {
+      "name": "Siedlungen",
+      "hint": "Siedlungen suchen, Rohstoffe gewähren, Layouts und Garnisonen bearbeiten"
+    },
+    "admin_armies": {
+      "name": "Armeen",
+      "hint": "Armeen auflisten und bearbeiten"
+    },
+    "admin_users": {
+      "name": "Nutzer",
+      "hint": "Nutzer auflisten und suchen, Anzeigenamen ändern"
+    },
+    "admin_users_moderation": {
+      "name": "Nutzer-Moderation",
+      "hint": "Konten sperren, entsperren, bannen und Bann aufheben"
+    },
+    "admin_users_entitlements": {
+      "name": "Nutzer-Vorteile",
+      "hint": "Premium, zusätzliche Warteschlangenplätze und Ruhm"
+    },
+    "admin_users_security": {
+      "name": "Nutzer-Sicherheit",
+      "hint": "Zwei-Faktor zurücksetzen, Anmeldekonten trennen, Sitzungen beenden"
+    },
+    "admin_reports": {
+      "name": "Meldungen",
+      "hint": "Chat- und Profilmeldungen"
+    },
+    "admin_activity": {
+      "name": "Aktivität",
+      "hint": "Aktivitätsübersichten und Sitzungen"
+    },
+    "admin_apikeys": {
+      "name": "API-Schlüssel",
+      "hint": "API-Schlüssel anlegen, freigeben und widerrufen"
+    },
+    "admin_roles": {
+      "name": "Rollen",
+      "hint": "Rollen, Gruppen und Zuweisungen bearbeiten"
+    }
+  },
+  "roles": {
+    "heading": "Rollen",
+    "new": "Neue Rolle",
+    "empty": "Noch keine Rollen.",
+    "columns": {
+      "name": "Name",
+      "description": "Beschreibung",
+      "permissions": "Berechtigungen",
+      "assignments": "Zuweisungen",
+      "actions": "Aktionen"
+    },
+    "noPermissions": "Keine",
+    "system": "Systemrolle",
+    "systemLocked": "Die Rolle Sysadmin hat jede Berechtigung, auch künftig hinzukommende. Sie lässt sich weder ändern noch löschen.",
+    "edit": "Bearbeiten",
+    "delete": "Löschen",
+    "view": "Ansehen",
+    "confirmDelete": "Die Rolle „{name}“ und ihre {count} Zuweisungen löschen?",
+    "deleteError": "Die Rolle konnte nicht gelöscht werden.",
+    "saveError": "Die Rolle konnte nicht gespeichert werden.",
+    "editor": {
+      "newTitle": "Neue Rolle",
+      "editTitle": "Rolle „{name}“",
+      "name": "Name",
+      "description": "Beschreibung",
+      "permission": "Berechtigung",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "close": "Schließen",
+      "nameRequired": "Eine Rolle braucht einen Namen."
+    }
+  },
+  "groups": {
+    "heading": "Gruppen",
+    "new": "Neue Gruppe",
+    "empty": "Noch keine Gruppen.",
+    "columns": {
+      "name": "Name",
+      "description": "Beschreibung",
+      "members": "Mitglieder",
+      "actions": "Aktionen"
+    },
+    "name": "Name",
+    "description": "Beschreibung",
+    "create": "Anlegen",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "rename": "Bearbeiten",
+    "delete": "Löschen",
+    "showMembers": "Mitglieder",
+    "hideMembers": "Mitglieder ausblenden",
+    "confirmDelete": "Die Gruppe „{name}“ mit ihren {count} Mitgliedern und Rollenzuweisungen löschen?",
+    "deleteError": "Die Gruppe konnte nicht gelöscht werden.",
+    "saveError": "Die Gruppe konnte nicht gespeichert werden.",
+    "nameRequired": "Eine Gruppe braucht einen Namen.",
+    "memberSearch": "Nutzer nach Namen hinzufügen",
+    "noMembers": "Noch keine Mitglieder.",
+    "removeMember": "{name} entfernen",
+    "memberError": "Die Mitglieder konnten nicht geändert werden."
+  },
+  "assignments": {
+    "heading": "Zuweisungen",
+    "new": "Neue Zuweisung",
+    "empty": "Noch keine Zuweisungen.",
+    "columns": {
+      "role": "Rolle",
+      "holder": "Inhaber",
+      "worlds": "Welten",
+      "actions": "Aktionen"
+    },
+    "role": "Rolle",
+    "pickRole": "Rolle wählen",
+    "holderKind": "Inhaber",
+    "kindUser": "Nutzer",
+    "kindGroup": "Gruppe",
+    "kindBadge": {
+      "user": "Nutzer",
+      "group": "Gruppe"
+    },
+    "userSearch": "Nutzer suchen",
+    "pickGroup": "Gruppe wählen",
+    "add": "Zuweisen",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "editWorlds": "Welten ändern",
+    "remove": "Entfernen",
+    "confirmRemove": "Die Rolle „{role}“ von „{holder}“ entfernen?",
+    "saveError": "Die Zuweisung konnte nicht gespeichert werden.",
+    "removeError": "Die Zuweisung konnte nicht entfernt werden.",
+    "roleRequired": "Wähle eine Rolle.",
+    "holderRequired": "Wähle einen Nutzer oder eine Gruppe.",
+    "matched": "aktuell {count} Welten"
+  },
+  "scope": {
+    "legend": "Welten",
+    "allWorlds": "Alle Welten (auch später angelegte)",
+    "worlds": "Welten wählen",
+    "patterns": "Namensmuster",
+    "patternPlaceholder": "daily-*",
+    "addPattern": "Muster hinzufügen",
+    "removePattern": "Muster {pattern} entfernen",
+    "patternHint": "* steht für beliebig viele Zeichen, ? für genau ein Zeichen. Später angelegte Welten mit passendem Namen sind sofort eingeschlossen.",
+    "previewHeading": "Welten, auf die die Muster jetzt passen",
+    "previewNone": "Noch passt keine Welt.",
+    "required": "Wähle alle Welten, mindestens eine Welt oder ein Namensmuster.",
+    "allWorldsShort": "Alle Welten"
+  },
+  "users": {
+    "roles": "Rollen",
+    "noRoles": "Keine",
+    "sysadmin": "Sysadmin",
+    "access": "Zugriff",
+    "hideAccess": "Zugriff ausblenden",
+    "effective": "Wirksame Berechtigungen",
+    "allWorlds": "alle Welten",
+    "inWorlds": "in {count} Welten",
+    "noPermissions": "Keine Admin-Berechtigungen.",
+    "groups": "Gruppen",
+    "noGroups": "Keine",
+    "manageRoles": "Rollen verwalten",
+    "loadError": "Der Zugriff dieses Nutzers konnte nicht geladen werden.",
+    "signIn": "Anmeldung",
+    "noLogins": "Keine verknüpften Anmeldekonten.",
+    "unlink": "Trennen",
+    "confirmUnlink": "Das {provider}-Konto „{name}“ von „{userName}“ trennen? Die Sitzungen werden beendet.",
+    "unlinkError": "Das Konto konnte nicht getrennt werden.",
+    "noLoginLeft": "„{userName}“ kann sich nicht mehr anmelden: Es gibt kein Passwort und kein anderes verknüpftes Konto mehr.",
+    "endSessions": "Alle Sitzungen beenden",
+    "confirmEndSessions": "Alle Sitzungen von „{userName}“ beenden?",
+    "sessionsEnded": "Alle Sitzungen von „{userName}“ sind beendet.",
+    "endSessionsError": "Die Sitzungen konnten nicht beendet werden.",
+    "premiumYes": "Premium",
+    "premiumNo": "Nein"
+  }
+}

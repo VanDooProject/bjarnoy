@@ -18,6 +18,19 @@ import type {
   ActivitySummaryResponse,
   AdjustGarrisonRequest,
   AdminArmyResponse,
+  AdminExternalLoginResponse,
+  AdminGroupMemberResponse,
+  AdminGroupResponse,
+  AdminPermissionInfo,
+  AdminRoleAssignmentResponse,
+  AdminRoleResponse,
+  AdminUnlinkResponse,
+  AdminUserPermissionsResponse,
+  CreateRoleAssignmentRequest,
+  SaveGroupRequest,
+  SaveRoleRequest,
+  UpdateRoleAssignmentRequest,
+  WorldPatternPreviewEntry,
   AdminEditArmyRequest,
   AdminSettlementLayoutResponse,
   AdminUserActivityDetailResponse,
@@ -374,6 +387,54 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ code }),
     }),
+  adminGetUserPermissions: (userId: string) =>
+    request<AdminUserPermissionsResponse>(`/admin/users/${encodeURIComponent(userId)}/permissions`),
+  adminListUserExternalLogins: (userId: string) =>
+    request<AdminExternalLoginResponse[]>(`/admin/users/${encodeURIComponent(userId)}/external-logins`),
+  adminUnlinkUserExternalLogin: (userId: string, provider: string) =>
+    request<AdminUnlinkResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/external-logins/${encodeURIComponent(provider)}`,
+      { method: 'DELETE' },
+    ),
+  adminRevokeUserSessions: (userId: string) =>
+    request<void>(`/admin/users/${encodeURIComponent(userId)}/sessions/revoke`, { method: 'POST' }),
+  adminListPermissions: () => request<AdminPermissionInfo[]>('/admin/permissions'),
+  adminListRoles: () => request<AdminRoleResponse[]>('/admin/roles'),
+  adminCreateRole: (body: SaveRoleRequest) =>
+    request<AdminRoleResponse>('/admin/roles', { method: 'POST', body: JSON.stringify(body) }),
+  adminUpdateRole: (roleId: string, body: SaveRoleRequest) =>
+    request<AdminRoleResponse>(`/admin/roles/${roleId}`, { method: 'PUT', body: JSON.stringify(body) }),
+  adminDeleteRole: (roleId: string) => request<void>(`/admin/roles/${roleId}`, { method: 'DELETE' }),
+  adminListGroups: () => request<AdminGroupResponse[]>('/admin/groups'),
+  adminCreateGroup: (body: SaveGroupRequest) =>
+    request<AdminGroupResponse>('/admin/groups', { method: 'POST', body: JSON.stringify(body) }),
+  adminUpdateGroup: (groupId: string, body: SaveGroupRequest) =>
+    request<AdminGroupResponse>(`/admin/groups/${groupId}`, { method: 'PUT', body: JSON.stringify(body) }),
+  adminDeleteGroup: (groupId: string) => request<void>(`/admin/groups/${groupId}`, { method: 'DELETE' }),
+  adminListGroupMembers: (groupId: string) =>
+    request<AdminGroupMemberResponse[]>(`/admin/groups/${groupId}/members`),
+  adminAddGroupMember: (groupId: string, userId: string) =>
+    request<AdminGroupMemberResponse>(`/admin/groups/${groupId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    }),
+  adminRemoveGroupMember: (groupId: string, userId: string) =>
+    request<void>(`/admin/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
+  adminListRoleAssignments: () => request<AdminRoleAssignmentResponse[]>('/admin/role-assignments'),
+  adminPreviewWorldPatterns: (patterns: string[], signal?: AbortSignal) =>
+    request<WorldPatternPreviewEntry[]>(
+      `/admin/role-assignments/preview?${patterns.map((p) => `pattern=${encodeURIComponent(p)}`).join('&')}`,
+      { signal },
+    ),
+  adminCreateRoleAssignment: (body: CreateRoleAssignmentRequest) =>
+    request<AdminRoleAssignmentResponse>('/admin/role-assignments', { method: 'POST', body: JSON.stringify(body) }),
+  adminUpdateRoleAssignment: (assignmentId: string, body: UpdateRoleAssignmentRequest) =>
+    request<AdminRoleAssignmentResponse>(`/admin/role-assignments/${assignmentId}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  adminDeleteRoleAssignment: (assignmentId: string) =>
+    request<void>(`/admin/role-assignments/${assignmentId}`, { method: 'DELETE' }),
   adminResetUserTwoFactor: (userId: string) =>
     request<void>(`/admin/users/${encodeURIComponent(userId)}/two-factor/reset`, { method: 'POST' }),
   // World creation is admin-only (POST /api/v1/admin/worlds — see

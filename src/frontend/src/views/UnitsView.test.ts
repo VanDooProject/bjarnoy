@@ -55,7 +55,7 @@ beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
   useUnitCatalogueStore().definitions = catalogue;
-  useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+  useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
 });
 
 describe('UnitsView', () => {

@@ -47,7 +47,7 @@ function i18nFor(locale: 'en' | 'de') {
 const mounted: VueWrapper[] = [];
 function mountPage(locale: 'en' | 'de', asAdmin = false) {
   setActivePinia(createPinia());
-  if (asAdmin) useAuthStore().user = { role: 'admin' } as unknown as UserResponse;
+  if (asAdmin) useAuthStore().user = { permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } } as unknown as UserResponse;
   useDocsAdminNotes().setEnabled(asAdmin);
   const wrapper = mount(LandMovementView, {
     global: {

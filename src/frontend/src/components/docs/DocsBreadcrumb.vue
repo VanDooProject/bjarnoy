@@ -19,7 +19,7 @@ const root = ref<HTMLElement | null>(null);
 
 // Admin-only pages are left out of both menus for everyone else.
 const auth = useAuthStore();
-const groups = () => visibleDocsGroups(auth.isAdmin);
+const groups = () => visibleDocsGroups(auth.hasAdminAccess);
 const group = () => (props.page ? groups().find((g) => g.pages.some((p) => p.id === props.page!.id)) : undefined);
 
 function items(menu: MenuId): HTMLElement[] {

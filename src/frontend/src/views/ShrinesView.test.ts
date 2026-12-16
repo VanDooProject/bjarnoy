@@ -36,7 +36,7 @@ describe('ShrinesView', () => {
     localStorage.clear();
     setActivePinia(createPinia());
     useBuildingCatalogueStore().definitions = catalogue.data as BuildingDefinitionResponse[];
-    useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
     useDocsAdminNotes().setEnabled(false);
   });
 

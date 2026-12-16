@@ -25,7 +25,7 @@ describe('useQuickUpgradeInput', () => {
 
   beforeEach(async () => {
     setActivePinia(createPinia());
-    useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+    useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: true } as never;
     ringOpen.value = false;
     inSettlement.value = true;
     settlementId.value = 's1';

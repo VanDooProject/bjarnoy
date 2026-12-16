@@ -117,7 +117,6 @@ onBeforeUnmount(cancelPending);
       >
         <strong>{{ user.userName }}</strong>
         <span v-if="user.kind === 'anonymous'" class="badge">{{ $t('adminApiKeys.lookup.noAccount') }}</span>
-        <span v-else class="role">({{ user.role }})</span>
         <span v-if="user.kind === 'anonymous'" class="via">
           {{ $t('adminApiKeys.lookup.settlementIn', { settlement: user.settlementName ?? '', world: user.worldName ?? '' }) }}
         </span>
@@ -174,7 +173,6 @@ onBeforeUnmount(cancelPending);
   font-size: 12px;
   color: var(--muted);
 }
-.role,
 .via {
   color: var(--muted);
   font-size: 12px;

@@ -15,7 +15,7 @@ import { useAuthStore } from '../stores/auth';
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const auth = useAuthStore();
-const groups = computed(() => visibleDocsGroups(auth.isAdmin));
+const groups = computed(() => visibleDocsGroups(auth.hasAdminAccess));
 
 // The page scrolls inside its own container, where the browser's hash scrolling does not reach: `/docs#group-island`
 // (the breadcrumb's group menu) scrolls to that group's section here, on arrival and when the hash changes.

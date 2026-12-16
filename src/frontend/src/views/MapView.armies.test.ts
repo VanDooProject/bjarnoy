@@ -110,7 +110,7 @@ describe('MapView army markers', () => {
   }
 
   function seedWorld() {
-    useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+    useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: true } as never;
     const world = useWorldStore();
     world.selectedSettlementId = 's1';
     world.hud.buildings = [];

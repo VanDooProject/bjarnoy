@@ -1,6 +1,10 @@
 import { defineStore } from 'pinia';
 import { api, ApiError } from '../api/client';
 import type { AdminWorldResponse } from '../api/types';
+import { useAuthStore } from './auth';
+
+/** What the world picker needs of a world. */
+export type AdminWorldOption = Pick<AdminWorldResponse, 'id' | 'name'>;
 
 const SELECTED_WORLD_KEY = 'bjarnoy.admin.selectedWorldId';
 
@@ -12,7 +16,7 @@ const SELECTED_WORLD_KEY = 'bjarnoy.admin.selectedWorldId';
 // same way stores/auth.ts persists its refresh token.
 export const useAdminWorldStore = defineStore('adminWorld', {
   state: () => ({
-    worlds: [] as AdminWorldResponse[],
+    worlds: [] as AdminWorldOption[],
     selectedWorldId: localStorage.getItem(SELECTED_WORLD_KEY),
     loading: false,
     error: null as string | null,
@@ -22,7 +26,9 @@ export const useAdminWorldStore = defineStore('adminWorld', {
       this.loading = true;
       this.error = null;
       try {
-        this.worlds = await api.adminListWorlds();
+        // The admin world list needs `admin.worlds` (and shows a world-limited holder just their worlds); an account that
+        // holds only a world-scoped permission of another area (settlements, armies) picks from the public list.
+        this.worlds = useAuthStore().can('admin.worlds') ? await api.adminListWorlds() : await api.listWorlds();
       } catch (err) {
         this.error = err instanceof ApiError ? err.message : 'Could not load worlds.';
         return;

@@ -58,7 +58,7 @@ function ownProfileAuth() {
   auth.user = {
     id: 'user-1',
     userName: 'ragnar',
-    role: 'player',
+    permissions: {}, adminWorldIds: {},
     status: 'active',
     displayName: null,
     isPremium: false,
@@ -113,7 +113,7 @@ describe('ProfileModal', () => {
     auth.user = {
       id: 'user-2',
       userName: 'floki',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,
@@ -138,7 +138,7 @@ describe('ProfileModal', () => {
     auth.user = {
       id: 'user-2',
       userName: 'floki',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,

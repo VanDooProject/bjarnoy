@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { api } from '../../api/client';
+import { useAuthStore } from '../../stores/auth';
 import UserLookupInput from './UserLookupInput.vue';
 import type {
   AdminUserLookupResponse,
@@ -23,7 +25,6 @@ import type { MessageSchema } from '../../i18n/schema';
 export interface ScopeEditorOwner {
   id: string;
   userName: string;
-  role: string;
 }
 
 /**
@@ -104,8 +105,66 @@ const form = reactive({
   autoRenewMinutes: props.initial.autoRenewMinutes ?? null,
 });
 
-// Admin features need an admin owner who can act: an anonymous account has no admin rights.
-const ownerIsAdmin = computed(() => form.owner.role.toLowerCase() === 'admin' && form.ownerCanAct);
+const auth = useAuthStore();
+
+// A key's admin features are only as wide as the acting owner's permissions (docs/tech/admin-permissions.md): the rows
+// offer what the owner holds. The viewer's own permissions come from the session, anyone else's from the server.
+const ownerAccess = ref<Record<string, ApiKeyAccess>>({});
+const ownerIsSysadmin = ref(false);
+let ownerLoad = 0;
+
+function maxAccess(a: ApiKeyAccess, b: ApiKeyAccess): ApiKeyAccess {
+  const rank = { None: 0, Read: 1, ReadWrite: 2 } as const;
+  return rank[a] >= rank[b] ? a : b;
+}
+
+async function loadOwnerPermissions(ownerId: string) {
+  const load = ++ownerLoad;
+  let access: Record<string, ApiKeyAccess> = {};
+  let sysadmin = false;
+  if (ownerId === auth.user?.id) {
+    access = { ...auth.user.permissions };
+  } else {
+    try {
+      const response = await api.adminGetUserPermissions(ownerId);
+      sysadmin = response.isSysadmin;
+      for (const entry of response.permissions) {
+        let level: ApiKeyAccess = entry.allWorlds ?? 'None';
+        for (const world of entry.worlds) level = maxAccess(level, world.access);
+        access[entry.id] = level;
+      }
+    } catch {
+      access = {};
+    }
+  }
+  if (load !== ownerLoad) return;
+  ownerAccess.value = access;
+  ownerIsSysadmin.value = sysadmin;
+  clampFeatures();
+}
+
+// A grant above what the owner holds would be refused on submit: bring it down instead of leaving it hidden.
+function clampFeatures() {
+  for (const feature of props.features) {
+    if (ownerAllows(feature.id, accessOf(feature.id))) continue;
+    form.features[feature.id] = ownerAllows(feature.id, 'Read') ? 'Read' : 'None';
+  }
+}
+
+/** Whether the owner may be given `level` on `featureId`; only admin features are limited by the owner. */
+function ownerAllows(featureId: string, level: ApiKeyAccess): boolean {
+  const feature = props.features.find((f) => f.id === featureId);
+  if (!feature?.admin) return true;
+  if (!form.ownerCanAct) return level === 'None';
+  if (level === 'None' || ownerIsSysadmin.value) return true;
+  const held = ownerAccess.value[featureId] ?? 'None';
+  return held === 'ReadWrite' || (held === 'Read' && level === 'Read');
+}
+
+const ownerHoldsAdmin = computed(() => props.features.some((f) => f.admin && ownerAllows(f.id, 'Read')));
+
+watch(() => form.ownerCanAct, clampFeatures);
+watch(() => form.owner.id, (id) => void loadOwnerPermissions(id), { immediate: true });
 
 function accessOf(id: string): ApiKeyAccess {
   return form.features[id] ?? 'None';
@@ -114,16 +173,6 @@ function accessOf(id: string): ApiKeyAccess {
 function setAccess(id: string, level: ApiKeyAccess) {
   form.features[id] = level;
 }
-
-// Admin features only make sense for an admin owner (the backend rejects the
-// rest): switching to a non-admin owner drops any admin grant instead of
-// leaving a hidden one that would fail on submit.
-watch(ownerIsAdmin, (isAdmin) => {
-  if (isAdmin) return;
-  for (const feature of props.features) {
-    if (feature.admin) form.features[feature.id] = 'None';
-  }
-});
 
 function anonymousKey(a: ScopeEditorAnonymous): string {
   return a.id ?? a.settlementId ?? a.label;
@@ -147,7 +196,7 @@ function pickOwner(user: AdminUserLookupResponse) {
     form.ownerCanAct = false;
     return;
   }
-  form.owner = { id: user.userId as string, userName: user.userName, role: user.role as string };
+  form.owner = { id: user.userId as string, userName: user.userName };
   // The owner is already an account of the key: it never also sits in the extra list.
   form.additional = form.additional.filter((a) => a.id !== user.userId);
 }
@@ -159,7 +208,7 @@ function addAccount(user: AdminUserLookupResponse) {
   }
   const id = user.userId as string;
   if (id === form.owner.id || form.additional.some((a) => a.id === id)) return;
-  form.additional.push({ id, userName: user.userName, role: user.role as string });
+  form.additional.push({ id, userName: user.userName });
 }
 
 function removeAccount(id: string) {
@@ -271,7 +320,7 @@ function submit() {
       <legend>{{ form.ownerCanAct ? $t('adminApiKeys.editor.owner') : $t('adminApiKeys.editor.ownerSponsor') }}</legend>
       <p class="owner-current" data-testid="editor-owner">
         {{ form.owner.userName }}
-        <span v-if="ownerIsAdmin" class="badge">{{ $t('adminApiKeys.editor.adminBadge') }}</span>
+        <span v-if="ownerHoldsAdmin" class="badge">{{ $t('adminApiKeys.editor.adminBadge') }}</span>
       </p>
       <div class="owner-search">
         <UserLookupInput
@@ -291,7 +340,6 @@ function submit() {
       <ul v-if="form.additional.length > 0" class="chips" data-testid="editor-accounts">
         <li v-for="account in form.additional" :key="account.id" class="chip">
           {{ account.userName }}
-          <span v-if="account.role.toLowerCase() === 'admin'" class="badge">{{ $t('adminApiKeys.editor.adminBadge') }}</span>
           <button
             type="button"
             :aria-label="$t('adminApiKeys.editor.removeAccount', { name: account.userName })"
@@ -356,7 +404,7 @@ function submit() {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="feature in features" :key="feature.id" :class="{ disabled: feature.admin && !ownerIsAdmin }">
+          <tr v-for="feature in features" :key="feature.id" :class="{ disabled: feature.admin && !ownerAllows(feature.id, 'Read') }">
             <td>
               <code>{{ feature.id }}</code>
               <span v-if="feature.worldScoped" class="badge">{{ $t('adminApiKeys.editor.worldScoped') }}</span>
@@ -367,7 +415,7 @@ function submit() {
                 type="radio"
                 :name="`feature-${feature.id}`"
                 :checked="accessOf(feature.id) === level"
-                :disabled="feature.admin && !ownerIsAdmin"
+                :disabled="!ownerAllows(feature.id, level)"
                 :data-testid="`feature-${feature.id}-${level}`"
                 @change="setAccess(feature.id, level)"
               />

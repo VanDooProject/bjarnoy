@@ -1,0 +1,192 @@
+{
+  "title": "Roles and groups",
+  "loading": "Loading roles…",
+  "loadError": "Could not load roles and groups.",
+  "scopeNote": "A role's permissions that are not limited by world only apply from an assignment for all worlds.",
+  "access": {
+    "None": "None",
+    "Read": "Read",
+    "ReadWrite": "Read and write"
+  },
+  "worldScoped": "per world",
+  "permissions": {
+    "admin_worlds": {
+      "name": "Worlds",
+      "hint": "Create and edit worlds, see hidden worlds, leaderboard history"
+    },
+    "admin_settlements": {
+      "name": "Settlements",
+      "hint": "Search settlements, grant resources, edit layouts and garrisons"
+    },
+    "admin_armies": {
+      "name": "Armies",
+      "hint": "List and edit armies"
+    },
+    "admin_users": {
+      "name": "Users",
+      "hint": "List and look up users, edit display names"
+    },
+    "admin_users_moderation": {
+      "name": "User moderation",
+      "hint": "Lock, unlock, ban and unban accounts"
+    },
+    "admin_users_entitlements": {
+      "name": "User entitlements",
+      "hint": "Premium, extra queue slots and renown"
+    },
+    "admin_users_security": {
+      "name": "User security",
+      "hint": "Reset two-factor, unlink sign-in accounts, end sessions"
+    },
+    "admin_reports": {
+      "name": "Reports",
+      "hint": "Chat and profile reports"
+    },
+    "admin_activity": {
+      "name": "Activity",
+      "hint": "Activity summaries and sessions"
+    },
+    "admin_apikeys": {
+      "name": "API keys",
+      "hint": "Create, approve and revoke API keys"
+    },
+    "admin_roles": {
+      "name": "Roles",
+      "hint": "Edit roles, groups and assignments"
+    }
+  },
+  "roles": {
+    "heading": "Roles",
+    "new": "New role",
+    "empty": "No roles yet.",
+    "columns": {
+      "name": "Name",
+      "description": "Description",
+      "permissions": "Permissions",
+      "assignments": "Assignments",
+      "actions": "Actions"
+    },
+    "noPermissions": "None",
+    "system": "System role",
+    "systemLocked": "The Sysadmin role holds every permission, also ones added later. It cannot be changed or deleted.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "view": "View",
+    "confirmDelete": "Delete the role \"{name}\" and its {count} assignments?",
+    "deleteError": "Could not delete the role.",
+    "saveError": "Could not save the role.",
+    "editor": {
+      "newTitle": "New role",
+      "editTitle": "Role \"{name}\"",
+      "name": "Name",
+      "description": "Description",
+      "permission": "Permission",
+      "save": "Save",
+      "cancel": "Cancel",
+      "close": "Close",
+      "nameRequired": "A role needs a name."
+    }
+  },
+  "groups": {
+    "heading": "Groups",
+    "new": "New group",
+    "empty": "No groups yet.",
+    "columns": {
+      "name": "Name",
+      "description": "Description",
+      "members": "Members",
+      "actions": "Actions"
+    },
+    "name": "Name",
+    "description": "Description",
+    "create": "Create",
+    "save": "Save",
+    "cancel": "Cancel",
+    "rename": "Edit",
+    "delete": "Delete",
+    "showMembers": "Members",
+    "hideMembers": "Hide members",
+    "confirmDelete": "Delete the group \"{name}\" with its {count} members and its role assignments?",
+    "deleteError": "Could not delete the group.",
+    "saveError": "Could not save the group.",
+    "nameRequired": "A group needs a name.",
+    "memberSearch": "Add a user by name",
+    "noMembers": "No members yet.",
+    "removeMember": "Remove {name}",
+    "memberError": "Could not change the members."
+  },
+  "assignments": {
+    "heading": "Assignments",
+    "new": "New assignment",
+    "empty": "No assignments yet.",
+    "columns": {
+      "role": "Role",
+      "holder": "Held by",
+      "worlds": "Worlds",
+      "actions": "Actions"
+    },
+    "role": "Role",
+    "pickRole": "Pick a role",
+    "holderKind": "Held by",
+    "kindUser": "User",
+    "kindGroup": "Group",
+    "kindBadge": {
+      "user": "User",
+      "group": "Group"
+    },
+    "userSearch": "Search a user",
+    "pickGroup": "Pick a group",
+    "add": "Assign",
+    "cancel": "Cancel",
+    "save": "Save",
+    "editWorlds": "Edit worlds",
+    "remove": "Remove",
+    "confirmRemove": "Remove the role \"{role}\" from \"{holder}\"?",
+    "saveError": "Could not save the assignment.",
+    "removeError": "Could not remove the assignment.",
+    "roleRequired": "Pick a role.",
+    "holderRequired": "Pick a user or a group.",
+    "matched": "{count} worlds now"
+  },
+  "scope": {
+    "legend": "Worlds",
+    "allWorlds": "All worlds (including worlds created later)",
+    "worlds": "Pick worlds",
+    "patterns": "Name patterns",
+    "patternPlaceholder": "daily-*",
+    "addPattern": "Add pattern",
+    "removePattern": "Remove pattern {pattern}",
+    "patternHint": "* stands for any run of characters, ? for one character. Worlds created later whose name matches are covered at once.",
+    "previewHeading": "Worlds the patterns match now",
+    "previewNone": "No world matches yet.",
+    "required": "Pick all worlds, at least one world or a name pattern.",
+    "allWorldsShort": "All worlds"
+  },
+  "users": {
+    "roles": "Roles",
+    "noRoles": "None",
+    "sysadmin": "Sysadmin",
+    "access": "Access",
+    "hideAccess": "Hide access",
+    "effective": "Effective permissions",
+    "allWorlds": "all worlds",
+    "inWorlds": "in {count} worlds",
+    "noPermissions": "No admin permissions.",
+    "groups": "Groups",
+    "noGroups": "None",
+    "manageRoles": "Manage roles",
+    "loadError": "Could not load the access of this user.",
+    "signIn": "Sign-in",
+    "noLogins": "No linked sign-in accounts.",
+    "unlink": "Unlink",
+    "confirmUnlink": "Unlink the {provider} account \"{name}\" from \"{userName}\"? Their sessions end.",
+    "unlinkError": "Could not unlink the account.",
+    "noLoginLeft": "\"{userName}\" can no longer sign in: no password and no other linked account is left.",
+    "endSessions": "End all sessions",
+    "confirmEndSessions": "End all sessions of \"{userName}\"?",
+    "sessionsEnded": "All sessions of \"{userName}\" are ended.",
+    "endSessionsError": "Could not end the sessions.",
+    "premiumYes": "Premium",
+    "premiumNo": "No"
+  }
+}

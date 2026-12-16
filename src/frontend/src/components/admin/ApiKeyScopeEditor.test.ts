@@ -1,16 +1,27 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ApiKeyScopeEditor from './ApiKeyScopeEditor.vue';
 import type { AdminWorldResponse, ApiKeyFeatureInfo, ApproveApiKeyRequestBody, SaveApiKeyRequest } from '../../api/types';
 import { createTestI18n } from '../../test/i18n';
 import adminApiKeys from '../../i18n/locales/en/adminApiKeys.json';
 
-const { adminLookupUsers } = vi.hoisted(() => ({ adminLookupUsers: vi.fn() }));
+const { adminLookupUsers, adminGetUserPermissions } = vi.hoisted(() => ({
+  adminLookupUsers: vi.fn(),
+  adminGetUserPermissions: vi.fn(),
+}));
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, api: { adminLookupUsers } };
+  return { ...actual, api: { adminLookupUsers, adminGetUserPermissions } };
 });
+
+/** The effective permissions the server reports for an account: the key editor offers admin rows from these. */
+function permissionsOf(userId: string) {
+  return userId === 'a1'
+    ? { isSysadmin: false, permissions: [{ id: 'admin.users', allWorlds: 'Read', worlds: [] }], groups: [] }
+    : { isSysadmin: false, permissions: [], groups: [] };
+}
 
 // Real timers here: Vue drops click events stamped earlier than a handler's (fake-clock) attach time.
 const sleep = async (ms: number) => {
@@ -29,7 +40,7 @@ const worlds = [
   { id: 'w1', name: 'Midgard' },
   { id: 'w2', name: 'Asgard' },
 ] as AdminWorldResponse[];
-const admin = { id: 'a1', userName: 'boss', role: 'admin' };
+const admin = { id: 'a1', userName: 'boss' };
 
 function mountEditor(mode: 'key' | 'approve', initial: Record<string, unknown> = {}) {
   return mount(ApiKeyScopeEditor, {
@@ -38,7 +49,11 @@ function mountEditor(mode: 'key' | 'approve', initial: Record<string, unknown> =
   });
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  setActivePinia(createPinia());
+  vi.clearAllMocks();
+  adminGetUserPermissions.mockImplementation(async (id: string) => permissionsOf(id));
+});
 
 describe('ApiKeyScopeEditor', () => {
   it('emits a SaveApiKeyRequest with only granted features and the picked worlds', async () => {
@@ -108,20 +123,24 @@ describe('ApiKeyScopeEditor', () => {
     } satisfies ApproveApiKeyRequestBody);
   });
 
-  it('enables admin rows only for an admin owner and drops them when the owner changes', async () => {
+  it('offers admin rows only up to the owner\'s permissions and drops them when the owner changes', async () => {
     vi.useFakeTimers();
     adminLookupUsers.mockResolvedValue([
-      { kind: 'user', settlementId: null, settlementName: null, userId: 'p1', userName: 'player', displayName: null, role: 'player', status: 'active', via: 'jarl', matchedName: 'Ragnvald', worldName: 'Midgard' },
+      { kind: 'user', settlementId: null, settlementName: null, userId: 'p1', userName: 'player', displayName: null, status: 'active', via: 'jarl', matchedName: 'Ragnvald', worldName: 'Midgard' },
     ]);
     const wrapper = mountEditor('key', { name: 'k', features: { 'admin.users': 'Read' } });
     const row = '[data-testid="feature-admin.users-Read"]';
+    await flushPromises();
     expect((wrapper.get(row).element as HTMLInputElement).disabled).toBe(false);
+    // The owner holds read only: the write level is not offered.
+    expect((wrapper.get('[data-testid="feature-admin.users-ReadWrite"]').element as HTMLInputElement).disabled).toBe(true);
 
     await wrapper.get('[data-testid="editor-owner-input"]').setValue('ragn');
     await vi.advanceTimersByTimeAsync(300);
     await flushPromises();
     await wrapper.get('[data-testid="editor-owner-pick-p1"]').trigger('mousedown');
     vi.useRealTimers();
+    await flushPromises();
 
     expect((wrapper.get(row).element as HTMLInputElement).disabled).toBe(true);
     await wrapper.get('[data-testid="feature-chat-Read"]').setValue(true);
@@ -133,8 +152,8 @@ describe('ApiKeyScopeEditor', () => {
 
   it('adds and removes further accounts, never lists the owner there, and submits their ids', async () => {
     adminLookupUsers.mockResolvedValue([
-      { kind: 'user', settlementId: null, settlementName: null, userId: 'p1', userName: 'player', displayName: null, role: 'player', status: 'active', via: 'user', matchedName: null, worldName: null },
-      { kind: 'user', settlementId: null, settlementName: null, userId: 'p2', userName: 'ally', displayName: null, role: 'player', status: 'active', via: 'user', matchedName: null, worldName: null },
+      { kind: 'user', settlementId: null, settlementName: null, userId: 'p1', userName: 'player', displayName: null, status: 'active', via: 'user', matchedName: null, worldName: null },
+      { kind: 'user', settlementId: null, settlementName: null, userId: 'p2', userName: 'ally', displayName: null, status: 'active', via: 'user', matchedName: null, worldName: null },
     ]);
     const wrapper = mountEditor('key', { name: 'k', features: { chat: 'Read' } });
 
@@ -155,12 +174,12 @@ describe('ApiKeyScopeEditor', () => {
   it('drops an account from the further list when it becomes the owner', async () => {
     vi.useFakeTimers();
     adminLookupUsers.mockResolvedValue([
-      { kind: 'user', settlementId: null, settlementName: null, userId: 'p2', userName: 'ally', displayName: null, role: 'player', status: 'active', via: 'user', matchedName: null, worldName: null },
+      { kind: 'user', settlementId: null, settlementName: null, userId: 'p2', userName: 'ally', displayName: null, status: 'active', via: 'user', matchedName: null, worldName: null },
     ]);
     const wrapper = mountEditor('key', {
       name: 'k',
       features: { chat: 'Read' },
-      additionalAccounts: [{ id: 'p2', userName: 'ally', role: 'player' }],
+      additionalAccounts: [{ id: 'p2', userName: 'ally' }],
     });
     // The extra account is excluded from its own picker, so make it the owner through the owner picker.
     await wrapper.get('[data-testid="editor-owner-input"]').setValue('ally');
@@ -177,10 +196,11 @@ describe('ApiKeyScopeEditor', () => {
 
   it('adds a player without an account, makes the owner a sponsor and turns admin features off', async () => {
     adminLookupUsers.mockResolvedValue([
-      { kind: 'anonymous', userId: null, userName: 'Jarl-aae5', displayName: null, role: null, status: null, via: 'jarl', matchedName: 'Jarl-aae5', worldName: 'Midgard', settlementId: 's1', settlementName: 'Hedeby' },
+      { kind: 'anonymous', userId: null, userName: 'Jarl-aae5', displayName: null, status: null, via: 'jarl', matchedName: 'Jarl-aae5', worldName: 'Midgard', settlementId: 's1', settlementName: 'Hedeby' },
     ]);
     const wrapper = mountEditor('key', { name: 'k', features: { chat: 'Read', 'admin.users': 'Read' } });
     const row = '[data-testid="feature-admin.users-Read"]';
+    await flushPromises();
     expect((wrapper.get(row).element as HTMLInputElement).disabled).toBe(false);
 
     await wrapper.get('[data-testid="editor-owner-input"]').setValue('aae5');

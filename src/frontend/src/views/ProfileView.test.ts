@@ -72,7 +72,7 @@ function ownProfileAuth() {
   auth.user = {
     id: 'user-1',
     userName: 'ragnar',
-    role: 'player',
+    permissions: {}, adminWorldIds: {},
     status: 'active',
     displayName: null,
     isPremium: false,
@@ -89,7 +89,7 @@ describe('ProfileView', () => {
     useAuthStore().user = {
       id: 'user-1',
       userName: 'ragnar',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,
@@ -109,7 +109,7 @@ describe('ProfileView', () => {
     routeQuery.profile = 'floki';
     getProfileByName.mockResolvedValue(profile({ id: 'user-2', userName: 'floki' }));
     openDirectConversation.mockRejectedValue(new Error('offline'));
-    useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'user-1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     const wrapper = mountProfileView();
     await flushPromises();
     await wrapper.get('[data-testid="profile-message"]').trigger('click');
@@ -153,7 +153,7 @@ describe('ProfileView', () => {
     auth.user = {
       id: 'user-1',
       userName: 'ragnar',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,
@@ -185,7 +185,7 @@ describe('ProfileView', () => {
     auth.user = {
       id: 'user-2',
       userName: 'floki',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,

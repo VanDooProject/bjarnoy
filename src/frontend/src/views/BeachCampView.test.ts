@@ -37,7 +37,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   useBuildingCatalogueStore().definitions = buildingCatalogue.data as BuildingDefinitionResponse[];
   useUnitCatalogueStore().definitions = unitCatalogue.data as UnitDefinitionResponse[];
-  useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+  useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
 });
 
 describe('BeachCampView', () => {
