@@ -27,7 +27,7 @@ public class V3WaterTests
         public Terrain TerrainAt(HexCoord c) => Land.GetValueOrDefault(c, Terrain.Sea);
     }
 
-    private static Run Generate(Scenario s)
+    private static Run Generate(Scenario s, V3Params? p = null)
     {
         var tiles = s.Tiles.Select(t => new HexCoord(t[0].GetInt32(), t[1].GetInt32())).ToList();
         var land = new Dictionary<HexCoord, Terrain>();
@@ -44,7 +44,7 @@ public class V3WaterTests
             r[6].GetInt32(),
             Enum.Parse<PeakSpringTier>(r[7].GetString()!, ignoreCase: true))).ToList();
         var gorges = s.Gorges.Select(g => new PeakGorge(new HexCoord(g[0], g[1]), g[2], g[3])).ToList();
-        var water = V3Water.Generate(tiles, c => land.GetValueOrDefault(c, Terrain.Sea), springs, gorges, s.Seed);
+        var water = V3Water.Generate(tiles, c => land.GetValueOrDefault(c, Terrain.Sea), springs, gorges, s.Seed, p ?? V3Params.Default);
         return new Run(s, water, land);
     }
 
@@ -222,6 +222,79 @@ public class V3WaterTests
             Assert.True(kind is not null, $"{scenario.Name}: confluence {t.Coord} is not drawable.");
             Assert.Equal(IsRiver(a) != IsRiver(b), t.Width == RiverWidth.RiverStream);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void A_stream_widens_on_the_first_straight_tile_below_its_mountain_stretch_and_StreamWidenAfter_tiles_from_the_spring(Scenario scenario)
+    {
+        var run = Generate(scenario);
+        var gorges = scenario.Gorges.Select(g => new HexCoord(g[0], g[1])).ToHashSet();
+        var rivers = run.Water.Rivers.ToDictionary(t => t.Coord);
+        bool Mountainy(HexCoord c)
+        {
+            if (gorges.Contains(c) || run.TerrainAt(c) == Terrain.Mountain)
+            {
+                return true;
+            }
+
+            for (var d = 0; d < 6; d++)
+            {
+                if (run.TerrainAt(c + HexCoord.Directions[d]) == Terrain.Mountain)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        var springs = run.Water.Rivers.Where(t => t.Shape == RiverTileShape.Spring).ToList();
+        Assert.NotEmpty(springs);
+        foreach (var spring in springs)
+        {
+            var tiles = new List<RiverTile>();
+            var cur = spring;
+            while (cur.Width == RiverWidth.Stream)
+            {
+                tiles.Add(cur);
+                if (cur.OutDirection is not { } o || !rivers.TryGetValue(cur.Coord + HexCoord.Directions[(int)o], out var next))
+                {
+                    break;
+                }
+
+                cur = next;
+            }
+
+            var lastMountainy = -1;
+            for (var k = 0; k < tiles.Count; k++)
+            {
+                if (Mountainy(tiles[k].Coord))
+                {
+                    lastMountainy = k;
+                }
+            }
+
+            for (var k = Math.Max(V3Params.Default.StreamWidenAfter, lastMountainy + 1); k < tiles.Count; k++)
+            {
+                Assert.True(tiles[k].Shape != RiverTileShape.Straight, $"{scenario.Name}: stream tile #{k} {tiles[k].Coord} should have widened.");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void The_length_rule_never_makes_more_streams(Scenario scenario)
+    {
+        int Streams(V3Params p) => Generate(scenario, p).Water.Rivers.Count(t => t.Width == RiverWidth.Stream);
+        Assert.True(Streams(V3Params.Default) <= Streams(V3Params.Default with { StreamWidenAfter = 1000 }));
+    }
+
+    [Fact]
+    public void The_length_rule_turns_stream_tiles_into_river_width_on_the_fixture_islands()
+    {
+        int Streams(V3Params p) => Scenarios.Sum(s => Generate(s, p).Water.Rivers.Count(t => t.Width == RiverWidth.Stream));
+        Assert.True(Streams(V3Params.Default) < Streams(V3Params.Default with { StreamWidenAfter = 1000 }));
     }
 
     [Theory]
