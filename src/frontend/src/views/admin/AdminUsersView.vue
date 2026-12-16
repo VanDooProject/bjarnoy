@@ -49,6 +49,10 @@ const drafts = reactive<Record<string, Draft>>({});
 // Renown is kept per player per world: these are the stored totals of the world
 // picked in the admin header's world selector (players without a row are absent = 0).
 const renownByUser = ref<Record<string, number>>({});
+// Renown is per world, so its column header names the world it shows.
+const selectedWorldName = computed(
+  () => adminWorld.worlds.find((world) => world.id === adminWorld.selectedWorldId)?.name ?? '',
+);
 
 function draftFor(user: AdminUserResponse): Draft {
   return {
@@ -288,7 +292,7 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
     <p v-else-if="loadError" class="error">{{ loadError }}</p>
 
     <template v-else>
-      <table class="table">
+      <table class="admin-table">
         <thead>
           <tr>
             <th>{{ $t('adminUsers.columns.userName') }}</th>
@@ -296,7 +300,9 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
             <th>{{ $t('adminRoles.users.roles') }}</th>
             <th>{{ $t('adminUsers.columns.status') }}</th>
             <th>{{ $t('adminUsers.columns.premium') }}</th>
-            <th v-if="canSeeRenown">{{ $t('adminUsers.columns.renown') }}</th>
+            <th v-if="canSeeRenown" data-testid="renown-header">
+              {{ $t('adminUsers.columns.renownInWorld', { world: selectedWorldName }) }}
+            </th>
             <th>{{ $t('adminUsers.columns.extraQueueSlots') }}</th>
             <th>{{ $t('adminUsers.columns.settlements') }}</th>
             <th>{{ $t('adminUsers.columns.created') }}</th>
@@ -334,83 +340,89 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
               </button>
               <template v-else>{{ user.isPremium ? $t('adminRoles.users.premiumYes') : $t('adminRoles.users.premiumNo') }}</template>
             </td>
-            <td v-if="canSeeRenown" class="renown">
-              <input
-                v-model.number="drafts[user.id].renown"
-                type="number"
-                min="0"
-                step="1"
-                class="cell-input renown-input"
-                :aria-label="$t('adminUsers.columns.renown')"
-                @keyup.enter="saveRenown(user)"
-              />
-              <button
-                type="button"
-                class="renown-set"
-                :disabled="drafts[user.id]?.saving"
-                @click="saveRenown(user)"
-              >
-                {{ $t('adminUsers.actions.setRenown') }}
-              </button>
+            <td v-if="canSeeRenown">
+              <div class="cell-controls">
+                <input
+                  v-model.number="drafts[user.id].renown"
+                  type="number"
+                  min="0"
+                  step="1"
+                  class="cell-input renown-input"
+                  :aria-label="$t('adminUsers.columns.renownInWorld', { world: selectedWorldName })"
+                  @keyup.enter="saveRenown(user)"
+                />
+                <button
+                  type="button"
+                  class="renown-set"
+                  :disabled="drafts[user.id]?.saving"
+                  @click="saveRenown(user)"
+                >
+                  {{ $t('adminUsers.actions.setRenown') }}
+                </button>
+              </div>
             </td>
-            <td class="renown">
-              <input
-                v-if="canEntitle"
-                v-model.number="drafts[user.id].extraQueueSlots"
-                type="number"
-                min="0"
-                step="1"
-                class="cell-input extra-queue-slots-input"
-                :aria-label="$t('adminUsers.columns.extraQueueSlots')"
-                @keyup.enter="saveExtraQueueSlots(user)"
-              />
-              <button
-                v-if="canEntitle"
-                type="button"
-                class="extra-queue-slots-set"
-                :disabled="drafts[user.id]?.saving"
-                @click="saveExtraQueueSlots(user)"
-              >
-                {{ $t('adminUsers.actions.setExtraQueueSlots') }}
-              </button>
-              <template v-if="!canEntitle">{{ user.extraQueueSlots }}</template>
+            <td>
+              <div class="cell-controls">
+                <input
+                  v-if="canEntitle"
+                  v-model.number="drafts[user.id].extraQueueSlots"
+                  type="number"
+                  min="0"
+                  step="1"
+                  class="cell-input extra-queue-slots-input"
+                  :aria-label="$t('adminUsers.columns.extraQueueSlots')"
+                  @keyup.enter="saveExtraQueueSlots(user)"
+                />
+                <button
+                  v-if="canEntitle"
+                  type="button"
+                  class="extra-queue-slots-set"
+                  :disabled="drafts[user.id]?.saving"
+                  @click="saveExtraQueueSlots(user)"
+                >
+                  {{ $t('adminUsers.actions.setExtraQueueSlots') }}
+                </button>
+                <template v-if="!canEntitle">{{ user.extraQueueSlots }}</template>
+              </div>
             </td>
             <td>{{ user.settlementCount }}</td>
             <td>{{ d(new Date(user.createdAt), 'short') }}</td>
             <td>{{ user.lastLoginAt ? d(new Date(user.lastLoginAt), 'long') : $t('adminUsers.noLastLogin') }}</td>
-            <td class="actions">
-              <button v-if="canEditName" :disabled="drafts[user.id]?.saving" @click="saveEdit(user)">{{ $t('adminUsers.actions.save') }}</button>
-              <button
-                v-if="canModerate && user.status !== 'active'"
-                :disabled="drafts[user.id]?.saving || isSelf(user)"
-                @click="setStatus(user, 'active')"
-              >
-                {{ $t('adminUsers.actions.unlockUnban') }}
-              </button>
-              <button
-                v-if="canModerate && user.status !== 'locked'"
-                :disabled="drafts[user.id]?.saving || isSelf(user)"
-                :title="isSelf(user) ? $t('adminUsers.cannotLockSelf') : undefined"
-                @click="setStatus(user, 'locked')"
-              >
-                {{ $t('adminUsers.actions.lock') }}
-              </button>
-              <button
-                v-if="canSecure && user.twoFactorEnabled"
-                :disabled="drafts[user.id]?.saving"
-                data-testid="admin-reset-two-factor"
-                @click="resetTwoFactor(user)"
-              >
-                {{ $t('adminUsers.actions.resetTwoFactor') }}
-              </button>
-              <button
-                v-if="canModerate && user.status !== 'banned'"
-                :disabled="drafts[user.id]?.saving || isSelf(user)"
-                :title="isSelf(user) ? $t('adminUsers.cannotBanSelf') : undefined"
-                @click="setStatus(user, 'banned')"
-              >
-                {{ $t('adminUsers.actions.ban') }}
-              </button>
+            <td>
+              <div class="cell-controls">
+                <button v-if="canEditName" :disabled="drafts[user.id]?.saving" @click="saveEdit(user)">{{ $t('adminUsers.actions.save') }}</button>
+                <button
+                  v-if="canModerate && user.status !== 'active'"
+                  :disabled="drafts[user.id]?.saving || isSelf(user)"
+                  @click="setStatus(user, 'active')"
+                >
+                  {{ $t('adminUsers.actions.unlockUnban') }}
+                </button>
+                <button
+                  v-if="canModerate && user.status !== 'locked'"
+                  :disabled="drafts[user.id]?.saving || isSelf(user)"
+                  :title="isSelf(user) ? $t('adminUsers.cannotLockSelf') : undefined"
+                  @click="setStatus(user, 'locked')"
+                >
+                  {{ $t('adminUsers.actions.lock') }}
+                </button>
+                <button
+                  v-if="canSecure && user.twoFactorEnabled"
+                  :disabled="drafts[user.id]?.saving"
+                  data-testid="admin-reset-two-factor"
+                  @click="resetTwoFactor(user)"
+                >
+                  {{ $t('adminUsers.actions.resetTwoFactor') }}
+                </button>
+                <button
+                  v-if="canModerate && user.status !== 'banned'"
+                  :disabled="drafts[user.id]?.saving || isSelf(user)"
+                  :title="isSelf(user) ? $t('adminUsers.cannotBanSelf') : undefined"
+                  @click="setStatus(user, 'banned')"
+                >
+                  {{ $t('adminUsers.actions.ban') }}
+                </button>
+              </div>
             </td>
           </tr>
           <tr v-if="openAccessId === user.id" class="access-row">
@@ -449,29 +461,15 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
   min-width: 0;
   max-width: 320px;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 16px;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
-  vertical-align: middle;
-}
 .cell-input {
   width: 100%;
 }
-.renown {
-  display: flex;
-  gap: 6px;
+/* Wide enough for a ten-digit renown next to the number field's spin buttons. */
+.renown-input {
+  width: 15ch;
 }
-.renown-input,
 .extra-queue-slots-input {
-  width: 110px;
+  width: 8ch;
 }
 .status {
   text-transform: capitalize;
@@ -497,11 +495,6 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
 .status.locked,
 .status.banned {
   color: var(--rival);
-}
-.actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 .pager {
   display: flex;

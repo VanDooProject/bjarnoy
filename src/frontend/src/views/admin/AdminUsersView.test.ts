@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminUsersView from './AdminUsersView.vue';
 import { ApiError } from '../../api/client';
-import type { AdminUserResponse } from '../../api/types';
+import type { AdminUserResponse, AdminWorldResponse } from '../../api/types';
 import { useAdminWorldStore } from '../../stores/adminWorld';
 import { useAuthStore } from '../../stores/auth';
 import { createTestI18n } from '../../test/i18n';
@@ -240,6 +240,17 @@ describe('AdminUsersView renown', () => {
 
     expect(adminSetUserRenown).toHaveBeenCalledWith('player-1', { worldId: 'world-1', renown: 80000 });
     expect((wrapper.find('input.renown-input').element as HTMLInputElement).value).toBe('80000');
+  });
+
+  it('names the selected world in the renown column header', async () => {
+    adminListUsers.mockResolvedValue({ items: [user()], totalCount: 1, page: 1, pageSize: 25 });
+    useAdminWorldStore().worlds = [{ id: 'world-1', name: 'Midgard' }] as AdminWorldResponse[];
+
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="renown-header"]').text()).toBe('Renown in Midgard');
+    expect(wrapper.get('input.renown-input').attributes('aria-label')).toBe('Renown in Midgard');
   });
 
   it('shows 0 for a player without a renown row in the world', async () => {

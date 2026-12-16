@@ -153,10 +153,9 @@ render a blank canvas or leave stale content on screen:
   - Army-vision holes punched into the fog shader (`setArmyVisionSources`,
     settlement-only) need clearing when leaving settlement mode, or they
     persist forever.
-- **`idleDrift`** (world-only ambient camera drift) needs to turn off on
-  switch to settlement, and the switch itself should be its own method
-  (e.g. `setMode()`) rather than routed through `updateOptions()`, so it's
-  provable by inspection that the camera is untouched.
+- **The mode switch** should be its own method (e.g. `setMode()`) rather
+  than routed through `updateOptions()`, so it's provable by inspection that
+  the camera is untouched.
 - **A public zoom accessor.** Nothing currently exposes `camera.zoom`
   outside the class; the debug panel's live-zoom readout and any e2e
   assertion on camera continuity need one.

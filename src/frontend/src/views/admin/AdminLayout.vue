@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
 import { useAdminWorldStore } from '../../stores/adminWorld';
 import { visibleAdminTabs } from '../../lib/adminTabs';
+import './adminTable.css';
 
 // Shared shell for every /admin/* tab (issue #27; #29 and #30 add their own
 // tabs to the same nav). Access itself is enforced by the router's

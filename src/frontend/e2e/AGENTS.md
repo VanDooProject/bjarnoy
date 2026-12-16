@@ -88,7 +88,7 @@ two `requestAnimationFrame`s no longer imply a Pixi render.
    `**/api/v1/auth/refresh` + `**/api/v1/auth/me` in a spec: that block lives
    only in `pages/AdminAuthFixture.ts` (issue #189).
 4. **A selector used in 2+ specs gets extracted.** Raw `.ring-bubble`,
-   `.hex-tooltip`, `polygon[data-hex="q,r"]`, `table.table tbody tr` strings are
+   `.hex-tooltip`, `polygon[data-hex="q,r"]`, `table.admin-table tbody tr` strings are
    the main source of the duplication we are trying to stop. Prefer a
    `data-testid` on the component plus one accessor in shared code.
 5. **Timeouts are the last resort, not the first.** Only override with a
@@ -126,7 +126,7 @@ one-off abstraction inside the spec.
 | `RingMenuComponent` | The radial menu: `bubbles` / `backBubble` / `categoryBubbles` / `childBubbles` / `card`, `action()` / `category()` / `child()`, `hover()` (previews a card), `click()`, `openBuildCategories()` / `openCategory()` (click — hover never navigates), `build(category, building)` (the whole Build → category → building path on an open ring; taps on a phone). |
 | `WorldMapPage` | `/settlement#world`: `open()` (logs in, founds, switches to world mode), `enter()` (only the switch to world mode, for a spec already in the settlement), `box()`, `centre()`, `pointAt(dx, dy)`, `moveTo(point)`, `screenshot()` for the canvas pixel-diff assertions. |
 | `AdminAuthFixture` | The mocked session. Reached as the **`adminAuth` fixture** (`async ({ page, adminAuth })`), then `adminAuth.login()` / `loginAsPlayer(name)`. |
-| `AdminTablePage` | The shared `table.table` list: `table` / `body` / `rows` / `row(text)` / `myRow`. |
+| `AdminTablePage` | A table list, `table.admin-table` by default (the leaderboard passes `table.table`, the settlements page its `settlements-table` test id): `table` / `body` / `headerCells` / `rows` / `row(text)` / `myRow`. |
 | `AdminSettlementsPage` | `/admin/settlements`: `openManagePanel()`, `hex(q, r)`, `hexForm` / `garrisonForm` / `armyEditor` / `grantForm` / `stocks` / `clampNotice`. |
 | `AdminActivityPage` | `/admin/activity`: `mockApi({ buckets, users })`, `finishChartAnimation(pinnedAt)` (Chart.js animates off `Date.now()`), `userRows` / `userRow(name)`, `chartCanvas`, `shell`. |
 | `HudBarComponent` | The HUD bar: `bar`, `resourceBar`, `connectionBanner`, `failPoll()` (a failing background poll). |
