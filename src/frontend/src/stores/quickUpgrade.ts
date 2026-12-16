@@ -56,11 +56,15 @@ export const useQuickUpgradeStore = defineStore('quickUpgrade', {
     },
     /** Shift is held with its own meaning (quick upgrade, ring on Build): not while it carries a Shift+click pick. */
     shiftUpgrades(): boolean {
-      return this.shiftHeld && !this.shiftPick;
+      return this.shiftHeld && !this.shiftPaints;
     },
-    /** Ctrl is held, or Shift while it carries a Shift+click pick: the quick build and the wall painting apply. */
+    /** Shift is held and carries a Shift+click pick of the Palisade (wall painting only: another building in hand ends it). */
+    shiftPaints(): boolean {
+      return this.shiftHeld && this.shiftPick && this.lastBuilt === 'palisade';
+    },
+    /** Ctrl is held, or Shift while it carries a Shift+click pick of the Palisade: the quick build and the wall painting apply. */
     ctrlLike(): boolean {
-      return this.ctrlHeld || (this.shiftHeld && this.shiftPick);
+      return this.ctrlHeld || this.shiftPaints;
     },
     /** A click on an own building upgrades it: the mode is on, or Shift is held (with its own meaning). */
     applies(): boolean {

@@ -143,6 +143,17 @@ describe('quickUpgrade store', () => {
       expect(quick.applies).toBe(true);
     });
 
+    it('the Shift pick is for wall painting only: another building in hand gives Shift its own meaning back', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.setShift(true);
+      quick.pick('palisade', true);
+      expect(quick.quickBuildType).toBe('palisade');
+      quick.rememberBuilt('farm');
+      expect(quick.quickBuildType).toBeNull();
+      expect(quick.applies).toBe(true);
+    });
+
     it('a Ctrl+click pick leaves Shift its own meaning', () => {
       account(true);
       const quick = useQuickUpgradeStore();
