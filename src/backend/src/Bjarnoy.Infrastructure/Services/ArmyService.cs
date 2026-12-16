@@ -2222,9 +2222,8 @@ public sealed class ArmyService(
             && domain.Location is ArmyLocation.InTransit { Movement.IsReturning: false } supportTransit
             && now >= supportTransit.Movement.ArrivesAt)
         {
-            // An army without a home sent to a garrison spot of its own owner folds in there: that spot is its new home (§2a).
-            if (!domain.HasHome
-                && await FindOwnSpotAsync(army, domain.TargetBuildingCoord!.Value, domain.Stacks, domain.TargetSettlementId, cancellationToken).ConfigureAwait(false) is { } ownHost)
+            // An army sent to a garrison spot of its own owner folds in there: that spot is its new home (§2a).
+            if (await FindOwnSpotAsync(army, domain.TargetBuildingCoord!.Value, domain.Stacks, domain.TargetSettlementId, cancellationToken).ConfigureAwait(false) is { } ownHost)
             {
                 await FoldIntoOwnSpotAsync(army, ownHost, domain, supportTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
                 return ArmySettleOutcome.FoldedHome;
@@ -2240,9 +2239,9 @@ public sealed class ArmyService(
             return ArmySettleOutcome.Updated;
         }
 
-        // An army without a home that reaches a garrison spot of its owner on a move order folds in there: that spot is its new
-        // home (docs/design/troop-movement-range.md §2a).
-        if (!domain.HasHome
+        // A land army that reaches a garrison spot of its owner on a move order folds in there: that spot is its new home
+        // (docs/design/troop-movement-range.md §2a). A fleet has its own docking rule below.
+        if (!domain.IsFleet
             && domain.Mission == ArmyMission.Move
             && domain.GatheringId is null
             && domain.Location is ArmyLocation.InTransit { Movement: { IsReturning: false, IsStranded: false } homelessMove }
@@ -3159,15 +3158,22 @@ public sealed class ArmyService(
     /// <summary>
     /// The garrison spot at <paramref name="hex"/> of a settlement the owner of <paramref name="army"/> holds (only of
     /// <paramref name="settlementId"/> when given) that can hold <paramref name="stacks"/>, with that settlement loaded; or
-    /// <see langword="null"/>. Where an army without a home folds in.
+    /// <see langword="null"/>. Where an army folds into a garrison spot of its own owner (a support or a land move that arrives
+    /// there). A cheap indexed pre-filter on the hex runs first, so an arrival elsewhere reads no settlement.
     /// </summary>
     private async Task<(SettlementEntity Settlement, HexCoord Spot)?> FindOwnSpotAsync(
         ArmyEntity army, HexCoord hex, IReadOnlyList<UnitStack> stacks, Guid? settlementId, CancellationToken cancellationToken)
     {
+        var relocation = new GarrisonRelocation(_dbContext);
+        var near = await relocation.SettlementsWithSpotNearAsync(army.WorldId, [army.OwnerId], [hex], cancellationToken).ConfigureAwait(false);
+        var nearIds = near.Select(n => n.SettlementId).Where(id => settlementId is null || id == settlementId).ToList();
+        if (nearIds.Count == 0)
+        {
+            return null;
+        }
+
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
-        var candidates = await new GarrisonRelocation(_dbContext)
-            .OwnerSpotsAsync(army.WorldId, army.OwnerId, sampler.TerrainAt, new Dictionary<Guid, Settlement>(), cancellationToken)
-            .ConfigureAwait(false);
+        var candidates = await relocation.SpotsOfAsync(nearIds, sampler.TerrainAt, cancellationToken).ConfigureAwait(false);
         var match = candidates.FirstOrDefault(c =>
             c.Spot.Coord == hex && (settlementId is null || c.SettlementId == settlementId) && GarrisonRelocation.Fits(c.Spot, stacks));
         if (match is null || await LoadSettlementAsync(match.SettlementId, cancellationToken).ConfigureAwait(false) is not { } settlement)
@@ -3178,7 +3184,7 @@ public sealed class ArmyService(
         return (settlement, hex);
     }
 
-    /// <summary>An army without a home folds into a garrison spot of its owner, which becomes its home: like coming home there.</summary>
+    /// <summary>An army folds into a garrison spot of its owner, which becomes its home: like coming home there.</summary>
     private async Task FoldIntoOwnSpotAsync(
         ArmyEntity armyEntity, (SettlementEntity Settlement, HexCoord Spot) target, Army arrived, DateTimeOffset arrivedAt, DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -3187,7 +3193,7 @@ public sealed class ArmyService(
         await FoldStacksIntoAsync(target.Settlement, target.Spot, armyEntity, rehomed, arrivedAt, now, cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
-            "Army {ArmyId}, which had no home, folded into the garrison spot {Spot} of settlement {SettlementId}: its new home.",
+            "Army {ArmyId} folded into the garrison spot {Spot} of settlement {SettlementId}: its new home.",
             armyEntity.Id, target.Spot, target.Settlement.Id);
     }
 

@@ -1099,9 +1099,10 @@ const isMineTile = computed(
 // the player's own realms, unclaimed ground, open water) reads "Send army here"
 // and opens the picker with the hex as a plain Move target. On a hex of one of
 // the player's own realms the picker sends that realm's troops there as a Move
-// and the troops of the player's other realms as a Support to that realm
-// (`targetRealmId`/`targetBuildingCoord`, see lib/units/sendSources.ts
-// `missionFor`). Always enabled, so opening a ring runs no route search: the
+// and the troops of the player's other realms as a Move to that realm's
+// garrison spot (`targetRealmId`/`targetBuildingCoord`, see
+// lib/units/sendSources.ts `missionFor`); they fold in there and it becomes
+// their home. Always enabled, so opening a ring runs no route search: the
 // send picker it opens lists which armies can go and why the others cannot.
 // Enabled on every viewport — on desktop, starting a draft this way just
 // pre-fills ArmyPanel's existing dispatch form, same as picking a mission tab
@@ -1120,7 +1121,7 @@ function ownRealmAt(tile: Tile): string | null {
 }
 /**
  * What the picker aims at on `tile`: an attack names the owning settlement; a hex of the player's own realm names that realm and
- * the garrison spot a support from another realm joins (the tapped hex when it is a spot, else the realm's centre).
+ * the garrison spot a support from another realm moves into (the tapped hex when it is a spot, else the realm's centre).
  */
 function sendPickerTargetAt(tile: Tile, coord: AxialCoord): SendPickerTarget {
   if (sendMissionAt(tile) === 'attack') return { mission: 'attack', targetSettlementId: tile.ownerId ?? undefined };
