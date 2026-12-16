@@ -1079,7 +1079,7 @@ const ringCategories = computed<RingCategory[]>(() =>
     ? []
     : buildCategories.value.map((c) => ({
         ...c,
-        // Ctrl+click on the Palisade's bubble puts it in hand for wall painting without ordering it (onRingPick).
+        // Ctrl+click or Shift+click on the Palisade's bubble puts it in hand for wall painting without ordering it (onRingPick).
         buildings: c.buildings.map((b) => ({ ...b, holdable: quickUpgrade.available, pickable: quickUpgrade.available && b.id === 'palisade' })),
       })),
 );
@@ -1539,7 +1539,7 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
   ringStartPath.value =
     mode.value === 'settlement' &&
     quickUpgrade.available &&
-    quickUpgrade.shiftHeld &&
+    quickUpgrade.shiftUpgrades &&
     rootActions.value.some((a) => a.id === 'build' && !a.disabled) &&
     buildCategories.value.length
       ? ['build']
@@ -1910,9 +1910,10 @@ function onRingHold(id: string) {
   closeRing();
 }
 
-// Ctrl+click (Cmd on a Mac) on the Palisade's bubble: the Palisade is in hand for wall painting, nothing is ordered, the ring closes.
-function onRingPick(id: string) {
-  quickUpgrade.pick(id as BuildableType);
+// Ctrl+click (Cmd on a Mac) or Shift+click on the Palisade's bubble: the Palisade is in hand for wall painting, nothing is ordered, the
+// ring closes. After a Shift+click, Shift works like Ctrl until it is let go.
+function onRingPick(id: string, viaShift: boolean) {
+  quickUpgrade.pick(id as BuildableType, viaShift);
   closeRing();
 }
 
@@ -2036,12 +2037,12 @@ function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
   return true;
 }
 
-// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl or Shift held, a drag on the map lays a line of wall
+// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held (or Shift after a Shift+click pick), a drag on the map lays a line of wall
 // ghosts instead of panning (the renderer reports the hex under the pointer, `onPaintDrag`; the line runs from the start hex to it in straights); letting go asks for confirmation, and
 // a confirm orders every green hex through `orderBuild`, one after the other.
 
 
-/** The drag paints: premium, Ctrl or Shift held, the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
+/** The drag paints: premium, Ctrl held (or Shift after a Shift+click pick), the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
 const wallPaintArmed = computed(
   () =>
     mode.value === 'settlement' &&

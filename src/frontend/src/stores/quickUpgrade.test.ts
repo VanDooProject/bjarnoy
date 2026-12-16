@@ -116,15 +116,40 @@ describe('quickUpgrade store', () => {
       expect(quick.wallPaintReady).toBe(false);
     });
 
-    it('Shift held arms it like Ctrl (a Shift+click pick, then a Shift+drag)', () => {
+    it('Shift alone never arms it, even with the Palisade in hand', () => {
       account(true);
       const quick = useQuickUpgradeStore();
-      quick.pick('palisade');
-      expect(quick.wallPaintReady).toBe(false);
+      quick.rememberBuilt('palisade');
       quick.setShift(true);
-      expect(quick.wallPaintReady).toBe(true);
-      quick.setShift(false);
       expect(quick.wallPaintReady).toBe(false);
+      expect(quick.quickBuildType).toBeNull();
+      expect(quick.applies).toBe(true);
+    });
+
+    it('after a Shift+click pick Shift works like Ctrl until it is let go', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.setShift(true);
+      quick.pick('palisade', true);
+      expect(quick.wallPaintReady).toBe(true);
+      expect(quick.quickBuildType).toBe('palisade');
+      // Shift carries the pick, not the quick upgrade.
+      expect(quick.applies).toBe(false);
+      expect(quick.shiftUpgrades).toBe(false);
+      quick.setShift(false);
+      quick.setShift(true);
+      expect(quick.wallPaintReady).toBe(false);
+      expect(quick.quickBuildType).toBeNull();
+      expect(quick.applies).toBe(true);
+    });
+
+    it('a Ctrl+click pick leaves Shift its own meaning', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.setShift(true);
+      quick.pick('palisade', false);
+      expect(quick.wallPaintReady).toBe(false);
+      expect(quick.applies).toBe(true);
     });
 
     it('picking the Palisade puts it in hand', () => {

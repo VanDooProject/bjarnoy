@@ -463,13 +463,19 @@ describe('MapView quick build', () => {
       expect(armed()).toBe(false);
     });
 
-    it('is armed with Shift held as with Ctrl (a Shift+click pick, then a Shift+drag)', async () => {
+    it('is armed with Shift only after a Shift+click pick, until Shift is let go', async () => {
       const { quick } = await paintingWorld();
       quick.setCtrl(false);
       quick.setShift(true);
       await flushPromises();
+      expect(armed()).toBe(false);
+      quick.pick('palisade', true);
+      await flushPromises();
       expect(armed()).toBe(true);
       quick.setShift(false);
+      await flushPromises();
+      expect(armed()).toBe(false);
+      quick.setShift(true);
       await flushPromises();
       expect(armed()).toBe(false);
     });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Wall painting's confirm dialog (docs/design/quick-build.md): after a Ctrl+drag or Shift+drag it says how many wall hexes the line has and what they
+// Wall painting's confirm dialog (docs/design/quick-build.md): after a Ctrl+drag (or a Shift+drag after a Shift+click pick) it says how many wall hexes the line has and what they
 // cost together, and asks for the order. Pinned under the line's lowest hex with useMapAnchor, the way BuildRefusalChip is; the ghosts
 // stay on the map while it is open. MapView owns Esc and what an answer does; this card only asks. It is always mounted and shows
 // while `request` is set, so its leave plays too (docs/design/ui-guidelines.md rule 5): it keeps the last request while it fades out.

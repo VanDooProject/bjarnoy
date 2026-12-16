@@ -228,8 +228,8 @@ const emit = defineEmits<{
   select: [id: string];
   /** A holdable root bubble was held for the full LONG_PRESS_MS; no `select` follows from that press. */
   hold: [id: string];
-  /** A `pickable` building bubble was Ctrl+clicked (Cmd on a Mac) or Shift+clicked: the building is picked, nothing is ordered. */
-  pick: [id: string];
+  /** A `pickable` building bubble was Ctrl+clicked (Cmd on a Mac) or Shift+clicked (`viaShift`: Shift without Ctrl): the building is picked, nothing is ordered. */
+  pick: [id: string, viaShift: boolean];
   close: [];
   // A mousedown on the backdrop (not a bubble) hands the same PointerEvent
   // back so the caller can turn that one gesture straight into a map drag —
@@ -815,7 +815,7 @@ function onBuildingClick(e: MouseEvent, building: RingBuilding) {
     return;
   }
   if (building.pickable && (ctrlOf(e) || e.shiftKey)) {
-    emit('pick', building.id);
+    emit('pick', building.id, !ctrlOf(e));
     return;
   }
   const el = e.currentTarget as HTMLElement;

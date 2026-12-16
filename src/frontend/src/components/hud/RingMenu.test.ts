@@ -1546,14 +1546,14 @@ describe('RingMenu startPath', () => {
     it('picks the building and orders nothing', async () => {
       const wrapper = await openHousing();
       await bubble(wrapper, 'Hut').trigger('click', { ctrlKey: true });
-      expect(wrapper.emitted('pick')).toEqual([['hut']]);
+      expect(wrapper.emitted('pick')).toEqual([['hut', false]]);
       expect(wrapper.emitted('select')).toBeUndefined();
     });
 
     it('Shift+click picks the building too and orders nothing', async () => {
       const wrapper = await openHousing();
       await bubble(wrapper, 'Hut').trigger('click', { shiftKey: true });
-      expect(wrapper.emitted('pick')).toEqual([['hut']]);
+      expect(wrapper.emitted('pick')).toEqual([['hut', true]]);
       expect(wrapper.emitted('select')).toBeUndefined();
     });
 
@@ -1569,7 +1569,7 @@ describe('RingMenu startPath', () => {
     it('picks a blocked bubble too', async () => {
       const wrapper = await openHousing();
       await bubble(wrapper, 'Hall').trigger('click', { ctrlKey: true });
-      expect(wrapper.emitted('pick')).toEqual([['longhouse']]);
+      expect(wrapper.emitted('pick')).toEqual([['longhouse', false]]);
     });
 
     it('a click without Ctrl is the normal build click', async () => {
