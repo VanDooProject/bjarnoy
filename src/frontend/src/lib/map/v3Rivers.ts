@@ -691,7 +691,8 @@ export function graphRivers(
       const prefix = [lo, ...pt.creek, pt.o];
       // reserve the creek while routing on from o2
       for (const x of prefix) occAdd(x);
-      const t = routeAny(pt.o2, k, prefix, L);
+      // the creek's moss padding is closed to the path on from o2 too, so it never covers that path
+      const t = routeAny(pt.o2, k, [...prefix, ...pad], L);
       for (const x of prefix) occDel(x);
       if (!t) continue;
       applyPad(pad);

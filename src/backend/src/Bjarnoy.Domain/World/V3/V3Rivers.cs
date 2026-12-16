@@ -1646,7 +1646,10 @@ internal static class V3Rivers
                     OccAdd(x);
                 }
 
-                var t = RouteAny(pt.O2, kk, prefix, Lk);
+                // the creek's moss padding is closed to the path on from o2 too, so it never covers that path
+                var closedList = new List<int>(prefix);
+                closedList.AddRange(pad);
+                var t = RouteAny(pt.O2, kk, closedList, Lk);
                 foreach (var x in prefix)
                 {
                     OccDel(x);
