@@ -145,7 +145,7 @@ public sealed class ArmyDueSource(
             : null;
         var risen = await armies.RisenLandAsync(world, cancellationToken).ConfigureAwait(false);
 
-        // A land army that moves onto a garrison spot of its owner folds in there on arrival: the owner's spots are read once per owner.
+        // A land army that moves onto a garrison spot of its owner folds in there on arrival: only the settlements with a spot on a destination hex are read, once.
         var ownerSpots = new Dictionary<string, List<GarrisonRelocation.Candidate>>();
         Func<HexCoord, bool>? OwnSpotCheck(ArmyEntity entity, Army army)
         {
@@ -158,12 +158,34 @@ public sealed class ArmyDueSource(
                 && spots.Any(c => c.Spot.Coord == hex && GarrisonRelocation.Fits(c.Spot, army.Stacks));
         }
 
-        var movingOwners = targets.Where(a => domains[a.Id] is { IsFleet: false, Mission: ArmyMission.Move }).Select(a => a.OwnerId).Distinct().ToList();
-        var spotSampler = movingOwners.Count == 0 ? null : await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
-        foreach (var movingOwner in movingOwners)
+        // Only an outbound, standing land move can fold in: its destination hexes narrow the settlements read to the ones with a spot there.
+        var folding = targets
+            .Where(a => domains[a.Id] is
+            {
+                IsFleet: false, Mission: ArmyMission.Move, GatheringId: null, Location: ArmyLocation.InTransit { Movement: { IsReturning: false, IsStranded: false } },
+            })
+            .ToList();
+        if (folding.Count > 0)
         {
-            ownerSpots[movingOwner] = await new GarrisonRelocation(dbContext)
-                .OwnerSpotsAsync(world.Id, movingOwner, spotSampler!.TerrainAt, new Dictionary<Guid, Settlement>(), cancellationToken).ConfigureAwait(false);
+            var relocation = new GarrisonRelocation(dbContext);
+            var hits = await relocation.SettlementsWithSpotNearAsync(
+                world.Id, folding.Select(a => a.OwnerId).ToList(), folding.Select(a => MovementOf(domains[a.Id]).Path[^1]).ToHashSet(), cancellationToken).ConfigureAwait(false);
+            if (hits.Count > 0)
+            {
+                var spotSampler = await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
+                var spots = await relocation.SpotsOfAsync(hits.Select(h => h.SettlementId).ToList(), spotSampler.TerrainAt, cancellationToken).ConfigureAwait(false);
+                var ownerOf = hits.ToDictionary(h => h.SettlementId, h => h.OwnerId);
+                foreach (var spot in spots)
+                {
+                    var spotOwner = ownerOf[spot.SettlementId];
+                    if (!ownerSpots.TryGetValue(spotOwner, out var list))
+                    {
+                        ownerSpots[spotOwner] = list = [];
+                    }
+
+                    list.Add(spot);
+                }
+            }
         }
 
         foreach (var entity in targets)

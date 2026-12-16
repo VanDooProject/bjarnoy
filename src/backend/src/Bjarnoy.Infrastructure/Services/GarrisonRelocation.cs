@@ -60,6 +60,52 @@ internal sealed class GarrisonRelocation(WorldDbContext dbContext)
     }
 
     /// <summary>
+    /// The settlements of <paramref name="ownerIds"/> in <paramref name="worldId"/> that may have a garrison spot on one of
+    /// <paramref name="hexes"/>: their centre is on a hex, or a standing (level 1+) Tower or dock is. A pre-filter on the Q and R
+    /// columns (a superset of the exact hexes, like <c>ArmyDueSource.LoadDockSitesAsync</c>); the spots themselves
+    /// (<see cref="SpotsOfAsync"/>) stay the authority, so an arrival costs no owner-wide read.
+    /// </summary>
+    public async Task<List<(Guid SettlementId, string OwnerId)>> SettlementsWithSpotNearAsync(
+        Guid worldId, IReadOnlyCollection<string> ownerIds, IReadOnlyCollection<HexCoord> hexes, CancellationToken cancellationToken)
+    {
+        if (ownerIds.Count == 0 || hexes.Count == 0)
+        {
+            return [];
+        }
+
+        var owners = ownerIds.Distinct().ToList();
+        var qs = hexes.Select(h => h.Q).Distinct().ToList();
+        var rs = hexes.Select(h => h.R).Distinct().ToList();
+        var holdsGarrison = BuildingTypeExtensions.DockTypes.Append(BuildingType.Tower).ToList();
+        var found = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId && owners.Contains(s.OwnerId)
+                && ((qs.Contains(s.CentreQ) && rs.Contains(s.CentreR))
+                    || s.Buildings.Any(b => holdsGarrison.Contains(b.Type) && b.Level >= 1 && qs.Contains(b.Q) && rs.Contains(b.R))))
+            .Select(s => new { s.Id, s.OwnerId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. found.Select(s => (s.Id, s.OwnerId))];
+    }
+
+    /// <summary>Every garrison spot of the settlements <paramref name="settlementIds"/>, read from the database.</summary>
+    public async Task<List<Candidate>> SpotsOfAsync(
+        IReadOnlyCollection<Guid> settlementIds, Func<HexCoord, Terrain> terrainAt, CancellationToken cancellationToken)
+    {
+        if (settlementIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = settlementIds.ToList();
+        var stored = await _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => ids.Contains(s.Id))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. stored.Select(s => s.ToDomain(terrainAt)).SelectMany(s => s.GarrisonSpots.Select(spot => new Candidate(s.Id, spot)))];
+    }
+
+    /// <summary>
     /// The march of <paramref name="stacks"/> from <paramref name="from"/> to the nearest of <paramref name="candidates"/> that
     /// fits them, by travel time over the route (ties by spot Q, then R, then settlement). <see langword="null"/> when none is
     /// reachable. The army carries no food yet: see <see cref="WithWalkFood"/>.
