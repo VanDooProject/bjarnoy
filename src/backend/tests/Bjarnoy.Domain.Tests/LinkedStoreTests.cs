@@ -320,6 +320,28 @@ public sealed class LinkedStoreTests
         Assert.True(store.Outcome(a.Id).Changed);
     }
 
+    [Fact]
+    public void A_waiting_order_the_pool_covers_survives_a_member_that_joins_the_settle_later()
+    {
+        // A holds every waiting order; its own share does not cover them, the pool does. B was written a minute later than A, so the
+        // settle starts at A's instant with A on its own until B joins.
+        var cost = BuildingCatalogue.Get(BuildingType.Farm, 1).Cost;
+        var busyA = Enumerable.Range(0, 2).Select(i => Order(BuildingType.Farm, new HexCoord(-1, i))).ToList();
+        var busyB = Enumerable.Range(0, 2).Select(i => Order(BuildingType.Farm, new HexCoord(5, i))).ToList();
+        var first = Order(BuildingType.Farm, new HexCoord(-1, -1), waiting: true, queuedSeconds: 1);
+        var second = Order(BuildingType.Farm, new HexCoord(-1, 2), waiting: true, queuedSeconds: 2);
+        var share = cost * 1.5;
+        var a = Member(CentreA, share, queue: [.. busyA, first, second]);
+        var b = Member(CentreB, share, settledAt: T0.AddMinutes(1), queue: busyB);
+        var store = Store(a, b);
+
+        store.SettleTo(T0.AddMinutes(2));
+
+        var queueA = store.Outcome(a.Id).Settlement.Queue;
+        Assert.Contains(queueA, o => o.Id == first.Id);
+        Assert.Contains(queueA, o => o.Id == second.Id);
+    }
+
     // ------------------------------------------------------------------ pooled spend
 
     [Fact]

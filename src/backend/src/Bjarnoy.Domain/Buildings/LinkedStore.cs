@@ -459,7 +459,17 @@ public sealed class LinkedStore
         {
             var only = group[0];
             var stock = totalStock ?? only.Settlement.Resources.At(t);
-            only.Settlement = only.Settlement with { Linked = null };
+
+            // A member whose linked partners have not joined the settle yet (their stored pool is from a later instant) stays a
+            // member of the linked realm: its waiting orders are reserved against the pool, so it must not promote, drop or starve
+            // against its own share alone. The group does all three from the instant the partners join.
+            var waitsForPartners = ComponentOf(only.Id).Count > 1;
+            only.Settlement = only.Settlement with
+            {
+                Linked = waitsForPartners
+                    ? new LinkedQueueContext(0, [], only.Settlement.LonghouseLevel, 0, 0, [])
+                    : null,
+            };
             SetPool(only, ResourcePool.Create(stock, totals[0].ProductionPerHour, totals[0].Capacity, t), t);
             return;
         }
