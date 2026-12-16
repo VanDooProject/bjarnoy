@@ -226,14 +226,14 @@ public class V3WaterTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void A_stream_widens_on_the_first_straight_tile_below_its_mountain_stretch_and_StreamWidenAfter_tiles_from_the_spring(Scenario scenario)
+    public void A_stream_widens_on_a_qualifying_straight_tile_at_StreamWidenShare_of_its_run_unless_no_tile_qualifies(Scenario scenario)
     {
         var run = Generate(scenario);
+        var off = Generate(scenario, V3Params.Default with { StreamWidenShare = 2 });
         var gorges = scenario.Gorges.Select(g => new HexCoord(g[0], g[1])).ToHashSet();
-        var rivers = run.Water.Rivers.ToDictionary(t => t.Coord);
-        bool Mountainy(HexCoord c)
+        bool BesideMountain(HexCoord c)
         {
-            if (gorges.Contains(c) || run.TerrainAt(c) == Terrain.Mountain)
+            if (run.TerrainAt(c) == Terrain.Mountain)
             {
                 return true;
             }
@@ -249,10 +249,9 @@ public class V3WaterTests
             return false;
         }
 
-        var springs = run.Water.Rivers.Where(t => t.Shape == RiverTileShape.Spring).ToList();
-        Assert.NotEmpty(springs);
-        foreach (var spring in springs)
+        List<RiverTile> StreamRun(V3WaterResult water, RiverTile spring)
         {
+            var rivers = water.Rivers.ToDictionary(t => t.Coord);
             var tiles = new List<RiverTile>();
             var cur = spring;
             while (cur.Width == RiverWidth.Stream)
@@ -266,18 +265,30 @@ public class V3WaterTests
                 cur = next;
             }
 
-            var lastMountainy = -1;
-            for (var k = 0; k < tiles.Count; k++)
+            return tiles;
+        }
+
+        var springs = run.Water.Rivers.Where(t => t.Shape == RiverTileShape.Spring).ToList();
+        Assert.NotEmpty(springs);
+        foreach (var spring in springs)
+        {
+            // the run as it is without the share rule: where it ends is where the other widenings put it
+            var full = StreamRun(off.Water, off.Water.Rivers.Single(t => t.Coord == spring.Coord));
+            var target = (int)Math.Ceiling(V3Params.Default.StreamWidenShare * full.Count);
+            var lastGorge = -1;
+            for (var k = 0; k < full.Count; k++)
             {
-                if (Mountainy(tiles[k].Coord))
+                if (gorges.Contains(full[k].Coord))
                 {
-                    lastMountainy = k;
+                    lastGorge = k;
                 }
             }
 
-            for (var k = Math.Max(V3Params.Default.StreamWidenAfter, lastMountainy + 1); k < tiles.Count; k++)
+            var tiles = StreamRun(run.Water, spring);
+            for (var k = Math.Max(target, lastGorge + 1); k < tiles.Count; k++)
             {
-                Assert.True(tiles[k].Shape != RiverTileShape.Straight, $"{scenario.Name}: stream tile #{k} {tiles[k].Coord} should have widened.");
+                Assert.False(tiles[k].Shape == RiverTileShape.Straight && !BesideMountain(tiles[k].Coord),
+                    $"{scenario.Name}: stream tile #{k} {tiles[k].Coord} should have widened.");
             }
         }
     }
@@ -287,14 +298,14 @@ public class V3WaterTests
     public void The_length_rule_never_makes_more_streams(Scenario scenario)
     {
         int Streams(V3Params p) => Generate(scenario, p).Water.Rivers.Count(t => t.Width == RiverWidth.Stream);
-        Assert.True(Streams(V3Params.Default) <= Streams(V3Params.Default with { StreamWidenAfter = 1000 }));
+        Assert.True(Streams(V3Params.Default) <= Streams(V3Params.Default with { StreamWidenShare = 2 }));
     }
 
     [Fact]
     public void The_length_rule_turns_stream_tiles_into_river_width_on_the_fixture_islands()
     {
         int Streams(V3Params p) => Scenarios.Sum(s => Generate(s, p).Water.Rivers.Count(t => t.Width == RiverWidth.Stream));
-        Assert.True(Streams(V3Params.Default) < Streams(V3Params.Default with { StreamWidenAfter = 1000 }));
+        Assert.True(Streams(V3Params.Default) < Streams(V3Params.Default with { StreamWidenShare = 2 }));
     }
 
     [Theory]

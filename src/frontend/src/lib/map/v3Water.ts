@@ -132,9 +132,9 @@ export function convertV3(raw: V3Raw, springSlots: readonly PeakSpring[], params
     widenAt.add(pick ?? c);
   }
 
-  // a stream also widens by length: on the first Straight tile at least `streamWidenAfter` tiles below its spring (the spring is
-  // tile 0) that lies below every gorge tile and every tile beside a mountain of its run (the run ends at a join, a creek, the sea
-  // or an earlier widening); a stream through a mountain stretch stays a stream until the stretch is behind it
+  // a stream also widens by length: on the first Straight tile at or after `streamWidenShare` of its run's length (the run ends at a
+  // join, a creek, the sea or an earlier widening) that is no gorge, no mountain and not beside a mountain, and has no gorge below
+  // it on the run (gorge art is stream only); mountain flanks below the widening are fine
   const mountainy = (t: number) => {
     if (isl.gorges.has(t) || isl.terrain[t] === 'mountain') return true;
     for (let d = 0; d < 6; d++) {
@@ -154,12 +154,13 @@ export function convertV3(raw: V3Raw, springSlots: readonly PeakSpring[], params
       if (nx === undefined || nx < 0 || !isRiverTile(nx)) break;
       t = nx;
     }
-    let lastMountainy = -1;
+    let lastGorge = -1;
     run.forEach((x, k) => {
-      if (mountainy(x)) lastMountainy = k;
+      if (isl.gorges.has(x)) lastGorge = k;
     });
-    for (let k = Math.max(params.streamWidenAfter, lastMountainy + 1); k < run.length; k++) {
-      if (shapeOf(ins.get(run[k]!) ?? [], outOf(run[k]!)) === 'straight') {
+    const target = Math.ceil(params.streamWidenShare * run.length);
+    for (let k = Math.max(target, lastGorge + 1); k < run.length; k++) {
+      if (!mountainy(run[k]!) && shapeOf(ins.get(run[k]!) ?? [], outOf(run[k]!)) === 'straight') {
         widenAt.add(run[k]!);
         break;
       }

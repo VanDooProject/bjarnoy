@@ -240,9 +240,9 @@ public static class V3Water
             widenAt.Add(pick >= 0 ? pick : c);
         }
 
-        // a stream also widens by length: on the first Straight tile at least StreamWidenAfter tiles below its spring (the spring is
-        // tile 0) that lies below every gorge tile and every tile beside a mountain of its run (the run ends at a join, a creek, the sea
-        // or an earlier widening); a stream through a mountain stretch stays a stream until the stretch is behind it
+        // a stream also widens by length: on the first Straight tile at or after StreamWidenShare of its run's length (the run ends at a
+        // join, a creek, the sea or an earlier widening) that is no gorge, no mountain and not beside a mountain, and has no gorge below
+        // it on the run (gorge art is stream only); mountain flanks below the widening are fine
         bool Mountainy(int t)
         {
             if (isl.IsGorge(t) || isl.Terrain[t] == Terrain.Mountain)
@@ -288,18 +288,19 @@ public static class V3Water
                 t = nx;
             }
 
-            var lastMountainy = -1;
+            var lastGorge = -1;
             for (var k = 0; k < run.Count; k++)
             {
-                if (Mountainy(run[k]))
+                if (isl.IsGorge(run[k]))
                 {
-                    lastMountainy = k;
+                    lastGorge = k;
                 }
             }
 
-            for (var k = Math.Max(prm.StreamWidenAfter, lastMountainy + 1); k < run.Count; k++)
+            var target = (int)Math.Ceiling(prm.StreamWidenShare * run.Count);
+            for (var k = Math.Max(target, lastGorge + 1); k < run.Count; k++)
             {
-                if (ShapeOf(InsOf(run[k]), OutOf(run[k])) == RiverTileShape.Straight)
+                if (!Mountainy(run[k]) && ShapeOf(InsOf(run[k]), OutOf(run[k])) == RiverTileShape.Straight)
                 {
                     widenAt.Add(run[k]);
                     break;
