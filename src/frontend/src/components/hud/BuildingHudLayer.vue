@@ -703,8 +703,10 @@ function tick() {
     placeables.value.flatMap((m) => {
       // A pill has no dial to point at: it hovers with its hex.
       if (m.pill || !elements.has(m.key)) return [];
-      // While a hex is handed over, its dial-only marker sits on the building marker's dial: the building marker takes the hit.
-      if (m.key !== m.hexKey && elements.has(m.hexKey)) return [];
+      // While a hex is handed over, its dial-only marker sits on the building marker's dial: the one whose dial shows takes
+      // the hit (the building marker's is hidden while `notOwned` has its hex).
+      const handedOver = notOwned.value.has(m.hexKey);
+      if (m.key === m.hexKey ? handedOver : elements.has(m.hexKey) && !handedOver) return [];
       return [{ key: m.key, ...renderer.dialScreenPoint(m.coord), zs: markerScale(mapScale, hoverT.get(m.key) ?? 0) }];
     }),
   );
