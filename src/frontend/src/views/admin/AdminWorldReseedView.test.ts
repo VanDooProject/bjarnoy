@@ -480,7 +480,7 @@ describe('AdminWorldReseedView', () => {
       await rows[1]!.trigger('click');
 
       expect(panTo).toHaveBeenCalledWith({ q: 4, r: -2 });
-      expect(wrapper.findAll('[data-testid="review-finding"]')[1]!.classes()).toContain('selected');
+      expect(wrapper.findAll('[data-testid="review-finding"]')[1]!.classes()).toContain('is-selected');
     });
 
     it('filters the findings by severity and says so when a seed is clean', async () => {

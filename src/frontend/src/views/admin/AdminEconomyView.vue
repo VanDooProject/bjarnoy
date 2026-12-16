@@ -467,8 +467,8 @@ function costText(line: { wood: number; stone: number; food: number; iron: numbe
               :y-title="$t('adminEconomy.pacing.lhLevel')"
             />
           </div>
-          <div class="table-scroll">
-            <table class="table" data-testid="milestones">
+          <div class="admin-table-scroll">
+            <table class="admin-table" data-testid="milestones">
               <thead>
                 <tr>
                   <th rowspan="2">{{ $t('adminEconomy.pacing.colLevel') }}</th>
@@ -697,34 +697,26 @@ function costText(line: { wood: number; stone: number; food: number; iron: numbe
 .inputs input {
   width: 84px;
 }
-.table-scroll {
-  overflow-x: auto;
-  max-width: 100%;
+.admin-table {
+  margin-bottom: 0;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
+.admin-table th,
+.admin-table td {
+  padding: 6px 12px;
 }
-.table th.group {
+.admin-table th.group {
   text-align: center;
   border-left: 1px solid var(--panel-border);
 }
-.table th.sub {
+.admin-table th.sub {
   font-size: 12px;
   color: var(--muted);
   font-weight: 500;
 }
-.table td.whatif,
-.table th.whatif {
+.admin-table td.whatif,
+.admin-table th.whatif {
   font-style: italic;
   border-right: 1px solid var(--panel-border);
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
 }
 .section-row td:first-child {
   font-weight: 600;

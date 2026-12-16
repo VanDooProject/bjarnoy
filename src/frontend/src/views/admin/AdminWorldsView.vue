@@ -341,7 +341,7 @@ async function applyRunState(world: AdminWorldResponse) {
     <p v-if="loading">{{ $t('adminWorlds.loading') }}</p>
     <p v-else-if="loadError" class="error">{{ loadError }}</p>
 
-    <table v-else class="table">
+    <table v-else class="admin-table">
       <thead>
         <tr>
           <th>{{ $t('adminWorlds.columns.name') }}</th>
@@ -471,17 +471,8 @@ async function applyRunState(world: AdminWorldResponse) {
 .worlds h1 {
   margin: 0 0 16px;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
+.admin-table {
   margin-bottom: 32px;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
 }
 .panel {
   background: var(--panel-bg);

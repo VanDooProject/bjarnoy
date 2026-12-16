@@ -205,7 +205,7 @@ onMounted(() => {
       <p v-else-if="users.length === 0" class="muted">{{ $t('adminActivity.users.empty') }}</p>
 
       <template v-else>
-        <table class="table">
+        <table class="admin-table">
           <thead>
             <tr>
               <th>{{ $t('adminActivity.users.columns.userName') }}</th>
@@ -215,7 +215,15 @@ onMounted(() => {
           </thead>
           <tbody>
             <template v-for="user in users" :key="user.userId">
-              <tr class="user-row" @click="selectUser(user)">
+              <tr
+                class="user-row is-clickable"
+                :class="{ 'is-open': selectedUserId === user.userId }"
+                tabindex="0"
+                :aria-expanded="selectedUserId === user.userId"
+                @click="selectUser(user)"
+                @keydown.enter.prevent="selectUser(user)"
+                @keydown.space.prevent="selectUser(user)"
+              >
                 <td>{{ user.userName }}</td>
                 <td>{{ user.displayName ?? $t('adminActivity.users.noDisplayName') }}</td>
                 <td>{{ formatLastActive(user.lastActiveAtUtc) }}</td>
@@ -298,28 +306,6 @@ onMounted(() => {
 }
 .panel-section {
   margin-bottom: 32px;
-}
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 16px;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
-  vertical-align: middle;
-}
-.user-row {
-  cursor: pointer;
-}
-.user-row:hover {
-  background: var(--panel-bg);
-}
-.detail-row td {
-  background: var(--panel-bg);
 }
 .detail {
   padding: 8px 0;

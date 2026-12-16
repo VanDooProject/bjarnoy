@@ -120,7 +120,7 @@ async function save(entry: AdminArmyResponse, options: { move: boolean; retime: 
     <p v-else-if="loadError" class="error">{{ loadError }}</p>
     <p v-else-if="armies.length === 0" class="hint">{{ $t('armyEditor.empty') }}</p>
 
-    <table v-else class="armies">
+    <table v-else class="admin-table compact armies">
       <thead>
         <tr>
           <th>{{ $t('armyEditor.col.mission') }}</th>
@@ -132,7 +132,7 @@ async function save(entry: AdminArmyResponse, options: { move: boolean; retime: 
         </tr>
       </thead>
       <tbody v-for="entry in armies" :key="entry.army.id" class="army">
-        <tr class="summary">
+        <tr class="summary" :class="{ 'is-open': openId === entry.army.id }">
           <td class="mission">{{ entry.army.mission }}</td>
           <td class="units">
             {{ entry.army.stacks.map((s) => `${s.count}x ${s.unit}`).join(', ') || $t('armyEditor.unitsEmpty') }}
@@ -156,7 +156,7 @@ async function save(entry: AdminArmyResponse, options: { move: boolean; retime: 
           </td>
         </tr>
 
-        <tr v-if="openId === entry.army.id && drafts[entry.army.id]" class="edit-row">
+        <tr v-if="openId === entry.army.id && drafts[entry.army.id]" class="edit-row detail-row">
           <td colspan="6">
             <div class="edit">
               <div class="stacks">
@@ -230,24 +230,11 @@ async function save(entry: AdminArmyResponse, options: { move: boolean; retime: 
   color: var(--muted);
 }
 .armies {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
+  margin-bottom: 0;
 }
 .armies th,
 .armies td {
-  text-align: left;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--panel-border);
-  vertical-align: middle;
-}
-.armies th {
-  color: var(--muted);
-  font-weight: 600;
-}
-.armies .num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .mission {
   font-weight: 600;

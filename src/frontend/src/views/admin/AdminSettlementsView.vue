@@ -179,7 +179,7 @@ onBeforeUnmount(stopDetailPolling);
     <p v-else-if="loadError" class="error">{{ loadError }}</p>
 
     <template v-else>
-      <table class="table">
+      <table class="admin-table">
         <thead>
           <tr>
             <th>{{ $t('adminSettlements.columns.name') }}</th>
@@ -192,7 +192,7 @@ onBeforeUnmount(stopDetailPolling);
         </thead>
         <tbody>
           <template v-for="settlement in settlements" :key="settlement.id">
-            <tr>
+            <tr :class="{ 'is-open': open[settlement.id] }">
               <td>{{ settlement.name }}</td>
               <td>{{ settlement.ownerName }}</td>
               <td>{{ settlement.worldName }}</td>
@@ -271,22 +271,6 @@ onBeforeUnmount(stopDetailPolling);
 .filters input {
   max-width: 240px;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 16px;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
-  vertical-align: middle;
-}
-.detail-row td {
-  background: var(--panel-bg);
-}
 .detail {
   padding: 8px 0;
 }
@@ -341,7 +325,7 @@ button:disabled {
   opacity: 0.6;
   cursor: default;
 }
-.table td button + button {
+.admin-table td button + button {
   margin-left: 8px;
 }
 </style>
