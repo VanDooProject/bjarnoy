@@ -7,12 +7,15 @@ export interface MapLoadTotals {
   buildings: number;
 }
 
-/** Total atlas pages per tile group, known from the atlas manifests' file names. */
+let totals: MapLoadTotals | null = null;
+
+/** Total atlas pages per tile group, known from the atlas manifests' file names — fixed per build, so counted once. */
 export function mapLoadTotals(): MapLoadTotals {
-  return {
+  totals ??= {
     terrain: atlasPageCount('terrain'),
     buildings: atlasPageCount('buildings-level1') + atlasPageCount('buildings-static'),
   };
+  return totals;
 }
 
 /**

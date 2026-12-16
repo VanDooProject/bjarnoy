@@ -39,7 +39,7 @@ describe('MapLoadingIndicator', () => {
     const totals = mapLoadTotals();
     const state: MapLoadState = { phase: 'buildings', pages: { loaded: totals.buildings, total: totals.buildings } };
     const wrapper = mountIndicator({ phase: 'buildings', pages: { loaded: 0, total: totals.buildings } });
-    const width = (state: MapLoadState) => `width: ${mapLoadStateFraction(state) * 100}%`;
+    const width = (state: MapLoadState) => `width: ${Math.floor(mapLoadStateFraction(state) * 100)}%`;
     expect(wrapper.get('.top-bar-fill').attributes('style')).toContain(width({ phase: 'buildings', pages: { loaded: 0, total: totals.buildings } }));
     // Terrain is counted as fully loaded already: the bar does not start at 0.
     expect(mapLoadStateFraction({ phase: 'buildings', pages: { loaded: 0, total: totals.buildings } })).toBeGreaterThan(0);

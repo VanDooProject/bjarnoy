@@ -13,17 +13,18 @@ function setup() {
   const revealing = ref(false);
   const canvasShown = ref(true);
   const loadState = ref<MapLoadState | undefined>({ phase: 'terrain' });
+  const mapError = ref<unknown>(null);
   let result!: ReturnType<typeof useMapLoadOverlay>;
   mount(
     defineComponent({
       setup() {
-        result = useMapLoadOverlay({ loadStep, revealing, canvasShown, loadState });
+        result = useMapLoadOverlay({ loadStep, revealing, canvasShown, loadState, mapError });
         return () => null;
       },
     }),
     { global: { plugins: [createTestI18n({ hud: enHud })] } },
   );
-  return { loadStep, revealing, canvasShown, loadState, result };
+  return { loadStep, revealing, canvasShown, loadState, mapError, result };
 }
 
 describe('useMapLoadOverlay', () => {
@@ -61,5 +62,21 @@ describe('useMapLoadOverlay', () => {
     const state: MapLoadState = { phase: 'terrain', pages: { loaded: 1, total: 2 } };
     s.loadState.value = state;
     expect(s.result.progress.value).toBe(mapLoadStateFraction(state));
+  });
+
+  it('drops the map art step while the canvas mount failed, so only its error card shows', () => {
+    const s = setup();
+    expect(s.result.step.value).toBe(enHud.mapLoading.terrain);
+    s.mapError.value = new Error('atlas fetch failed');
+    expect(s.result.step.value).toBeNull();
+    expect(s.result.progress.value).toBeUndefined();
+  });
+
+  it('shows no bar on a step that still waits once nothing is left to load', () => {
+    const s = setup();
+    s.loadState.value = { phase: 'ready' };
+    s.revealing.value = true;
+    expect(s.result.step.value).toBe(enHud.mapStatus.revealingMap);
+    expect(s.result.progress.value).toBeUndefined();
   });
 });

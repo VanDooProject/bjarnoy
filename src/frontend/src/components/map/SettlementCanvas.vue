@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { useI18n } from 'vue-i18n';
-import type { MessageSchema } from '../../i18n/schema';
-import { mapLoadStateFraction } from '../../lib/map/mapLoadProgress';
+import { ref } from 'vue';
+import { useMapLoadOverlay } from '../../composables/useMapLoadOverlay';
 import { useHexMapRenderer } from '../../composables/useHexMapRenderer';
 import MapLoadingIndicator from './MapLoadingIndicator.vue';
 import MapStatusOverlay from './MapStatusOverlay.vue';
@@ -132,11 +130,14 @@ const { renderer, loadState, animLoad, mountError, retry: retryMount } = useHexM
 // change visible until the next real camera pan/zoom.
 // `mountError`/`retryMount` let a parent view see (and re-trigger) a failed
 // renderer mount, e.g. to gate its own e2e-visible ready state.
-const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
-const canvasStep = computed(() =>
-  !props.viewShowsLoadStep && loadState.value.phase === 'terrain' ? t('hud.mapLoading.terrain') : null,
-);
-const canvasProgress = computed(() => (canvasStep.value ? mapLoadStateFraction(loadState.value) : undefined));
+// Without a view showing it, the canvas shows the map art step itself — the same step logic as the view's.
+const { step: canvasStep, progress: canvasProgress } = useMapLoadOverlay({
+  loadStep: null,
+  revealing: false,
+  canvasShown: () => !props.viewShowsLoadStep,
+  loadState,
+  mapError: mountError,
+});
 
 defineExpose({ renderer, loadState, animLoad, mountError, retryMount });
 </script>

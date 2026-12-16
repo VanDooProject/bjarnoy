@@ -24,7 +24,7 @@ const hudHidden = useHiddenUnderPhoneLayer();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: "global" });
 
-// Read once at setup: a fixed device preference.
+// The resolved HUD motion setting, read once at setup.
 const reducedMotion = prefersReducedMotion();
 
 const hasError = computed(
@@ -64,7 +64,7 @@ const detail = computed(() =>
       </svg>
       <p class="label">{{ step }}</p>
       <div v-if="progress !== undefined" class="progress-track">
-        <div class="progress-fill" :style="{ width: `${Math.round(progress * 100)}%` }" />
+        <div class="progress-fill" :style="{ width: `${Math.floor(progress * 100)}%` }" />
       </div>
     </div>
     <div v-else class="card" role="alert">

@@ -73,7 +73,7 @@ onUnmounted(clearFadeTimer);
     aria-live="polite"
   >
     <div class="top-bar">
-      <div class="top-bar-fill" :style="{ width: `${fraction * 100}%` }" aria-hidden="true" />
+      <div class="top-bar-fill" :style="{ width: `${Math.floor(fraction * 100)}%` }" aria-hidden="true" />
       <span class="visually-hidden">{{ t('hud.mapLoading.buildings') }}</span>
     </div>
   </div>

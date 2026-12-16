@@ -552,7 +552,7 @@ function evictOnReject(key: string, promise: Promise<LoadedAtlas>): void {
  * Called after each page of a category finishes loading — `loaded` counts
  * from 1, `total` is the category's page count known up front (`pages.length`,
  * fixed before the loop starts) — a best-effort progress signal for
- * HexMapRenderer's loading-state overlay (see `MapLoadState.progress`).
+ * HexMapRenderer's loading state (see `MapLoadState.progress`/`pages`).
  * `loaded` never decreases and reaches `total` exactly once per page. When
  * the pages are fetched in parallel (no `onPartial`, see `loadPages`) a page
  * counts as soon as its download finished, in completion order; otherwise

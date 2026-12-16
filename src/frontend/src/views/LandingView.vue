@@ -325,7 +325,7 @@ const landingCanvasShown = computed(
 // What the overlay displays. While the login gate is up the map's own load
 // step/error stay hidden (they would cover the form, and the login's restore
 // re-bootstraps the world anyway); the restore's progress/error show instead.
-// `overlayStep`/`overlayError` themselves stay untouched for the intro signal.
+// `overlayError` itself stays untouched for the intro signal.
 // While a login restore runs only its own step/error show, never the map's.
 const canvasLoadState = computed(() => canvasRef.value?.loadState);
 // One loading screen: the load step, the fog, then the map art, with the intro's shared progress number.
@@ -334,6 +334,7 @@ const { step: overlayStep, progress: overlayProgress } = useMapLoadOverlay({
   revealing: revealingMap,
   canvasShown: landingCanvasShown,
   loadState: canvasLoadState,
+  mapError: () => canvasRef.value?.mountError,
 });
 const shownStep = computed(() =>
   loginOverlay.active.value ? loginOverlay.step.value : showReturningLoginGate.value ? null : overlayStep.value,

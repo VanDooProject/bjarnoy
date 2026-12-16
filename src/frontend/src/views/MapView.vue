@@ -369,6 +369,7 @@ const { step: overlayStep, progress: overlayProgress } = useMapLoadOverlay({
   revealing: revealingMap,
   canvasShown,
   loadState: canvasLoadState,
+  mapError: () => canvasRef.value?.mountError,
 });
 useIntroTilesSignal({
   settled: loadSettled,
