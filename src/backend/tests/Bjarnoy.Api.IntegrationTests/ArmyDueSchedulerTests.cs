@@ -188,7 +188,7 @@ public sealed class ArmyDueSchedulerTests : ArmyScenarioBase
     {
         var plant = await PlantWorldAsync();
         var home = NewSettlement(plant, Defender, new HexCoord(-10, 0));
-        var host = NewSettlement(plant, Defender, new HexCoord(0, 0));
+        var host = NewSettlement(plant, Marcher, new HexCoord(0, 0)); // another player's: an own settlement is folded into, see below
         var army = NewArmy(home, Line(-10, 0), [(UnitType.Spearman, 5)], ArmyMission.Support);
         army.TargetSettlementId = host.Id;
         army.TargetBuildingQ = 0;
@@ -200,6 +200,24 @@ public sealed class ArmyDueSchedulerTests : ArmyScenarioBase
 
         Assert.True(await WithDbAsync(async db => (await db.Armies.AsNoTracking().SingleAsync(a => a.Id == army.Id, Ct)).IsSupporting));
         AssertPublished(plant.WorldId, Defender, PushKind.Armies);
+        await AssertSettledForGoodAsync(plant.WorldId);
+    }
+
+    [Fact]
+    public async Task A_move_onto_a_garrison_spot_of_an_own_settlement_folds_in_on_arrival_without_a_read()
+    {
+        var plant = await PlantWorldAsync();
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var own = NewSettlement(plant, Marcher, new HexCoord(0, 0));
+        var army = NewArmy(home, Line(-10, 0), [(UnitType.Spearman, 5)]);
+        await PlantAsync([home, own], army);
+
+        await ReachAsync(plant.WorldId, ArrivesAt(army));
+        Assert.True(await ProcessAsync(plant.WorldId) >= 1);
+
+        Assert.False(await WithDbAsync(db => db.Armies.AnyAsync(a => a.Id == army.Id, Ct)));
+        Assert.Equal(5, await WithDbAsync(db => db.UnitStacks.Where(s => s.SettlementId == own.Id && s.UnitType == UnitType.Spearman).SumAsync(s => s.Count, Ct)));
+        AssertPublished(plant.WorldId, Marcher, PushKind.Armies, PushKind.Settlement);
         await AssertSettledForGoodAsync(plant.WorldId);
     }
 
