@@ -1008,7 +1008,8 @@ public sealed class TerrainSampler
     private bool MountainAt(HexCoord coord, IslandShape island, double t, double qx, double qy) => _options.GenerationVersion switch
     {
         GenerationVersions.V1 => MountainV1At(coord.Q, coord.R, t, t > MountainMaxDepth ? null : SpineAt(island, qx, qy)),
-        GenerationVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
+        // Version 3 changes only rivers and bogs: its terrain and mountains are version 2's.
+        >= GenerationVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
         var v => throw new NotSupportedException($"Generation version {v} is not implemented."),
     };
 
