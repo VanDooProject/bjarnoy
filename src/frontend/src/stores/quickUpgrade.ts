@@ -18,8 +18,8 @@ type BuildingType = NonNullable<Tile['buildingType']>;
  * wide), a held Ctrl key (Cmd on a Mac, `ctrlHeld`) that makes a click build it, and the build MODE (`buildMode`, turned on by
  * holding a building's bubble; every tap on a hex then builds that building). Shift also opens the ring on its build layer.
  *
- * Wall painting (docs/design/quick-build.md): with the Palisade as the last building and Ctrl held (`wallPaintReady`), a drag lays a
- * wall line instead of panning. Ctrl+click on the Palisade's bubble in the build ring puts it in hand (`pick`).
+ * Wall painting (docs/design/quick-build.md): with the Palisade as the last building and Ctrl or Shift held (`wallPaintReady`), a drag lays a
+ * wall line instead of panning. Ctrl+click or Shift+click on the Palisade's bubble in the build ring puts it in hand (`pick`).
  *
  * Only one mode runs at a time: starting one stops the other.
  */
@@ -61,9 +61,9 @@ export const useQuickUpgradeStore = defineStore('quickUpgrade', {
       if (this.buildMode) return this.buildMode;
       return this.ctrlHeld ? this.lastBuilt : null;
     },
-    /** Ctrl is held with the Palisade as the building in hand: a drag paints a wall line (MapView adds the view and draft conditions). */
+    /** Ctrl or Shift is held with the Palisade as the building in hand: a drag paints a wall line (MapView adds the view and draft conditions). */
     wallPaintReady(): boolean {
-      return this.available && this.ctrlHeld && this.lastBuilt === 'palisade';
+      return this.available && (this.ctrlHeld || this.shiftHeld) && this.lastBuilt === 'palisade';
     },
   },
   actions: {

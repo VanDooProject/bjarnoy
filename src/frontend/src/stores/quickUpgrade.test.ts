@@ -116,6 +116,17 @@ describe('quickUpgrade store', () => {
       expect(quick.wallPaintReady).toBe(false);
     });
 
+    it('Shift held arms it like Ctrl (a Shift+click pick, then a Shift+drag)', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.pick('palisade');
+      expect(quick.wallPaintReady).toBe(false);
+      quick.setShift(true);
+      expect(quick.wallPaintReady).toBe(true);
+      quick.setShift(false);
+      expect(quick.wallPaintReady).toBe(false);
+    });
+
     it('picking the Palisade puts it in hand', () => {
       account(true);
       const quick = useQuickUpgradeStore();
