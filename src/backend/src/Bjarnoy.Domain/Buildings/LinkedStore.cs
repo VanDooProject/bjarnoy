@@ -43,7 +43,7 @@ public sealed record RealmClaimContext(
 /// plain <see cref="Settlement.SettleTo"/>. A member only takes part in a re-split from its own stored <c>SettledAt</c> on (it may
 /// have been written later than the others), so a link forming against it never counts its stock twice. Until every member of a
 /// component has joined, the members already in force leave starving, promoting and dropping to the whole component, from the
-/// instant the last one joins; a member in force on its own keeps its stored share until then.
+/// instant the last one joins, and every member in force keeps its stored share (stock, rate and capacity) until then.
 /// </para>
 /// </remarks>
 public sealed class LinkedStore
@@ -474,15 +474,9 @@ public sealed class LinkedStore
             {
                 // A member whose linked partners have not joined the settle yet stays a member of the linked realm: its waiting
                 // orders are reserved against the pool, so it must not promote, drop or starve against its own share alone (the
-                // Linked context gates all three in Settlement.SettleTo). Its stored share keeps its stored rate until they join;
-                // only a deposit (totalStock) replaces the stock.
-                var stored = only.Settlement.Resources;
+                // Linked context gates all three in Settlement.SettleTo). Its share keeps its stored trajectory until they join.
                 only.Settlement = only.Settlement with { Linked = new LinkedQueueContext(0, [], only.Settlement.LonghouseLevel, 0, 0, []) };
-                if (totalStock is not null)
-                {
-                    SetPool(only, ResourcePool.Create(stock, stored.RatePerHour, stored.Capacity, t), t);
-                }
-
+                KeepStoredShares(group, t, totalStock);
                 return;
             }
 
@@ -496,8 +490,11 @@ public sealed class LinkedStore
         var pooledRate = Vector(totals.Aggregate(ResourceAmounts.Zero, (a, x) => a + x.ProductionPerHour));
         var pooledCapacity = Vector(totals.Aggregate(ResourceAmounts.Zero, (a, x) => a + x.Capacity));
 
+        // Members in force while a partner of their component has not joined keep their stored shares (see KeepStoredShares); the
+        // full re-split by capacity waits for the instant the last partner joins.
+        var waits = WaitsForPartners(group);
         var pools = new ResourcePool[group.Count];
-        for (var i = 0; i < group.Count; i++)
+        for (var i = 0; i < group.Count && !waits; i++)
         {
             var capacity = Vector(totals[i].Capacity);
             var stock = new double[4];
@@ -548,7 +545,46 @@ public sealed class LinkedStore
                 towerCounts.Where((_, j) => j != self).Sum(),
                 [.. group.Where((_, j) => j != self).SelectMany(m => m.Settlement.Buildings)]);
             group[i].Settlement = group[i].Settlement with { Linked = linked };
-            SetPool(group[i], pools[i], t);
+            if (!waits)
+            {
+                SetPool(group[i], pools[i], t);
+            }
+        }
+
+        if (waits)
+        {
+            KeepStoredShares(group, t, totalStock);
+        }
+    }
+
+    /// <summary>
+    /// The pools of members in force while a partner of their component has not joined yet (<see cref="WaitsForPartners"/>). Each
+    /// stored share is one part of the component's pool, its rate the capacity share of the whole component's net production as of
+    /// its last write; the members in force alone know neither the partner's production nor its capacity, so a re-split among them
+    /// (their own production, their capacities only) would move stock and rates between the members and change the pool's total.
+    /// So the shares keep their stored rate and capacity. Only a spend or deposit (<paramref name="totalStock"/>, the new total of
+    /// the members in force) changes their stock, split by their stored capacities.
+    /// </summary>
+    private static void KeepStoredShares(List<Slot> group, DateTimeOffset t, ResourceAmounts? totalStock)
+    {
+        if (totalStock is not { } total)
+        {
+            return;
+        }
+
+        var capacity = Vector(group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.Capacity));
+        var pooled = Vector(total);
+        foreach (var member in group)
+        {
+            var stored = member.Settlement.Resources;
+            var own = Vector(stored.Capacity);
+            var stock = new double[4];
+            for (var r = 0; r < 4; r++)
+            {
+                stock[r] = capacity[r] > 0 ? Math.Min(pooled[r], capacity[r]) * (own[r] / capacity[r]) : 0;
+            }
+
+            SetPool(member, ResourcePool.Create(Amounts(stock), stored.RatePerHour, stored.Capacity, t), t);
         }
     }
 

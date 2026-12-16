@@ -375,6 +375,26 @@ public sealed class LinkedStoreTests
         Assert.Contains(queueA, o => o.Id == second.Id);
     }
 
+    [Fact]
+    public void Members_in_force_keep_their_stored_shares_until_the_last_member_joins()
+    {
+        // A chain of three; A and B were written together, C a minute later. Their stored rates are shares of the whole realm's
+        // production (here: A's share carries most of it), not their own production.
+        static Settlement Stored(Settlement s, ResourceAmounts rate) =>
+            s with { Resources = ResourcePool.Create(s.Resources.Stock, rate, s.Resources.Capacity, s.Resources.SettledAt) };
+        var a = Stored(Member(CentreA, ResourceAmounts.Uniform(100)), ResourceAmounts.Uniform(600));
+        var b = Stored(Member(CentreB, ResourceAmounts.Uniform(100)), ResourceAmounts.Uniform(60));
+        var c = Member(new HexCoord(8, 0), ResourceAmounts.Uniform(100), settledAt: T0.AddMinutes(1));
+        var store = Store(a, b, c);
+
+        var join = T0.AddMinutes(1);
+        store.SettleTo(join);
+
+        // At the join the pool is exactly the stored shares grown along their stored trajectories, not re-split among A and B at
+        // their own production.
+        AssertNear(a.Resources.At(join) + b.Resources.At(join) + c.Resources.At(join), Pooled(store, join, a, b, c), 1e-6);
+    }
+
     // ------------------------------------------------------------------ pooled spend
 
     [Fact]
