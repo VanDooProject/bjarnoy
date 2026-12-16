@@ -66,6 +66,16 @@ public static class IslandWater
     public static IReadOnlyList<IslandShape> ShapesCovering(TerrainSampler sampler, HexCoord coord) => sampler.GreenShapesCovering(coord);
 
     /// <summary>
+    /// The green landmass that holds <paramref name="start"/> (a land hex of it), found by the same flood fill world generation and
+    /// <see cref="Rebuild"/> use, with the sea it encloses. Independent of any box scan.
+    /// </summary>
+    public static LandmassTiles LandmassAt(TerrainSampler sampler, HexCoord start)
+    {
+        var tiles = WorldGenerator.LandmassAt(sampler, start).SortedTiles();
+        return new LandmassTiles(tiles, EnclosedWater.Tiles(tiles, sampler.IsLand));
+    }
+
+    /// <summary>
     /// Every green landmass found in <paramref name="shape"/>'s land box (the scan world generation runs, see
     /// <see cref="WorldGenerator.FindLandmasses"/>), each with the sea it encloses: what maps a hex back to the island it belongs to.
     /// </summary>

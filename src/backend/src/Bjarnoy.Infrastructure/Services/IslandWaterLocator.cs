@@ -26,10 +26,17 @@ public sealed class IslandWaterLocator
     private readonly Dictionary<HexCoord, IslandWaterRow> _byCentre;
     private readonly ConcurrentDictionary<HexCoord, IslandWaterRow> _islandAt = new();
     private readonly ConcurrentDictionary<(int MinCol, int MinRow, int MaxCol, int MaxRow), bool> _scanned = new();
+    private readonly ConcurrentDictionary<HexCoord, bool> _unmapped = new();
     private readonly object _gate = new();
     private readonly Lazy<TerrainSampler> _sampler;
 
-    private IslandWaterLocator(Guid worldId, WorldGenerationOptions options, IReadOnlyList<IslandWaterRow> rows)
+    /// <summary>
+    /// How far past the world radius a hex can still be land: none is. Generation keeps an island only when its centre's distance plus
+    /// its whole reach (shoreline warp included) is within <see cref="WorldGenerationOptions.Radius"/>; the margin covers the rounding of that test.
+    /// </summary>
+    internal const int LandMargin = 4;
+
+    internal IslandWaterLocator(Guid worldId, WorldGenerationOptions options, IReadOnlyList<IslandWaterRow> rows)
     {
         WorldId = worldId;
         Options = options;
@@ -39,6 +46,9 @@ public sealed class IslandWaterLocator
     }
 
     public Guid WorldId { get; }
+
+    /// <summary>How many entries the locator and its sampler keep (they only grow).</summary>
+    internal int CachedCount => _islandAt.Count + _scanned.Count + _unmapped.Count + (_sampler.IsValueCreated ? _sampler.Value.CachedCellCount : 0);
 
     /// <summary>The world's generation options.</summary>
     public WorldGenerationOptions Options { get; }
@@ -83,32 +93,78 @@ public sealed class IslandWaterLocator
             return known;
         }
 
-        if (Rows.Count == 0)
+        // No land exists past the world's edge: answer before any sampler cache is touched.
+        if (Rows.Count == 0 || coord.DistanceTo(HexCoord.Origin) > Options.Radius + LandMargin)
         {
             return null;
         }
 
         var shapes = IslandWater.ShapesCovering(Sampler, coord);
-        if (shapes.Count == 0 || shapes.All(IsScanned))
+        if (shapes.Count == 0)
         {
             return null;
         }
 
-        lock (_gate)
+        if (!shapes.All(IsScanned))
         {
-            foreach (var shape in shapes)
+            lock (_gate)
             {
-                if (IsScanned(shape))
+                foreach (var shape in shapes)
                 {
-                    continue;
-                }
+                    if (IsScanned(shape))
+                    {
+                        continue;
+                    }
 
-                Scan(shape);
-                _scanned[KeyOf(shape)] = true;
+                    Scan(shape);
+                    _scanned[KeyOf(shape)] = true;
+                }
             }
         }
 
-        return _islandAt.GetValueOrDefault(coord);
+        if (_islandAt.TryGetValue(coord, out var mapped))
+        {
+            return mapped;
+        }
+
+        // Land the lattice scan did not reach (a landmass narrower than its stride): flood fill from the hex itself, so the answer
+        // does not depend on which boxes earlier lookups scanned.
+        return Sampler.TerrainAt(coord).IsLand() && !_unmapped.ContainsKey(coord) ? MapLandmassAt(coord) : null;
+    }
+
+    private IslandWaterRow? MapLandmassAt(HexCoord coord)
+    {
+        lock (_gate)
+        {
+            if (_islandAt.TryGetValue(coord, out var known))
+            {
+                return known;
+            }
+
+            var mass = IslandWater.LandmassAt(Sampler, coord);
+            var row = mass.Tiles.Select(t => _byCentre.GetValueOrDefault(t)).FirstOrDefault(r => r is not null);
+            foreach (var tile in mass.Tiles)
+            {
+                if (row is null)
+                {
+                    _unmapped[tile] = true;
+                }
+                else
+                {
+                    _islandAt[tile] = row;
+                }
+            }
+
+            if (row is not null)
+            {
+                foreach (var tile in mass.EnclosedWater)
+                {
+                    _islandAt[tile] = row;
+                }
+            }
+
+            return row;
+        }
     }
 
     /// <summary>

@@ -114,6 +114,9 @@ public sealed class TerrainSampler
 
     public WorldGenerationOptions Options => _options;
 
+    /// <summary>How many island cells this sampler keeps (they only grow); lets a caller check that a lookup touched none.</summary>
+    public int CachedCellCount => _shapes.Count + _candidates.Count + _near.Count;
+
     /// <summary>
     /// How far into the nearest island a hex sits, in units of that island's local
     /// half-width plus shoreline noise: 0 on the spine, about 1 at the shoreline,
