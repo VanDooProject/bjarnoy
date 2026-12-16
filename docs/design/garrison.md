@@ -9,6 +9,7 @@
 - A fleet's home is the garrison spot it last folded into. A fleet that reaches another settlement of its own with a dock, or
   a beach camp of its own, folds in there, and that becomes its new home.
 - A land army that reaches a garrison spot of any of its owner's settlements on a move order folds in there, and that becomes its new home.
+- A land army sent to support one of your own settlements folds into the garrison spot it was sent to, like a move order, and that spot becomes its new home.
 - The round-trip food check of an army setting out from a beach camp is measured from the camp.
 - Garrisons eat from the stock of their garrison spot, ships included.
 - An army whose home is destroyed (for example a beach camp while its troops are out) gets the nearest garrison spot of its
