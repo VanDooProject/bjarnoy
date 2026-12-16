@@ -12,6 +12,7 @@ public sealed class WorldDbContextModelTests
         "users", "refresh_tokens", "user_external_logins", "external_login_states", "external_login_codes",
         "user_recovery_codes", "two_factor_challenges", "two_factor_failures", "api_keys", "api_key_requests",
         "api_key_accounts", "api_key_anonymous_accounts", "user_activity", "user_activity_sessions", "reports",
+        "roles", "groups", "group_members", "role_assignments",
     ];
 
     private static WorldDbContext CreateWorld() =>
