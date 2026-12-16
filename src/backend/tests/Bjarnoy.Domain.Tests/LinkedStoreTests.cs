@@ -448,7 +448,7 @@ public sealed class LinkedStoreTests
     public void A_spend_while_a_partner_has_not_joined_keeps_the_pool_total_and_shares_proportional()
     {
         // A and B were stored with rates out of proportion to their (equal) capacities; C joins 20 minutes later. A spend through
-        // A's pooled view after 10 minutes leaves the pool on its stored trajectory less the cost, and both shares fill alike.
+        // A's pooled view after 10 minutes leaves the pool on its stored trajectory less the cost.
         static Settlement Stored(Settlement s, ResourceAmounts rate) =>
             s with { Resources = ResourcePool.Create(s.Resources.Stock, rate, s.Resources.Capacity, s.Resources.SettledAt) };
         var a = Stored(Member(CentreA, ResourceAmounts.Uniform(100)), ResourceAmounts.Uniform(60));
@@ -463,9 +463,8 @@ public sealed class LinkedStoreTests
         Assert.True(view.Resources.TrySpend(cost, spentAt, out var paid));
         store.Apply(a.Id, view with { Resources = paid });
 
-        var shareA = store.Outcome(a.Id).Settlement.Resources;
-        var shareB = store.Outcome(b.Id).Settlement.Resources;
-        AssertNear(shareA.RatePerHour, shareB.RatePerHour, 1e-9);
+        // The spend comes off both shares by capacity: with equal capacities, A and B hold the same stock after it.
+        AssertNear(store.Outcome(a.Id).Settlement.Resources.At(spentAt), store.Outcome(b.Id).Settlement.Resources.At(spentAt), 1e-9);
         var join = T0.AddMinutes(20);
         store.SettleTo(join);
         var expected = a.Resources.At(join) + b.Resources.At(join) - cost;

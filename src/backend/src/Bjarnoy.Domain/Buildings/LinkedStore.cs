@@ -490,14 +490,17 @@ public sealed class LinkedStore
     /// </summary>
     private void Resplit(List<Slot> group, DateTimeOffset t, ResourceAmounts? totalStock)
     {
-        var totals = group.Select(m => m.Settlement.CurrentTotals(_speedFactor, m.Guests, _terrainAt)).ToArray();
+        // Members in force while a partner of their component has not joined are re-split from their stored shares (see
+        // ResplitStoredShares); the full re-split by capacity waits for the instant the last partner joins.
+        var waits = WaitsForPartners(group);
+        var totals = waits ? [] : group.Select(m => m.Settlement.CurrentTotals(_speedFactor, m.Guests, _terrainAt)).ToArray();
 
         if (group.Count == 1)
         {
             var only = group[0];
             var stock = totalStock ?? only.Settlement.Resources.At(t);
 
-            if (WaitsForPartners(group))
+            if (waits)
             {
                 // A member whose linked partners have not joined the settle yet stays a member of the linked realm: its waiting
                 // orders are reserved against the pool, so it must not promote, drop or starve against its own share alone (the
@@ -512,14 +515,11 @@ public sealed class LinkedStore
             return;
         }
 
-        var sum = group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.At(t));
+        var sum = waits ? ResourceAmounts.Zero : group.Aggregate(ResourceAmounts.Zero, (a, m) => a + m.Settlement.Resources.At(t));
         var pooledStock = Vector(totalStock ?? sum);
         var pooledRate = Vector(totals.Aggregate(ResourceAmounts.Zero, (a, x) => a + x.ProductionPerHour));
         var pooledCapacity = Vector(totals.Aggregate(ResourceAmounts.Zero, (a, x) => a + x.Capacity));
 
-        // Members in force while a partner of their component has not joined are re-split from their stored shares (see ResplitStoredShares); the
-        // full re-split by capacity waits for the instant the last partner joins.
-        var waits = WaitsForPartners(group);
         var pools = new ResourcePool[group.Count];
         for (var i = 0; i < group.Count && !waits; i++)
         {
