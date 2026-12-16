@@ -340,6 +340,39 @@ public sealed class LinkedStoreTests
         var queueA = store.Outcome(a.Id).Settlement.Queue;
         Assert.Contains(queueA, o => o.Id == first.Id);
         Assert.Contains(queueA, o => o.Id == second.Id);
+
+        // A kept its stored share until B joined: the pool is the two stored shares, grown at their stored rates.
+        var at = T0.AddMinutes(2);
+        AssertNear(a.Resources.At(at) + b.Resources.At(at), Pooled(store, at, a, b), 1e-3);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1)]
+    public void A_waiting_order_the_pool_covers_survives_while_a_third_member_has_not_joined(int lateIndex)
+    {
+        // A chain of three linked members (the middle one links the outer two). Every waiting order sits in A; the two members in
+        // force before the late one joins do not cover both, the whole pool does.
+        var cost = BuildingCatalogue.Get(BuildingType.Farm, 1).Cost;
+        var centres = new[] { CentreA, CentreB, new HexCoord(8, 0) };
+        var first = Order(BuildingType.Farm, new HexCoord(-1, -1), waiting: true, queuedSeconds: 1);
+        var second = Order(BuildingType.Farm, new HexCoord(-1, 2), waiting: true, queuedSeconds: 2);
+        var members = centres.Select((centre, i) =>
+        {
+            var busy = Enumerable.Range(0, 2).Select(j => Order(BuildingType.Farm, centre + new HexCoord(1, j - 1))).ToList();
+            return Member(
+                centre,
+                cost * 0.7,
+                settledAt: i == lateIndex ? T0.AddMinutes(1) : T0,
+                queue: i == 0 ? [.. busy, first, second] : busy);
+        }).ToArray();
+        var store = Store(members);
+
+        store.SettleTo(T0.AddMinutes(2));
+
+        var queueA = store.Outcome(members[0].Id).Settlement.Queue;
+        Assert.Contains(queueA, o => o.Id == first.Id);
+        Assert.Contains(queueA, o => o.Id == second.Id);
     }
 
     // ------------------------------------------------------------------ pooled spend

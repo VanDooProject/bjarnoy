@@ -38,10 +38,12 @@ public sealed record RealmClaimContext(
 /// promotion, a spend.
 /// </para>
 /// <para>
-/// A member of a multi-member component carries <see cref="Settlement.Linked"/> while it is settled, so it neither starves nor
-/// promotes on its own; the store does both for the whole component. A lone member is settled by plain
-/// <see cref="Settlement.SettleTo"/>. A member only takes part in a re-split from its own stored <c>SettledAt</c> on (it may
-/// have been written later than the others), so a link forming against it never counts its stock twice.
+/// A member of a multi-member component carries <see cref="Settlement.Linked"/> while it is settled, so it neither starves,
+/// promotes nor drops waiting orders on its own; the store does all three for the whole component. A lone member is settled by
+/// plain <see cref="Settlement.SettleTo"/>. A member only takes part in a re-split from its own stored <c>SettledAt</c> on (it may
+/// have been written later than the others), so a link forming against it never counts its stock twice. Until every member of a
+/// component has joined, the members already in force leave starving, promoting and dropping to the whole component, from the
+/// instant the last one joins; a member in force on its own keeps its stored share until then.
 /// </para>
 /// </remarks>
 public sealed class LinkedStore
@@ -187,7 +189,7 @@ public sealed class LinkedStore
             }
         }
 
-        foreach (var group in _groups.Where(g => g.Count > 1))
+        foreach (var group in _groups.Where(g => g.Count > 1 && !WaitsForPartners(g)))
         {
             if (FoodCrossing(group) is { } crossing && (next is null || crossing < next))
             {
@@ -349,21 +351,29 @@ public sealed class LinkedStore
             }
         }
 
-        foreach (var group in _groups.Where(g => g.Count > 1))
+        // A group whose component still has members that have not joined (WaitsForPartners) leaves starvation, promotion and
+        // dropping to the whole component: it sees neither their stock nor their queue yet.
+        foreach (var group in _groups.Where(g => g.Count > 1 && !WaitsForPartners(g)))
         {
             Starve(group, t);
         }
 
-        foreach (var group in _groups.Where(g => g.Count > 1))
+        foreach (var group in _groups.Where(g => g.Count > 1 && !WaitsForPartners(g)))
         {
             Promote(group, t);
         }
 
-        foreach (var group in _groups.Where(g => g.Count > 1))
+        foreach (var group in _groups.Where(g => g.Count > 1 && !WaitsForPartners(g)))
         {
             Drop(group, t);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="group"/> (the members in force) is only part of its linked component: another member's stored pool is
+    /// from a later instant, so it joins the settle from then (<see cref="Slot.JoinedAt"/>).
+    /// </summary>
+    private bool WaitsForPartners(List<Slot> group) => group.Count < ComponentOf(group[0].Id).Count;
 
     /// <summary>What <see cref="RealmClaims.Resolve"/> reads of this realm: each member's centre and claiming buildings.</summary>
     private static List<(Guid Id, HexCoord Centre, (HexCoord Coord, BuildingType Type, int Level)[] Claiming)> ClaimInput(IReadOnlyList<RealmSettlement> settlements) =>
@@ -460,16 +470,23 @@ public sealed class LinkedStore
             var only = group[0];
             var stock = totalStock ?? only.Settlement.Resources.At(t);
 
-            // A member whose linked partners have not joined the settle yet (their stored pool is from a later instant) stays a
-            // member of the linked realm: its waiting orders are reserved against the pool, so it must not promote, drop or starve
-            // against its own share alone. The group does all three from the instant the partners join.
-            var waitsForPartners = ComponentOf(only.Id).Count > 1;
-            only.Settlement = only.Settlement with
+            if (WaitsForPartners(group))
             {
-                Linked = waitsForPartners
-                    ? new LinkedQueueContext(0, [], only.Settlement.LonghouseLevel, 0, 0, [])
-                    : null,
-            };
+                // A member whose linked partners have not joined the settle yet stays a member of the linked realm: its waiting
+                // orders are reserved against the pool, so it must not promote, drop or starve against its own share alone (the
+                // Linked context gates all three in Settlement.SettleTo). Its stored share keeps its stored rate until they join;
+                // only a deposit (totalStock) replaces the stock.
+                var stored = only.Settlement.Resources;
+                only.Settlement = only.Settlement with { Linked = new LinkedQueueContext(0, [], only.Settlement.LonghouseLevel, 0, 0, []) };
+                if (totalStock is not null)
+                {
+                    SetPool(only, ResourcePool.Create(stock, stored.RatePerHour, stored.Capacity, t), t);
+                }
+
+                return;
+            }
+
+            only.Settlement = only.Settlement with { Linked = null };
             SetPool(only, ResourcePool.Create(stock, totals[0].ProductionPerHour, totals[0].Capacity, t), t);
             return;
         }
