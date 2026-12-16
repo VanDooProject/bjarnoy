@@ -6,7 +6,6 @@
 // part (which call, which status) comes from describeLoadError and is not
 // translated, only the title and retry button are.
 import { useHiddenUnderPhoneLayer, vPhoneHidden } from "../../composables/usePhoneLayer";
-import { useMapStatusLoading } from "../../composables/useMapStatusLoading";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { MessageSchema } from "../../i18n/schema";
@@ -15,6 +14,8 @@ import { prefersReducedMotion } from "../../lib/motion";
 
 const props = defineProps<{
   step: string | null;
+  // How far the map has loaded, 0..1 — a bar under the label while loading.
+  progress?: number;
   error: unknown | null;
   errorTitle?: string;
 }>();
@@ -23,7 +24,7 @@ const hudHidden = useHiddenUnderPhoneLayer();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: "global" });
 
-// Same one-shot read as MapLoadingIndicator — a fixed device preference.
+// The resolved HUD motion setting, read once at setup.
 const reducedMotion = prefersReducedMotion();
 
 const hasError = computed(
@@ -32,9 +33,6 @@ const hasError = computed(
 const state = computed<"error" | "loading" | null>(() =>
   hasError.value ? "error" : props.step ? "loading" : null,
 );
-// MapLoadingIndicator's centred "Loading map…" overlay steps aside while this
-// shows a step — not while a phone layer hides it, or no loading message would be up.
-useMapStatusLoading(() => state.value === "loading" && !hudHidden.value);
 const described = computed(() =>
   hasError.value ? describeLoadError(props.error) : null,
 );
@@ -65,6 +63,9 @@ const detail = computed(() =>
         <polygon points="50,4 93,27 93,73 50,96 7,73 7,27" />
       </svg>
       <p class="label">{{ step }}</p>
+      <div v-if="progress !== undefined" class="progress-track">
+        <div class="progress-fill" :style="{ width: `${Math.floor(progress * 100)}%` }" />
+      </div>
     </div>
     <div v-else class="card" role="alert">
       <h2 class="title">{{ errorTitle ?? t("hud.mapStatus.errorTitle") }}</h2>
@@ -78,7 +79,7 @@ const detail = computed(() =>
 </template>
 
 <style scoped>
-/* Above MapLoadingIndicator (8) so it covers that overlay, below the HUD
+/* Above MapLoadingIndicator (8) so it covers its top bar, below the HUD
    (TopBar/panels sit at 30+) so the header stays usable while the map
    is stuck. The container itself takes pointer events: nothing on the map
    is clickable until it is drawable. */
@@ -107,6 +108,17 @@ const detail = computed(() =>
   font-weight: 600;
   letter-spacing: 0.04em;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.progress-track {
+  width: 160px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: var(--gold);
+  transition: width 200ms ease;
 }
 .hex {
   width: 48px;

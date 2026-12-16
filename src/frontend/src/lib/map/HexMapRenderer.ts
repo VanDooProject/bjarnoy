@@ -2327,8 +2327,8 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
 
 /**
  * mount()'s tile-art loading progression, surfaced via
- * `HexMapRendererOptions.onLoadState` for a loading indicator to draw
- * (`MapLoadingIndicator.vue`):
+ * `HexMapRendererOptions.onLoadState` for the loading screen
+ * (`useMapLoadOverlay`, `MapStatusOverlay.vue`) and the top bar (`MapLoadingIndicator.vue`):
  * - `'terrain'`: nothing is drawable yet — the small terrain atlas (+ marker
  *   icons) is still loading.
  * - `'buildings'`: terrain is drawn, but building art (the much larger
@@ -2355,8 +2355,7 @@ export interface MapLoadState {
    * Best-effort fraction (0-1) of the current phase's atlas pages loaded, when
    * known (see `loadProgressFraction`) — undefined once the phase has no
    * meaningful progress to report (e.g. `'ready'`, or a category with zero
-   * pages). A consumer with no `progress` should show an indeterminate
-   * animation rather than a stalled/empty bar.
+   * pages). The loading screens show `pages` instead (see `mapLoadCounts`).
    */
   progress?: number;
   /**

@@ -75,3 +75,32 @@ describe("MapStatusOverlay", () => {
     expect(wrapper.text()).toContain("atlas failed");
   });
 });
+
+describe("MapStatusOverlay progress bar", () => {
+  it("shows a bar with the given fraction under the label while loading", () => {
+    const wrapper = mount(MapStatusOverlay, {
+      props: { step: "Loading map…", progress: 0.4, error: null },
+      global: { plugins: [createTestI18n({ hud: enHud })] },
+    });
+    expect(wrapper.get(".progress-fill").attributes("style")).toContain("width: 40%");
+  });
+
+  it("shows a bar at 0 before anything loaded", () => {
+    const wrapper = mount(MapStatusOverlay, {
+      props: { step: "Loading your settlement…", progress: 0, error: null },
+      global: { plugins: [createTestI18n({ hud: enHud })] },
+    });
+    expect(wrapper.get(".progress-fill").attributes("style")).toContain("width: 0%");
+  });
+
+  it("shows no bar without a progress, nor on an error", () => {
+    const i18n = createTestI18n({ hud: enHud });
+    const plain = mount(MapStatusOverlay, { props: { step: "x", error: null }, global: { plugins: [i18n] } });
+    expect(plain.find(".progress-track").exists()).toBe(false);
+    const failed = mount(MapStatusOverlay, {
+      props: { step: null, progress: 0.5, error: new Error("boom") },
+      global: { plugins: [i18n] },
+    });
+    expect(failed.find(".progress-track").exists()).toBe(false);
+  });
+});
