@@ -7867,12 +7867,11 @@ export class HexMapRenderer {
   }
 
   /**
-   * Screen point of an army's HUD pill, lifted like a dial over the point its marker or figures stand on this frame: worked out now
-   * (`resolveArmyPoint`), since the HUD is placed before this tick draws the armies. Null for an army not on the overlay.
+   * Screen point of an army's HUD pill: lifted like a dial over the army's point this frame (`resolveArmyPoint`, where its marker is
+   * drawn; figures on a building hex stand a little in front of it). Worked out now, since the HUD is placed before this tick draws
+   * the armies. `army` is one of the overlay's own markers.
    */
-  armyHudScreenPoint(armyId: string): { x: number; y: number } | null {
-    const army = this.armyOverlay?.armies.find((a) => a.id === armyId);
-    if (!army) return null;
+  armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number } {
     const point = this.resolveArmyPoint(army, Date.now());
     return this.toScreen({ x: point.x, y: point.y - CONSTRUCTION_DIAL_LIFT });
   }

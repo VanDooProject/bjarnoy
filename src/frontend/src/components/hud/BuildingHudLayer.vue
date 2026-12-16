@@ -75,8 +75,8 @@ import BuildingInfoToggle from './BuildingInfoToggle.vue';
 export interface BuildingHudRenderer {
   /** Screen point of the progress dial's centre over a building: lifted off the hex's centre. The marker's dial sits right there. */
   dialScreenPoint(coord: AxialCoord): { x: number; y: number };
-  /** Screen point of an army's pill, over the point the army is drawn at this frame; null for an army not drawn. */
-  armyHudScreenPoint(armyId: string): { x: number; y: number } | null;
+  /** Screen point of an army's pill, over the point the army is drawn at this frame. `army` is one of the overlay's markers. */
+  armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number };
   /** `camera.zoom / SETTLEMENT_DEFAULT_ZOOM`: what the markers size themselves by (`markerScale`). */
   readonly dialMapScale: number;
   /** The renderer's own "may this key drive the map" guard (no Ctrl/Meta/Alt, not typing, not covered or locked). */
@@ -325,11 +325,15 @@ const armyLines = computed<Map<string, ArmyHudLine[]>>(() => {
   return armyHudLines(props.armies, Date.now());
 });
 
+/** The armies by id: a pill's army, to place the pill where the renderer draws it. */
+const armyById = computed(() => new Map(props.armies.map((a) => [a.id, a])));
+
 /** An army's chips pill (`armyPills`): the standing armies of a hex that has no marker share one, a marching army has its own. */
-const pills = computed<(ArmyPillGroup & { coord: AxialCoord })[]>(() => {
+const pills = computed<(ArmyPillGroup & { coord: AxialCoord; army: ArmyOverlayMarker })[]>(() => {
   if (!rendered.value || !props.buildingMarkers || !armyPillsOn.value) return [];
   const marked = new Set([...markers.value.map((m) => m.key), ...dialOnly.value.map((d) => d.hexKey)]);
-  return armyPills(armyLines.value, marked).map((p) => ({ ...p, coord: parseKey(p.hexKey) }));
+  // Every line comes from one of `armies`, so its army is always there.
+  return armyPills(armyLines.value, marked).map((p) => ({ ...p, coord: parseKey(p.hexKey), army: armyById.value.get(p.armyId)! }));
 });
 
 /** What the placement loop places: the building markers, the dial-only ones, then the armies' pills (`pill`: no dial). */
@@ -339,18 +343,20 @@ interface Placeable {
   hexKey: string;
   coord: AxialCoord;
   pill?: boolean;
-  /** A pill's army: the pill is placed at where it is drawn. */
-  armyId?: string;
+  /** A pill's army: the pill is placed where it is drawn. */
+  army?: ArmyOverlayMarker;
+  /** A marching army's own pill: it hovers with the mouse on the pill itself, not on a hex it is passing. */
+  moving?: boolean;
 }
 
 /** Where a marker sits on screen: a pill at its army's drawn point, any other over its hex's dial point. */
-function anchorOf(renderer: BuildingHudRenderer, m: { coord: AxialCoord; armyId?: string }): { x: number; y: number } {
-  return (m.armyId ? renderer.armyHudScreenPoint(m.armyId) : null) ?? renderer.dialScreenPoint(m.coord);
+function anchorOf(renderer: BuildingHudRenderer, m: { coord: AxialCoord; army?: ArmyOverlayMarker }): { x: number; y: number } {
+  return m.army ? renderer.armyHudScreenPoint(m.army) : renderer.dialScreenPoint(m.coord);
 }
 const placeables = computed<Placeable[]>(() => [
   ...markers.value.map((m) => ({ key: m.key, hexKey: m.key, coord: m.coord })),
   ...dialOnly.value,
-  ...pills.value.map((p) => ({ key: p.key, hexKey: p.hexKey, coord: p.coord, pill: true, armyId: p.armyId })),
+  ...pills.value.map((p) => ({ key: p.key, hexKey: p.hexKey, coord: p.coord, pill: true, army: p.army, moving: p.moving })),
 ]);
 
 /** The marker the mouse or a tap is on right now (set by the placement loop only when it changes). */
@@ -417,6 +423,11 @@ const rowsByKey = computed<Record<string, HudRow[]>>(() => {
 // ---- geometry (port of the design reference's dock8Html, drawn at zs = 1; the whole marker is scaled) ---------------------
 
 const DIAL_PAD = (6 * DIAL_RADIUS) / 27.5 / 2 + 1;
+
+/** A pill's footprint on screen: centred on its anchor, at scale `zs`. */
+function pillRect(x: number, y: number, size: { w: number; h: number }, zs: number) {
+  return { x: x - (size.w / 2) * zs, y: y - (size.h / 2) * zs, w: size.w * zs, h: size.h * zs };
+}
 const DIAL_HALF = DIAL_RADIUS + DIAL_PAD;
 
 /** The dial's centre is the marker's anchor point: the progress dial's centre. */
@@ -705,7 +716,7 @@ function tick() {
   const direct = directHit(
     mouse,
     placeables.value.flatMap((m) => {
-      // A pill has no dial to point at: it hovers with its hex.
+      // A pill has no dial to point at: it hovers with its hex, a marching army's own pill with the mouse on the pill.
       if (m.pill || !elements.has(m.key)) return [];
       // While a hex is handed over, its dial-only marker sits on the building marker's dial: the building marker takes the hit.
       if (m.key !== m.hexKey && elements.has(m.hexKey)) return [];
@@ -734,8 +745,7 @@ function tick() {
         circleIntersectsRect(
           circle,
           marker.pill
-            ? // A pill is centred on the anchor.
-              { x: x - (boxWidth / 2) * zsNow, y: y - ((boxSize?.h ?? 0) / 2) * zsNow, w: boxWidth * zsNow, h: (boxSize?.h ?? 0) * zsNow }
+            ? pillRect(x, y, boxSize ?? { w: 0, h: 0 }, zsNow)
             : {
                 x: x - DIAL_HALF * zsNow,
                 y: y - DIAL_HALF * zsNow,
@@ -753,7 +763,13 @@ function tick() {
       el.classList.toggle('hud-marker--occluded', occluded || vis < 1);
     }
     const boxSize = boxSizes.get(marker.key);
-    const byMouse = !occluded && (direct !== null ? direct === marker.key : renderer.hoveredHexKey === marker.hexKey);
+    const byMouse =
+      !occluded &&
+      (direct !== null
+        ? direct === marker.key
+        : marker.moving
+          ? mouse !== null && boxSize !== undefined && pointInRect(mouse, pillRect(x, y, boxSize, markerScale(mapScale, hoverT.get(marker.key) ?? 0)))
+          : renderer.hoveredHexKey === marker.hexKey);
     if (byMouse) mouseHovering = true;
     const hovered = byMouse || (!occluded && tapKey === marker.hexKey);
     if (hovered) hoveredNow = marker.key;

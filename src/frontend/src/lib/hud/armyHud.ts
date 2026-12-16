@@ -94,12 +94,14 @@ export function armyHudLines(armies: readonly ArmyOverlayMarker[], nowMs: number
 }
 
 export interface ArmyPillGroup {
-  /** `a:${armyId}`: stable while the army marches from hex to hex. */
+  /** `a:${armyId}`: stable while the army marches from hex to hex, and while the order of a hex's lines changes. */
   key: string;
   /** The hex (`q,r`) the lines count as standing on right now. */
   hexKey: string;
-  /** The army the pill is keyed by and placed at: the first standing line's, or the marching army's own. */
+  /** The army the pill is keyed by and placed at: the marching army, or of the standing ones the one with the smallest id. */
   armyId: string;
+  /** A marching army's own pill (it rides on the army), not the standing armies' shared one. */
+  moving: boolean;
   lines: ArmyHudLine[];
 }
 
@@ -113,9 +115,13 @@ export function armyPills(lines: ReadonlyMap<string, readonly ArmyHudLine[]>, ma
   for (const [hexKey, hexLines] of lines) {
     if (marked.has(hexKey)) continue;
     const standing = hexLines.filter((l) => !l.moving);
-    if (standing.length > 0) out.push({ key: `a:${standing[0].id}`, hexKey, armyId: standing[0].id, lines: standing });
+    if (standing.length > 0) {
+      // Not the first line: the selected army comes first, so selecting another one on the hex would re-make the pill.
+      const lead = standing.reduce((a, l) => (l.id < a.id ? l : a)).id;
+      out.push({ key: `a:${lead}`, hexKey, armyId: lead, moving: false, lines: standing });
+    }
     for (const line of hexLines) {
-      if (line.moving) out.push({ key: `a:${line.id}`, hexKey, armyId: line.id, lines: [line] });
+      if (line.moving) out.push({ key: `a:${line.id}`, hexKey, armyId: line.id, moving: true, lines: [line] });
     }
   }
   return out;

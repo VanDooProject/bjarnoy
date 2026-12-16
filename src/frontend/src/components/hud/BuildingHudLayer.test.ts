@@ -54,8 +54,8 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
   const renderer = {
     // Screen x grows with q, so the stacking order is easy to predict.
     dialScreenPoint: (coord: { q: number; r: number }) => ({ x: 100 + coord.q * 80, y: 300 + coord.r * 10 }),
-    // The point an army is drawn at: null (not drawn) falls back to its hex's dial point.
-    armyHudScreenPoint: (() => null) as (armyId: string) => { x: number; y: number } | null,
+    // The point an army is drawn at: a standing army's is its hex's dial point.
+    armyHudScreenPoint: (army: ArmyOverlayMarker): { x: number; y: number } => renderer.dialScreenPoint(army.position),
     // The progress dial's map scale: 1 is the size at the settlement's default zoom.
     dialMapScale: 1,
     keyDrivesMap: vi.fn(() => true),
@@ -450,6 +450,48 @@ describe('BuildingHudLayer', () => {
       vi.useRealTimers();
     }
     const scaleOf = () => wrapper!.get<HTMLElement>('[data-coord="1,0"]').element.style.transform;
+
+    it("grows a marching army's pill with the mouse on the pill, not on the hex it counts as standing on", async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      const now = Date.now();
+      const out: ArmyOverlayMarker = {
+        id: 'out',
+        position: { q: 6, r: 0 },
+        selected: false,
+        returning: false,
+        isFleet: false,
+        visionRadius: 0,
+        stacks: [{ unit: 'spearman', count: 5 }],
+        movement: {
+          path: [
+            { q: 6, r: 0 },
+            { q: 7, r: 0 },
+          ],
+          cumulativeHours: [0, 2],
+          edgeHours: [0, 1],
+          departedAtMs: now - 1.5 * 3_600_000,
+          arrivesAtMs: now + 0.5 * 3_600_000,
+        },
+      };
+      renderer.armyHudScreenPoint = () => ({ x: 500, y: 200 });
+      wrapper = mountLayer(renderer, [out]);
+      runFrame();
+      await flushPromises();
+      sizeBoxes();
+      runFrame();
+      const pillScale = () => wrapper!.get<HTMLElement>('[data-army="out"]').element.style.transform;
+      expect(pillScale()).toContain('scale(1.000)');
+      // On the hex the army counts as standing on, away from the pill: no hover.
+      renderer.hoveredHexKey = '7,0';
+      renderer.mousePoint = { x: 900, y: 600 };
+      advance();
+      expect(pillScale()).toContain('scale(1.000)');
+      // On the pill (100 x 40, centred on 500, 200).
+      renderer.mousePoint = { x: 520, y: 210 };
+      advance();
+      expect(pillScale()).not.toContain('scale(1.000)');
+    });
 
     it('grows a marker 1.3x when the mouse is on the dial, even zoomed in', async () => {
       const renderer = await mountAt(1.5);
@@ -1003,10 +1045,10 @@ describe('BuildingHudLayer', () => {
       expect(pill.get<HTMLElement>('.hud-bar > b').element.style.width).toBe('75%');
     });
 
-    it('places an army on the march at the point it is drawn at, and a standing one at its hex while that point is unknown', async () => {
+    it('places a pill at the point its army is drawn at: an army on the march between hexes, a standing one at its hex', async () => {
       seedBuildings();
       const renderer = fakeRenderer();
-      renderer.armyHudScreenPoint = (id) => (id === 'out' ? { x: 123.4, y: 234.5 } : null);
+      renderer.armyHudScreenPoint = (a) => (a.id === 'out' ? { x: 123.4, y: 234.5 } : renderer.dialScreenPoint(a.position));
       wrapper = mountLayer(renderer, [marching('out', 6), army('field', 9)]);
       await settle();
       expect(wrapper.get<HTMLElement>('[data-army="out"]').element.style.transform).toBe('translate3d(123.4px, 234.5px, 0) scale(1.000)');
@@ -1052,6 +1094,18 @@ describe('BuildingHudLayer', () => {
       expect(own.attributes('data-coord')).toBe('7,0');
       expect(own.findAll('[data-testid="hud-army-line"]')).toHaveLength(1);
       expect(wrapper.findAll('.hud-marker--army')).toHaveLength(2);
+    });
+
+    it('keeps the shared pill when another army on its hex is selected and its line moves to the top', async () => {
+      seedBuildings();
+      wrapper = mountLayer(fakeRenderer(), [army('one', 7), army('two', 7)]);
+      await settle();
+      const pill = wrapper.get('.hud-marker--army[data-coord="7,0"]');
+      await wrapper.setProps({ armies: [army('one', 7), army('two', 7, { selected: true })] });
+      await settle();
+      const after = wrapper.get('.hud-marker--army[data-coord="7,0"]');
+      expect(after.element).toBe(pill.element);
+      expect(after.attributes('data-army')).toBe('one');
     });
 
     it('in levels only shows the pill as the owner dot and the total, and an army on a building only in its hovered box', async () => {

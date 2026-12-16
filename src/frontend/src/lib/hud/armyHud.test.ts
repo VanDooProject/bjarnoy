@@ -118,19 +118,19 @@ describe('armyHudLines', () => {
 describe('armyPills', () => {
   const none = new Set<string>();
 
-  it('lets the armies standing on a hex share one pill, keyed by the first', () => {
-    const lines = armyHudLines([army({ id: 'a' }), army({ id: 'b' })], NOW);
-    expect(armyPills(lines, none).map((p) => ({ key: p.key, hexKey: p.hexKey, armyId: p.armyId, lines: p.lines.map((l) => l.id) }))).toEqual([
-      { key: 'a:a', hexKey: '0,0', armyId: 'a', lines: ['a', 'b'] },
-    ]);
+  it('lets the armies standing on a hex share one pill, keyed by the smallest id whatever the order of the lines', () => {
+    const lines = armyHudLines([army({ id: 'a' }), army({ id: 'b', selected: true })], NOW);
+    expect(
+      armyPills(lines, none).map((p) => ({ key: p.key, hexKey: p.hexKey, armyId: p.armyId, moving: p.moving, lines: p.lines.map((l) => l.id) })),
+    ).toEqual([{ key: 'a:a', hexKey: '0,0', armyId: 'a', moving: false, lines: ['b', 'a'] }]);
   });
 
   it('gives an army on the march a pill of its own, keyed by its id even on a hex with standing armies', () => {
     const lines = armyHudLines([army({ id: 'a' }), army({ id: 'm', ...marching(0.4) })], NOW);
     const pills = armyPills(lines, none);
-    expect(pills.map((p) => [p.key, p.lines.map((l) => l.id)])).toEqual([
-      ['a:a', ['a']],
-      ['a:m', ['m']],
+    expect(pills.map((p) => [p.key, p.moving, p.lines.map((l) => l.id)])).toEqual([
+      ['a:a', false, ['a']],
+      ['a:m', true, ['m']],
     ]);
   });
 

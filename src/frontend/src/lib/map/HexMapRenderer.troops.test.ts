@@ -26,8 +26,7 @@ interface Internals {
   troopPointedAt(army: ArmyOverlayMarker, hex: AxialCoord): boolean;
   syncTroopTopFades(faded: ReadonlySet<string>): void;
   setSimpleTroops(enabled: boolean): void;
-  setArmyOverlay(data: { armies: ArmyOverlayMarker[]; route: AxialCoord[]; draftWaypoints: AxialCoord[] } | null): void;
-  armyHudScreenPoint(armyId: string): { x: number; y: number } | null;
+  armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number };
   dialScreenPoint(coord: AxialCoord): { x: number; y: number };
   troopFigureOf(
     army: ArmyOverlayMarker,
@@ -111,21 +110,19 @@ describe('HexMapRenderer troop figures', () => {
 
   it('puts an army\'s HUD pill over the point it stands on this frame: its hex standing, along its leg on the march', () => {
     const { renderer } = setup();
-    expect(renderer.armyHudScreenPoint('a')).toBeNull();
     const now = Date.now();
     const hour = 3_600_000;
+    const standingArmy = army([{ unit: 'spearman', count: 5 }], { position: { q: 3, r: 1 } });
     const marching = army([{ unit: 'spearman', count: 5 }], {
       id: 'm',
       movement: { path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], cumulativeHours: [0, 2], edgeHours: [0, 1], departedAtMs: now - hour, arrivesAtMs: now + hour },
     });
-    renderer.setArmyOverlay({ armies: [army([{ unit: 'spearman', count: 5 }], { position: { q: 3, r: 1 } }), marching], route: [], draftWaypoints: [] });
-    expect(renderer.armyHudScreenPoint('a')).toEqual(renderer.dialScreenPoint({ q: 3, r: 1 }));
+    expect(renderer.armyHudScreenPoint(standingArmy)).toEqual(renderer.dialScreenPoint({ q: 3, r: 1 }));
     const from = renderer.dialScreenPoint({ q: 0, r: 0 });
     const to = renderer.dialScreenPoint({ q: 1, r: 0 });
-    const pill = renderer.armyHudScreenPoint('m')!;
+    const pill = renderer.armyHudScreenPoint(marching);
     expect(pill.x).toBeCloseTo((from.x + to.x) / 2, 0);
     expect(pill.y).toBeCloseTo((from.y + to.y) / 2, 0);
-    expect(renderer.armyHudScreenPoint('gone')).toBeNull();
   });
 
   it('keeps the marker for a fleet, with Simple troops on, and on the world map', () => {
