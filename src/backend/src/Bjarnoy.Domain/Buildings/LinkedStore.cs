@@ -225,8 +225,24 @@ public sealed class LinkedStore
                     continue;
                 }
 
+                // A member waiting for its partners keeps its stored share rate (KeepStoredShares), but its own completions re-rate
+                // its pool to its own net production. Keep the share and add only what the event changed.
+                var keepsShare = WaitsForPartners(_groupOf[slot.Id]);
+                var storedRate = slot.Settlement.Resources.RatePerHour;
+                var netBefore = keepsShare ? slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour : default;
+
                 var result = slot.Settlement.SettleTo(next, _speedFactor, slot.Guests, _terrainAt);
                 slot.Settlement = result.Settlement;
+                if (keepsShare && result.Changed)
+                {
+                    var netAfter = slot.Settlement.CurrentTotals(_speedFactor, slot.Guests, _terrainAt).ProductionPerHour;
+                    var pool = slot.Settlement.Resources;
+                    slot.Settlement = slot.Settlement with
+                    {
+                        Resources = ResourcePool.Create(pool.At(next), storedRate + (netAfter - netBefore), pool.Capacity, next),
+                    };
+                }
+
                 slot.Changed |= result.Changed;
                 slot.Completed.AddRange(result.Completed);
                 if (slot.Settlement.Linked is not null)

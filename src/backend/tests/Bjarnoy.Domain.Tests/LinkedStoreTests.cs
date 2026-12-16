@@ -395,6 +395,31 @@ public sealed class LinkedStoreTests
         AssertNear(a.Resources.At(join) + b.Resources.At(join) + c.Resources.At(join), Pooled(store, join, a, b, c), 1e-6);
     }
 
+    [Fact]
+    public void A_completion_while_a_partner_has_not_joined_keeps_the_share_rate_and_adds_its_own_gain()
+    {
+        // As above, C joins 20 minutes after A and B; a farm on A completes after 10 minutes. A's share rate is kept, plus what
+        // the farm adds to A's own net production.
+        static Settlement Stored(Settlement s, ResourceAmounts rate) =>
+            s with { Resources = ResourcePool.Create(s.Resources.Stock, rate, s.Resources.Capacity, s.Resources.SettledAt) };
+        var farmHex = new HexCoord(-1, 0);
+        var farm = Order(BuildingType.Farm, farmHex);
+        var a = Stored(Member(CentreA, ResourceAmounts.Uniform(100), queue: [farm]), ResourceAmounts.Uniform(60));
+        var b = Stored(Member(CentreB, ResourceAmounts.Uniform(100)), ResourceAmounts.Uniform(6));
+        var c = Member(new HexCoord(8, 0), ResourceAmounts.Uniform(100), settledAt: T0.AddMinutes(20));
+        var store = Store(a, b, c);
+
+        var join = T0.AddMinutes(20);
+        store.SettleTo(join);
+
+        Assert.Single(store.Outcome(a.Id).Completed);
+        var built = T0.AddMinutes(10);
+        var gain = With(a, new PlacedBuilding(farmHex, BuildingType.Farm, 1)).CurrentTotals().ProductionPerHour - a.CurrentTotals().ProductionPerHour;
+        Assert.NotEqual(ResourceAmounts.Zero, gain);
+        var expectedA = ResourcePool.Create(a.Resources.At(built), a.Resources.RatePerHour + gain, a.Resources.Capacity, built).At(join);
+        AssertNear(expectedA + b.Resources.At(join) + c.Resources.At(join), Pooled(store, join, a, b, c), 1e-6);
+    }
+
     // ------------------------------------------------------------------ pooled spend
 
     [Fact]
