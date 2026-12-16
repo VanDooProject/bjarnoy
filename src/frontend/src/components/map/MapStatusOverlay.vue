@@ -79,7 +79,7 @@ const detail = computed(() =>
 </template>
 
 <style scoped>
-/* Above MapLoadingIndicator (8) so it covers that overlay, below the HUD
+/* Above MapLoadingIndicator (8) so it covers its top bar, below the HUD
    (TopBar/panels sit at 30+) so the header stays usable while the map
    is stuck. The container itself takes pointer events: nothing on the map
    is clickable until it is drawable. */

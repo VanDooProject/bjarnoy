@@ -2327,8 +2327,8 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
 
 /**
  * mount()'s tile-art loading progression, surfaced via
- * `HexMapRendererOptions.onLoadState` for a loading indicator to draw
- * (`MapLoadingIndicator.vue`):
+ * `HexMapRendererOptions.onLoadState` for the loading screen
+ * (`useMapLoadOverlay`, `MapStatusOverlay.vue`) and the top bar (`MapLoadingIndicator.vue`):
  * - `'terrain'`: nothing is drawable yet — the small terrain atlas (+ marker
  *   icons) is still loading.
  * - `'buildings'`: terrain is drawn, but building art (the much larger

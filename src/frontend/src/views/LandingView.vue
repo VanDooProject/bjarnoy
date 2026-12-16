@@ -633,7 +633,7 @@ const showLandfallBanner = computed(
 // useMapAnchor; `mode: 'screen'` is the ring-open case, a fixed point since
 // opening the ring already locks camera drag.
 // The plot the pointer aims at isn't on screen until the terrain atlas has
-// loaded (MapLoadingIndicator's centred overlay covers that phase) — an arrow
+// loaded (the loading screen's "Loading map…" step covers that phase) — an arrow
 // and "Click this plot" over an empty canvas point at nothing.
 const mapDrawn = computed(() => (canvasRef.value?.loadState.phase ?? 'terrain') !== 'terrain');
 
