@@ -69,4 +69,28 @@ public class RiverIndexTests
         Assert.False(index.IsRiver(new HexCoord(9, 9)));
         Assert.False(index.IsWide(new HexCoord(9, 9)));
     }
+
+    [Fact]
+    public void A_river_the_index_does_not_hold_is_asked_of_the_island_provider_and_wide_reads_that_islands_tiles()
+    {
+        var stored = Tile(0, RiverTileShape.Straight, RiverWidth.Stream, [TileOrientation.W], TileOrientation.E);
+        var up = Tile(10, RiverTileShape.Straight, RiverWidth.River, [TileOrientation.W], TileOrientation.E);
+        var tile = Tile(11, RiverTileShape.Straight, RiverWidth.River, [TileOrientation.W], TileOrientation.E);
+        var island = new Dictionary<HexCoord, RiverTile> { [up.Coord] = up, [tile.Coord] = tile };
+        var asked = new List<HexCoord>();
+        var index = new RiverIndex([stored], null, hex =>
+        {
+            asked.Add(hex);
+            return hex.Q >= 10 ? island : null;
+        });
+
+        Assert.True(index.IsRiver(stored.Coord));
+        Assert.Empty(asked);
+        Assert.True(index.IsRiver(tile.Coord));
+        Assert.True(index.IsWide(tile.Coord));
+        Assert.Equal(tile, index.TileAt(tile.Coord));
+        Assert.False(index.IsRiver(new HexCoord(12, 0)));
+        Assert.False(index.IsWide(new HexCoord(5, 0)));
+        Assert.Null(index.TileAt(new HexCoord(5, 0)));
+    }
 }
