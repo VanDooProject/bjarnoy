@@ -80,6 +80,12 @@ public sealed record ArmyDueInputs
     /// </summary>
     public Func<HexCoord, bool>? IsDock { get; init; }
 
+    /// <summary>
+    /// Whether a land army of this army's owner that reaches the hex on a move order folds into a garrison spot there (a spot of one of
+    /// its owner's settlements that holds its stacks): the settle's own rule, so the fold is due at arrival.
+    /// </summary>
+    public Func<HexCoord, bool>? IsOwnSpot { get; init; }
+
     /// <summary>The army owner's other armies in transit (the ones <see cref="Army.JoinInstant"/> may join this one with).</summary>
     public IEnumerable<Army> Siblings { get; init; } = [];
 
@@ -138,7 +144,7 @@ public static class ArmyDue
             }
         }
 
-        foreach (var own in OwnInstants(army, inputs.SpeedFactor, inputs.IsDock, inputs.Siblings))
+        foreach (var own in OwnInstants(army, inputs.SpeedFactor, inputs.IsDock, inputs.Siblings, inputs.IsOwnSpot))
         {
             Consider(own.At, own.Kind);
         }
@@ -166,10 +172,10 @@ public static class ArmyDue
     /// What happens to the army by itself, with nothing else in the world: arrival of its mission, the camp being built, the turn-around,
     /// the fold home, running out of food, joining a sibling, docking. A group of a gathering has none (the gathering decides when it goes).
     /// </summary>
-    public static ArmyDueAt? OwnAt(Army army, double speedFactor, Func<HexCoord, bool>? isDock = null, IEnumerable<Army>? siblings = null)
+    public static ArmyDueAt? OwnAt(Army army, double speedFactor, Func<HexCoord, bool>? isDock = null, IEnumerable<Army>? siblings = null, Func<HexCoord, bool>? isOwnSpot = null)
     {
         ArmyDueAt? best = null;
-        foreach (var instant in OwnInstants(army, speedFactor, isDock, siblings))
+        foreach (var instant in OwnInstants(army, speedFactor, isDock, siblings, isOwnSpot))
         {
             if (best is null || instant.At < best.Value.At)
             {
@@ -181,7 +187,7 @@ public static class ArmyDue
     }
 
     /// <summary>Every instant <see cref="OwnAt"/> chooses its earliest from (the army's later ones are what is left when the earliest changed nothing).</summary>
-    public static IEnumerable<ArmyDueAt> OwnInstants(Army army, double speedFactor, Func<HexCoord, bool>? isDock = null, IEnumerable<Army>? siblings = null)
+    public static IEnumerable<ArmyDueAt> OwnInstants(Army army, double speedFactor, Func<HexCoord, bool>? isDock = null, IEnumerable<Army>? siblings = null, Func<HexCoord, bool>? isOwnSpot = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         if (army.Location is not ArmyLocation.InTransit { Movement: var movement })
@@ -246,6 +252,10 @@ public static class ArmyDue
                 break;
             case ArmyMission.Move:
                 if (army.IsFleet && isDock?.Invoke(movement.Path[^1]) == true)
+                {
+                    yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Arrive);
+                }
+                else if (!army.IsFleet && isOwnSpot?.Invoke(movement.Path[^1]) == true)
                 {
                     yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Arrive);
                 }

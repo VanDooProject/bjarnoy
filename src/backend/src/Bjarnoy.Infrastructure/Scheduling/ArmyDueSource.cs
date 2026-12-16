@@ -145,6 +145,26 @@ public sealed class ArmyDueSource(
             : null;
         var risen = await armies.RisenLandAsync(world, cancellationToken).ConfigureAwait(false);
 
+        // A land army that moves onto a garrison spot of its owner folds in there on arrival: the owner's spots are read once per owner.
+        var ownerSpots = new Dictionary<string, List<GarrisonRelocation.Candidate>>();
+        Func<HexCoord, bool>? OwnSpotCheck(ArmyEntity entity, Army army)
+        {
+            if (army.IsFleet || army.Mission != ArmyMission.Move)
+            {
+                return null;
+            }
+
+            return hex => ownerSpots.TryGetValue(entity.OwnerId, out var spots)
+                && spots.Any(c => c.Spot.Coord == hex && GarrisonRelocation.Fits(c.Spot, army.Stacks));
+        }
+
+        foreach (var movingOwner in targets.Where(a => domains[a.Id] is { IsFleet: false, Mission: ArmyMission.Move }).Select(a => a.OwnerId).Distinct().ToList())
+        {
+            var sampler = await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
+            ownerSpots[movingOwner] = await new GarrisonRelocation(dbContext)
+                .OwnerSpotsAsync(world.Id, movingOwner, sampler.TerrainAt, new Dictionary<Guid, Settlement>(), cancellationToken).ConfigureAwait(false);
+        }
+
         foreach (var entity in targets)
         {
             var army = domains[entity.Id];
@@ -164,6 +184,7 @@ public sealed class ArmyDueSource(
                 SpeedFactor = world.SpeedFactor,
                 IsDock = docks is null ? null : hex => FleetDocking.Resolve(
                     docks, entity.SettlementId, hex, entity.OwnerId, s => GuildRelations.AreHostile(relationOf, entity.UserId, s.UserId)).Outcome != FleetDockOutcome.None,
+                IsOwnSpot = OwnSpotCheck(entity, army),
                 Siblings = siblings,
                 Hostile = hostile.Select(o => domains[o.Id]),
                 FieldBattleWith = other => FieldBattleOf(world.Id, entity, domains[entity.Id], byId[other.Id], other),
