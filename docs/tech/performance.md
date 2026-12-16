@@ -1125,6 +1125,27 @@ After about 10 s the landing holds 45–53 fps, limited by the intro's painting;
   never draws (all animation pages), `uploadImageWebGL2` went from 65–75 ms to 490–575 ms, and the first-draw frame stayed at
   330–350 ms because uploads are a small part of it.
 
+## Atlas lookups on the docs pages (measured 2026-12-16)
+
+The docs pages look their art up synchronously (`findAtlasFrame`, `findAtlasClip`) inside their templates, and re-render after
+every manifest batch (`atlasManifestVersion`, 17 batches on the tech tree page). Each lookup used to scan every manifest fetched so
+far (`pagesForIndex`, plus `categorySearchOrder` for `showcase`), 334 once all are in, and a clip looks up each of its frames on its
+own. A CPU profile of the tech tree page after load had 4.6 s of 6.1 s in `pagesForIndex` alone. Both scans are now cached per
+category on the live index and cleared when the manifest version changes.
+
+`/docs/tech-tree`, production build, headless shell, `taskset -c 0,1`, CPU throttling by CDP; long tasks from navigation until
+2 s without one, 3 runs each:
+
+| | Busy (long tasks) | Longest task | Quiet after |
+|---|---|---|---|
+| before, 1× | 10.5–12.2 s | 1.15–1.27 s | 11.7–13.6 s |
+| after, 1× | 1.6–2.1 s | 0.30–0.36 s | 3.3–3.6 s |
+| before, 4× slower | 43.3–49.9 s | 3.9–4.9 s | 45.8–52.1 s |
+| after, 4× slower | 5.2–6.6 s | 1.0–1.5 s | 7.6–9.0 s |
+
+This is what made `docs.spec.ts`'s "tech tree page scrolls" fail on a slow runner: its first `scrollTop` read after the wheel
+did not come back within the 5 s poll (at 6× throttling locally, the same error). After the change it passes at 6× and 8×.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,

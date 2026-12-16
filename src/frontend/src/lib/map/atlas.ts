@@ -233,16 +233,46 @@ export interface AtlasPageIndex {
 /** `json` is the live manifest store: it only holds the manifests fetched so far. */
 const REAL_INDEX: AtlasPageIndex = { json: MANIFESTS, webp: ATLAS_WEBP };
 
+/**
+ * `pagesForIndex` and `categorySearchOrder` over the live index, per category. Every art lookup runs through both
+ * (`findAtlasFrame`, and `findAtlasClip` once per frame of the clip), and each scan walks every manifest fetched so far
+ * (300+ once a page has fetched them all). Uncached, a docs page spent most of every render in them, and the tech tree
+ * page renders again after every manifest batch: its main thread stayed busy for seconds after load
+ * (docs/tech/performance.md, "Atlas lookups on the docs pages"). Invalidation: `MANIFESTS` only changes together with an
+ * `atlasManifestVersion` bump (atlasManifests.ts), so a new version clears both maps.
+ */
+const liveIndexMemo = {
+  version: -1,
+  pages: new Map<string, readonly PageInput[]>(),
+  searchOrder: new Map<string, readonly string[]>(),
+};
+
+function liveIndexCache(): typeof liveIndexMemo {
+  const version = atlasManifestVersion.value;
+  if (liveIndexMemo.version !== version) {
+    liveIndexMemo.version = version;
+    liveIndexMemo.pages.clear();
+    liveIndexMemo.searchOrder.clear();
+  }
+  return liveIndexMemo;
+}
+
 // Exported (only) so atlas.test.ts can check page discovery — in particular
 // that `match[1]` is compared for exact equality, so `pagesForIndex(idx,
 // 'terrain')` never picks up a `wasted-terrain-0.json` page — against
 // synthetic manifests, without needing real pack pages vendored (the
-// checked-in atlas doesn't ship any yet).
-export function pagesForIndex(
-  index: AtlasPageIndex,
-  category: string,
-): { page: number; manifest: AtlasManifest; webpUrl: string }[] {
-  const pages: { page: number; manifest: AtlasManifest; webpUrl: string }[] = [];
+// checked-in atlas doesn't ship any yet). The live index's answer is cached
+// (`liveIndexMemo`), so the list is shared: callers must not change it.
+export function pagesForIndex(index: AtlasPageIndex, category: string): readonly PageInput[] {
+  if (index !== REAL_INDEX) return scanPages(index, category);
+  const { pages } = liveIndexCache();
+  let found = pages.get(category);
+  if (!found) pages.set(category, (found = scanPages(index, category)));
+  return found;
+}
+
+function scanPages(index: AtlasPageIndex, category: string): PageInput[] {
+  const pages: PageInput[] = [];
   for (const [path, manifest] of Object.entries(index.json)) {
     const match = PAGE_NAME_RE.exec(path);
     if (!match || match[1] !== category) continue;
@@ -333,6 +363,14 @@ function withBuildingLevel1(category: string): readonly string[] {
  */
 // Exported (only) so atlas.test.ts can check the search order directly.
 export function categorySearchOrder(category: string, index: AtlasPageIndex = REAL_INDEX): readonly string[] {
+  if (index !== REAL_INDEX) return searchOrderIn(index, category);
+  const { searchOrder } = liveIndexCache();
+  let order = searchOrder.get(category);
+  if (!order) searchOrder.set(category, (order = searchOrderIn(index, category)));
+  return order;
+}
+
+function searchOrderIn(index: AtlasPageIndex, category: string): readonly string[] {
   const order = [category, ...ATLAS_PACKS.map((pack) => `${pack}-${category}`)];
   if (category === 'showcase') {
     // The showcase atlas is split into `showcase` plus one `<group>-showcase`
@@ -654,7 +692,7 @@ async function resolveAliases(
  * Each snapshot has its own record objects (later pages never mutate it).
  */
 async function loadPages(
-  pages: PageInput[],
+  pages: readonly PageInput[],
   onPage?: AtlasPageProgress,
   onPartial?: (partial: LoadedAtlas) => void,
 ): Promise<LoadedAtlas> {
@@ -724,8 +762,11 @@ export function enableAtlasMipmaps(source: Pick<TextureSource, 'autoGenerateMipm
   source.mipmapFilter = 'linear';
 }
 
-/** The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). */
-function pagesFor(category: string): PageInput[] {
+/**
+ * The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). Exported (only) so
+ * atlas.test.ts can check that the live index's scan is reused (`liveIndexMemo`).
+ */
+export function pagesFor(category: string): readonly PageInput[] {
   return pagesForIndex(REAL_INDEX, category);
 }
 
