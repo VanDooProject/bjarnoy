@@ -3035,7 +3035,7 @@ export class HexMapRenderer {
   // Paint drag (`setPaintDragEnabled`): off, a press pans as it always did. On, a primary press starts a paint drag instead (checked
   // at the press only: a drag that has begun runs on whatever the switch does meanwhile).
   private paintDragEnabled = false;
-  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean } | null = null;
+  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean; startScreen: { x: number; y: number } } | null = null;
   private longPressScreen: { x: number; y: number } | null = null;
   private longPress = new LongPressTracker(
     {
@@ -4176,7 +4176,7 @@ export class HexMapRenderer {
         this.dropPendingTap();
         this.idleDrift = false;
         const origin = this.hexAtPointer(screen).coord;
-        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false };
+        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false, startScreen: screen };
         this.setHoveredCoord(null);
         return;
       }
@@ -4320,6 +4320,8 @@ export class HexMapRenderer {
       if (!screen) return;
       const coord = this.hexAtPointer(screen).coord;
       const drag = this.paintDrag;
+      // Same slop a map click gets: a pointer that slips across a hex edge by a pixel is still a click.
+      if (!drag.started && Math.hypot(screen.x - drag.startScreen.x, screen.y - drag.startScreen.y) < DRAG_CLICK_SLOP_PX) return;
       if (coordKey(coord) === coordKey(drag.last)) return;
       if (!drag.started) {
         drag.started = true;
