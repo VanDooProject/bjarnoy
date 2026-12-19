@@ -88,7 +88,7 @@ export const V3_PARAMS: V3Params = {
   tilesPerSpring: 170,
   maxSprings: 48,
   springSpacing: 6,
-  streamWidenShare: 0.5,
+  streamWidenShare: 0.3,
 };
 
 /** What a bog tile is before the art is picked: moss, a lake tile or a shore (moss touching the lake). */
