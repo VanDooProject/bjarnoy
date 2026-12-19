@@ -952,9 +952,12 @@ export function isPrefetchedCategory(category: string): boolean {
   return !WORLD_STYLE_PACKS.some((pack) => category.startsWith(`${pack}-`));
 }
 
-/** `buildings-anim` and every `<pack>-buildings-anim`: loaded page by page for the clips the map draws (`loadAtlasPages`), never prefetched. */
+/**
+ * `buildings-anim`, every `<pack>-buildings-anim` and `units-anim` (the troops' walk clips): loaded page by page for the clips the map
+ * draws (`loadAtlasPages`), never prefetched.
+ */
 function isAnimCategory(category: string): boolean {
-  return category === 'buildings-anim' || category.endsWith('-buildings-anim');
+  return category === 'buildings-anim' || category.endsWith('-buildings-anim') || category === 'units-anim';
 }
 
 function prefetchPriority(category: string): number {

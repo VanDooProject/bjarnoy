@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { TroopFigureLayer, unitWalkClipsOf, type HexSprites, type TroopFigureDraw } from './troopFigureLayer';
 import type { AtlasClip, LoadedAtlas } from './atlas';
+import { createAnimLoader } from './textures';
 
 // jsdom has no 2D canvas; the grey circle's disc texture only needs one to be built.
 vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
@@ -176,5 +177,14 @@ describe('unitWalkClipsOf', () => {
     expect(unitWalkClipsOf(atlas({ a: clip() }, ['a_rest', 'a_f00'])).size).toBe(0);
     expect(unitWalkClipsOf(atlas({ a: clip({ overlay: false }) }, ['a_rest', 'a_f00', 'a_f01'])).size).toBe(0);
     expect(unitWalkClipsOf(atlas({ a: clip({ frames: [] }) }, ['a_rest'])).size).toBe(0);
+  });
+});
+
+describe('walk clip loading', () => {
+  it('resolves without handing anything out when the category has no pages (art without walk clips yet)', async () => {
+    const onResult = vi.fn();
+    const loader = createAnimLoader('no-such-anim', () => Promise.resolve(undefined), (_statics, a) => unitWalkClipsOf(a));
+    await expect(loader.request(['thrall/E'], onResult)).resolves.toBeUndefined();
+    expect(onResult).not.toHaveBeenCalled();
   });
 });

@@ -153,7 +153,6 @@ import {
   actionStart,
   advanceActionFrame,
   advanceClipFrame,
-  clipFrameIndex,
   clipTimingOf,
   phasedStart,
   sharedClockPlayback,
@@ -2860,6 +2859,13 @@ export class HexMapRenderer {
   private unitWalkRequested = new Set<string>();
   /** The `animUnit`s a marching army drew static this frame for lack of a clip: requested once the army loop ends. */
   private unitWalkWanted = new Set<string>();
+  /** The static sprites already looked up without a clip, so a marching army builds their `animUnit` once, not every frame. */
+  private unitWalkMissing = new Set<string>();
+  /** The `animUnit`s whose load failed: asked for again after the next terrain rebuild, like the building clips. */
+  private unitWalkFailed = new Set<string>();
+  /** Whether the last army overlay drew a walk frame: the clips' clock then steps at 12 fps like a building clip's. */
+  private troopsWalking = false;
+  private troopsWalkingNow = false;
   // Issue #93/#94: the SVG marker icon set (see markerIcons.ts), drawn as
   // pooled Sprites parented to markerLayer — `Graphics` is a `Container`, so
   // they pan/zoom and fade with the rest of the marker chrome for free.
@@ -3643,8 +3649,9 @@ export class HexMapRenderer {
     // are, so it draws only if something else changed. Everything else below (camera, markers, fades,
     // hover, the fog's reveal cross-fade) runs per tick.
     const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
-    // 12 fps while a building clip plays (the clips' 6/4/12 fps land on whole steps), 10 fps otherwise.
-    this.slowMotionClock.setStepMs(this.topAnimState.size > 0 ? CLIP_MOTION_STEP_MS : SLOW_MOTION_STEP_MS);
+    // 12 fps while a building clip or a troop's walk plays (the clips' 6/4/12 fps land on whole steps), 10 fps otherwise.
+    const clipsPlaying = this.topAnimState.size > 0 || this.troopsWalking;
+    this.slowMotionClock.setStepMs(clipsPlaying ? CLIP_MOTION_STEP_MS : SLOW_MOTION_STEP_MS);
     const waterDelta = this.slowMotionClock.step(this.app!.ticker.deltaMS);
     // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
     if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
@@ -3652,7 +3659,7 @@ export class HexMapRenderer {
     if (waterDelta !== null) {
       // While clips play, they advance by whole 12 fps steps (wholeSteps), so a 6 fps clip changes frame on every second step.
       const clipDelta = clampAnimationDeltaMs(waterDelta);
-      this.advanceTopAnimations((this.topAnimState.size > 0 ? wholeSteps(clipDelta) : clipDelta) * waterDebugTuning.mapAnimationSpeed);
+      this.advanceTopAnimations((clipsPlaying ? wholeSteps(clipDelta) : clipDelta) * waterDebugTuning.mapAnimationSpeed);
       this.lakeClockMs = this.animClockMs;
       this.slowMotionNowMs = performance.now();
     }
@@ -5627,6 +5634,7 @@ export class HexMapRenderer {
     } else {
       this.rebuildTerrain(groundCoords, fogActive);
       this.requestDrawnAnimUnits();
+      this.retryFailedUnitWalkClips();
     }
     fogPerfStats.terrainMs = performance.now() - phaseStart;
 
@@ -8095,7 +8103,9 @@ export class HexMapRenderer {
       statics.push({ ...frame, ...partOffset(frame.meta, part.slot) });
       const clip = marching ? this.unitWalkClips.get(name) : undefined;
       walking.push(clip ?? null);
-      if (marching && !clip) {
+      if (clip) this.troopsWalkingNow = true;
+      else if (marching && !this.unitWalkMissing.has(name)) {
+        this.unitWalkMissing.add(name);
         const unit = animUnit(part.family, camera);
         if (!this.unitWalkRequested.has(unit)) this.unitWalkWanted.add(unit);
       }
@@ -8112,8 +8122,7 @@ export class HexMapRenderer {
         figures.push({ texture: statics[i]!.texture, dx: statics[i]!.dx, dy: statics[i]!.dy });
         return;
       }
-      const phase = part.slot ? SLOT_PHASE[part.slot] : 0;
-      const index = (clipFrameIndex(clip.timing, this.animClockMs) + phase) % clip.timing.frameCount;
+      const index = sharedClockPlayback(clip.timing, this.animClockMs, part.slot ? SLOT_PHASE[part.slot] : 0).frame;
       figures.push({ texture: clip.frames[index]!, dx: statics[i]!.dx, dy: statics[i]!.dy });
     });
     const from = point.hexes[0]!;
@@ -8186,7 +8195,7 @@ export class HexMapRenderer {
     return this.unitAtlas;
   }
 
-  /** Asks for the walk clips of the units `troopFigureOf` found none for this frame; a failed load is asked for again by a later frame. */
+  /** Asks for the walk clips of the units `troopFigureOf` found none for this frame; a failed load is retried after the next terrain rebuild. */
   private requestWantedUnitWalkClips() {
     if (this.unitWalkWanted.size === 0) return;
     const units = [...this.unitWalkWanted];
@@ -8195,11 +8204,20 @@ export class HexMapRenderer {
     requestUnitWalkClips(units, (clips) => {
       if (this.destroyed) return;
       this.unitWalkClips = clips;
+      this.unitWalkMissing.clear();
       this.renderRequested = true;
     }).catch((err) => {
       console.warn('HexMapRenderer: the unit walk clips failed to load', err);
-      for (const unit of units) this.unitWalkRequested.delete(unit);
+      for (const unit of units) this.unitWalkFailed.add(unit);
     });
+  }
+
+  /** Lets the walk clips that failed to load be asked for again (run after a terrain rebuild, as the building clips are). */
+  private retryFailedUnitWalkClips() {
+    if (this.unitWalkFailed.size === 0) return;
+    for (const unit of this.unitWalkFailed) this.unitWalkRequested.delete(unit);
+    this.unitWalkFailed.clear();
+    this.unitWalkMissing.clear();
   }
 
   /** "Simple troops" (Settings → Graphics, simpleTroopsPreference.ts): armies as the flag and ship markers instead of figures. */
@@ -8396,6 +8414,7 @@ export class HexMapRenderer {
       this.clearArmyStatic();
       this.syncArmyCullSources([]);
       this.troops.clear();
+      this.troopsWalking = false;
       this.syncTroopTopFades(NO_TROOP_TOP_FADES);
       return;
     }
@@ -8574,6 +8593,8 @@ export class HexMapRenderer {
       }
     }
     this.requestWantedUnitWalkClips();
+    this.troopsWalking = this.troopsWalkingNow;
+    this.troopsWalkingNow = false;
 
     // The fade first: the grey copy of a hex's top under a squad takes that top's alpha.
     this.syncTroopTopFades(fadedTops);

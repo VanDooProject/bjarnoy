@@ -86,8 +86,8 @@ describe('ATLAS_PACKS / categorySearchOrder', () => {
     ]);
   });
 
-  it('keeps both animation categories out of the background prefetch, they load page by page for the clips the map draws', () => {
-    expect(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim', 'wasted-terrain'].filter(isPrefetchedCategory)).toEqual([
+  it('keeps the animation categories out of the background prefetch, they load page by page for the clips the map draws', () => {
+    expect(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim', 'units-anim', 'wasted-terrain'].filter(isPrefetchedCategory)).toEqual([
       'wasted-terrain',
     ]);
   });

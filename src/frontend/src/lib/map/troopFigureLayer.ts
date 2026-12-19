@@ -10,7 +10,7 @@
 import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { neighbors, type AxialCoord } from '../hex/coords';
 import { loadAtlasCategory, type LoadedAtlas } from './atlas';
-import type { ClipTiming } from './clipPlayback';
+import { clipTimingOf, type ClipTiming } from './clipPlayback';
 import { createAnimLoader } from './textures';
 import { plainFrameName } from './unitFigures';
 import { isoGridPosition, isoTopPoints } from '../hex/geometry';
@@ -99,7 +99,7 @@ export function unitWalkClipsOf(atlas: LoadedAtlas): Map<string, UnitWalkClip> {
     out.set(key, {
       rest,
       frames: frames as Texture[],
-      timing: { frameCount: frames.length, fps: clip.fps, playback: clip.playback, pause: clip.pause },
+      timing: clipTimingOf({ ...clip, frameRects: frames }),
     });
   }
   return out;
