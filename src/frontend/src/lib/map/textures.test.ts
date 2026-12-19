@@ -39,6 +39,8 @@ import {
   giantOrientationFor,
   peakBaseTextureFor,
   peakTopTextureFor,
+  removeFamiliesFromTextures,
+  staticFamilyFor,
 } from './textures';
 import { peakCoverage, type PeakPlacement } from './peakPieces';
 import { PALISADE_FAMILY } from './palisadeTiles';
@@ -211,7 +213,8 @@ describe('KEY_FAMILY dedicated shrine, archery range and lumberjack art', () => 
     expect(KEY_FAMILY.shrineofullr).toBe('ullrshrine');
     expect(KEY_FAMILY.shrineofnjord).toBe('njordshrine');
     expect(KEY_FAMILY.archeryrange).toBe('archeryrange');
-    expect(KEY_FAMILY.lumberjack).toBe('lumberjack');
+    // The plain lumberjack family is retired: its art is no longer packed, every lumberjack draws a biome family.
+    expect(KEY_FAMILY.lumberjack).toBeUndefined();
   });
 });
 
@@ -2067,7 +2070,9 @@ describe('bog buildings and lake decorations', () => {
     expect(textureKeyFor(lumberjack({ forestKind: 'birch' }))).toBe('lumberjackbirch');
     expect(textureKeyFor(lumberjack({ forestKind: 'taiga' }))).toBe('lumberjacktaiga');
     expect(textureKeyFor(lumberjack({}))).toBe('lumberjackmixed');
-    expect(textureKeyFor(lumberjack({ forestKind: 'birch', wasted: true }))).toBe('lumberjack');
+    // Outside a living forest the biome rule does not apply: the retired plain lumberjack is replaced by the mixed one.
+    expect(textureKeyFor(lumberjack({ forestKind: 'birch', wasted: true }))).toBe('lumberjackmixed');
+    expect(textureKeyFor(lumberjack({ terrain: 'grass', forestKind: 'taiga' }))).toBe('lumberjackmixed');
 
     const textures = labelled([]);
     (textures.top as Record<string, unknown>).lumberjackbirch = Object.fromEntries(
@@ -2963,4 +2968,70 @@ describe('peak piece art', () => {
   function terrainOnly(): LoadedAtlas {
     return { textures: { grasstile_E_base: fakeTexture('g') }, frameMeta: { grasstile_E_base: { family: 'grasstile', layer: 'base' } }, clips: {} };
   }
+});
+
+describe('removeFamiliesFromTextures', () => {
+  const sprite = (label: string) => label as unknown as Texture;
+  const orientations = (value: unknown[]) => Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, value])) as never;
+  function textures(): TileTextures {
+    const base = buildTileTextures([{ textures: {}, frameMeta: {}, clips: {} }]);
+    return {
+      ...base,
+      base: { farm: orientations([]), grass: orientations([]) } as never,
+      baseIndexed: { farm: orientations([sprite('b')]) } as never,
+      top: { farm: orientations([sprite('f1')]), vikinghut: orientations([sprite('h1')]), forest: orientations([sprite('t')]) } as never,
+      animTop: { farm: orientations([{ id: 'clip' }]), vikinghut: orientations([{ id: 'hut clip' }]) } as never,
+      giants: { giantmountain: { E: {} }, 'naglfar#1': { E: {} }, naglfar: { E: {} } } as never,
+      giantAnims: { naglfar: { E: {} }, 'naglfar#1': { E: {} }, giantshrine: { E: {} } } as never,
+    };
+  }
+
+  it('drops the static art, the clips and the giants of the given families, and nothing else', () => {
+    const before = textures();
+    const after = removeFamiliesFromTextures(before, new Set(['farm', 'naglfar']));
+    expect(Object.keys(after.top)).toEqual(['vikinghut', 'forest']);
+    expect(after.base.farm).toBeUndefined();
+    expect(after.base.grass).toBeDefined();
+    expect(after.baseIndexed.farm).toBeUndefined();
+    expect(Object.keys(after.animTop)).toEqual(['vikinghut']);
+    // Every art level of a giant goes with its family.
+    expect(Object.keys(after.giants)).toEqual(['giantmountain']);
+    expect(Object.keys(after.giantAnims)).toEqual(['giantshrine']);
+    // The input is left as it was: sprites already handed it are not changed under them.
+    expect(Object.keys(before.top)).toContain('farm');
+  });
+
+  it('keeps terrain keys, which the terrain atlas owns and nothing releases', () => {
+    const after = removeFamiliesFromTextures(textures(), new Set(['foresttile', 'forest_taiga', 'grasstile']));
+    expect(after.top.forest).toBeDefined();
+    expect(after.base.grass).toBeDefined();
+  });
+
+  it('is the same object when there is nothing to remove, and shares the untouched fields', () => {
+    const before = textures();
+    expect(removeFamiliesFromTextures(before, new Set())).toBe(before);
+    const after = removeFamiliesFromTextures(before, new Set(['farm']));
+    expect(after.riverBase).toBe(before.riverBase);
+  });
+});
+
+describe('staticFamilyFor', () => {
+  const at = (overrides: Partial<Tile>): Tile => ({ q: 0, r: 0, terrain: 'grass', ...overrides });
+
+  it('names the family a tile draws from the tile alone, the same one its top art is looked up under', () => {
+    expect(staticFamilyFor(at({ buildingType: 'farm', buildingLevel: 2 }))).toBe(KEY_FAMILY.farm);
+    expect(staticFamilyFor(at({ buildingType: 'tower', terrain: 'sand' }))).toBe(KEY_FAMILY.towersand);
+    expect(staticFamilyFor(at({ buildingType: 'sawmill' }))).toBe(KEY_FAMILY.sawmillriver);
+    expect(staticFamilyFor(at({ buildingType: 'lumberjack', terrain: 'forest', forestKind: 'taiga' }))).toBe('lumberjack_taiga');
+  });
+
+  it('names the biome lumberjack of a forest, and the mixed one on a wasted forest or outside any forest', () => {
+    expect(staticFamilyFor(at({ buildingType: 'lumberjack', terrain: 'forest', forestKind: 'birch', wasted: true }))).toBe('lumberjack_mixed');
+    expect(staticFamilyFor(at({ buildingType: 'lumberjack' }))).toBe('lumberjack_mixed');
+  });
+
+  it('follows a river building\'s own art key', () => {
+    const art = { key: 'sawmillbend' as const, orientation: 'E' as const };
+    expect(staticFamilyFor(at({ buildingType: 'sawmill' }), art)).toBe(KEY_FAMILY.sawmillbend);
+  });
 });

@@ -37,8 +37,12 @@ import {
   loadAtlasPackCategory,
   loadAtlasPages,
   pagesOfAnimUnit,
+  notifyBuildingArtLoaded,
+  parseAnimUnit,
   loadOptionalAtlasCategory,
+  resolveAliases,
   unloadAtlasCategory,
+  unloadAtlasPages,
   type AtlasClip,
   type AtlasGiantPlacement,
   swayFramesPerColumn,
@@ -47,6 +51,7 @@ import {
   type AtlasPageProgress,
   type LoadedAtlas,
 } from './atlas';
+import { ANIM_BUNDLE_CATEGORY, animPagesIn, loadAtlasIndex } from './atlasIndex';
 import { CAMP_FAMILIES, type CampFamily } from './campPlacement';
 import {
   classifyGiantClips,
@@ -61,6 +66,7 @@ import {
 } from './giantTiles';
 import { classifyPeakFrames, PEAK_ART_FAMILY, peakArtFamily, peakPartFor, type PeakCoverage, type PeakPartMap } from './peakPieces';
 import { PALISADE_FAMILY, isRefusal, palisadeTileFor, type PalisadePiece } from './palisadeTiles';
+import { lumberjackForestKind } from './lumberjackArt';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { isActionClip, resolveClip, withActionLoop, type ClipLoop } from './actionClip';
 import { drawsAsSea, type BogTile, type ForestKind, type RiverTile, type Terrain, type Tile, type TileOrientation } from './types';
@@ -80,6 +86,7 @@ import {
   tributaryOrientationOf,
   widenStraightOrientationOf,
 } from './types';
+import { createStaticFamilyLoader } from './staticFamilyLoader';
 import { TILE_ART_TOPFACE_H_FRAC } from './tileSize';
 
 export const TILE_ART_NATIVE_W = 200;
@@ -172,7 +179,7 @@ export type TextureKey =
   | 'towerbog'
   // The Longhouse on sand (3D_assets hextile165): a texture-lookup key, the wire type is `longhouse`.
   | 'longhousesand'
-  // The Lumberjack in each living forest biome (3D_assets hextile262-264): texture-lookup keys, the wire type is `lumberjack`.
+  // The Lumberjack per forest biome (3D_assets hextile262-264): texture-lookup keys, the wire type is `lumberjack` (see lumberjackArt.ts).
   | 'lumberjackmixed'
   | 'lumberjackbirch'
   | 'lumberjacktaiga'
@@ -235,7 +242,6 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   reindeerherder: 'reindeerherder',
   farm: 'farm',
   pumpkinfarm: 'farm_pumpkin',
-  lumberjack: 'lumberjack',
   // The Lumberjack in its forest, one per biome (3D_assets hextile262-264), picked by `textureKeyFor`; the art ships only the
   // NE, E and SE rotations, which `topOrientationFor` maps every rotation onto.
   lumberjackmixed: 'lumberjack_mixed',
@@ -1605,13 +1611,13 @@ interface AnimStatics {
 
 /**
  * Loads one animation category (`buildings-anim`, `${pack}-buildings-anim`) page by page, only for the units (`animUnit`: a family in
- * one orientation) the map actually draws. A page stays loaded until `reset` (animations turned off): a unit's pages are never dropped
- * while it may still be on screen.
+ * one orientation, for the core category also at one art level) the map actually draws. A page stays loaded until `reset` (animations
+ * turned off) or `releasePagesNotFor` (the map moved to another island): a unit's pages are never dropped while it may still be on screen.
  *
  * Every result handed to `onTextures` is built from all the pages loaded so far, so each is a superset of the one before (a clip is only
  * ever handed out complete, the classifiers drop one whose frames are not all on the loaded pages). Results share one promise chain, so
- * they reach `onTextures` in the order the pages arrived. The static pools `build` resolves the clips against are classified once and
- * shared by every result: only the clips change page by page.
+ * they reach `onTextures` in the order the pages arrived. `statics` is asked again for each result: it memoises what it classified, and
+ * only changes when the static art it is built from did.
  */
 interface AnimLoader {
   /**
@@ -1620,13 +1626,18 @@ interface AnimLoader {
    * once everything is handed out. `onPage` counts this loader's own page loads cumulatively (loaded, requested).
    */
   request(units: Iterable<string>, onTextures: (textures: TileTextures) => void, onPage?: AtlasPageProgress): Promise<void>;
+  /** Releases the GPU textures of every loaded page that none of `keep`'s units needs, and forgets that they were requested (the caller stops showing them first). */
+  releasePagesNotFor(keep: Iterable<string>): Promise<void>;
   /** Forgets every request and releases the pages' GPU textures (the caller points its sprites back at static art first). A request still in flight stops handing out results. */
   reset(): void;
 }
 
 function createAnimLoader<S>(
   category: string,
-  statics: () => Promise<S>,
+  /** The static art the units' clips are resolved against; for the core category it waits for the static families of `units`. */
+  statics: (units: readonly string[]) => Promise<S>,
+  /** The pages of the category that carry the clips of `units`. */
+  pagesOf: (units: readonly string[]) => Promise<readonly number[]>,
   build: (statics: S, atlas: LoadedAtlas) => TileTextures,
 ): AnimLoader {
   let epoch = 0;
@@ -1636,14 +1647,6 @@ function createAnimLoader<S>(
   let loaded = 0;
   let total = 0;
   let chain: Promise<unknown> = Promise.resolve();
-  let staticsLoading: Promise<S> | null = null;
-  const memoStatics = () => {
-    const promise = (staticsLoading ??= statics());
-    promise.catch(() => {
-      if (staticsLoading === promise) staticsLoading = null;
-    });
-    return promise;
-  };
   const unionOfLoaded = (): LoadedAtlas => {
     const atlas: LoadedAtlas = { textures: {}, frameMeta: {}, clips: {} };
     for (const page of loadedPages.values()) {
@@ -1657,14 +1660,16 @@ function createAnimLoader<S>(
   return {
     async request(units, onTextures, onPage) {
       const myEpoch = epoch;
-      const [pools, unitPages] = await Promise.all([memoStatics(), animUnitPages(category)]);
+      const wanted = [...units];
+      const [, pages] = await Promise.all([statics(wanted), pagesOf(wanted)]);
       if (epoch !== myEpoch) return;
-      const needed = new Set<number>();
-      for (const unit of units) for (const page of pagesOfAnimUnit(unitPages, unit)) needed.add(page);
+      const needed = new Set<number>(pages);
       if (needed.size === 0) return;
       const handOut = () => {
         chain = chain
-          .then(() => {
+          .then(async () => {
+            if (epoch !== myEpoch) return;
+            const pools = await statics(wanted);
             if (epoch === myEpoch) onTextures(build(pools, unionOfLoaded()));
           })
           .catch(() => {}); // The request's own rejection is what callers handle.
@@ -1726,6 +1731,20 @@ function createAnimLoader<S>(
       }
       await chain;
     },
+    async releasePagesNotFor(keep) {
+      const myEpoch = epoch;
+      const keepPages = new Set(await pagesOf([...keep]));
+      if (epoch !== myEpoch) return;
+      const drop = [...loadedPages.keys()].filter((page) => !keepPages.has(page));
+      if (drop.length === 0) return;
+      for (const page of drop) {
+        loadedPages.delete(page);
+        requestedPages.delete(page);
+      }
+      loaded -= drop.length;
+      total -= drop.length;
+      await unloadAtlasPages(category, drop);
+    },
     reset() {
       epoch += 1;
       requestedPages = new Map();
@@ -1733,23 +1752,102 @@ function createAnimLoader<S>(
       loaded = 0;
       total = 0;
       chain = Promise.resolve();
-      staticsLoading = null;
       void unloadAtlasCategory(category);
     },
   };
 }
 
+/**
+ * The static building families of the map (`buildings-level1` + `buildings-static`, bundled per family): loaded for the families the
+ * map draws, a page at a time (`requestStaticFamilies`), released when it moves to another island (`releaseStaticFamilies`). The
+ * result is `buildTileTextures([level1, static], undefined, { sparse: true })` over all pages loaded so far: sparse because a
+ * family's pages arrive one by one (level 1 first, the other levels after), `mergeTileTextures` fills the holes.
+ */
+const staticFamilyLoader = createStaticFamilyLoader<TileTextures>({
+  index: loadAtlasIndex,
+  loadPages: loadAtlasPages,
+  unloadPages: unloadAtlasPages,
+  resolveAliases,
+  build: (level1, statics) => buildTileTextures([level1, statics], undefined, { sparse: true }),
+});
+
+/**
+ * Loads the `buildings-level1` and `buildings-static` pages of `families` (art family names, `KEY_FAMILY` values) that no earlier
+ * call asked for, one page at a time: the level-1 pages first, so every building shows some art as early as possible. After each page
+ * `onTextures` gets everything loaded so far (a superset of the previous result; merge it with `mergeTileTextures`); a call whose
+ * families are all loaded already gets the current result once. Families without bundled art (terrain families, packs) load nothing.
+ * `onPage` counts the pages this call needs. See `staticFamilyLoader.ts`.
+ */
+export function requestStaticFamilies(
+  families: Iterable<string>,
+  onTextures: (textures: TileTextures) => void,
+  onPage?: AtlasPageProgress,
+): Promise<void> {
+  return staticFamilyLoader.request(families, onTextures, onPage).then(notifyBuildingArtLoaded);
+}
+
+/**
+ * Forgets every static family not in `keep` and frees its pages' GPU textures; returns the families released. The caller drops them
+ * from its own `TileTextures` in the same synchronous step (`removeFamiliesFromTextures`), before anything is drawn again: the pages
+ * are destroyed right after.
+ */
+export function releaseStaticFamilies(keep: ReadonlySet<string>): string[] {
+  return staticFamilyLoader.release(keep);
+}
+
+/**
+ * `textures` without the art of `families` (static `base`/`baseIndexed`/`top`, their animation clips and the giants): what a caller does
+ * to its merged `TileTextures` when the families' pages are released, so no sprite is handed a destroyed texture afterwards. Terrain
+ * keys stay (the terrain atlas owns them, nothing releases it); every other field is shared with `textures`.
+ */
+export function removeFamiliesFromTextures(textures: TileTextures, families: ReadonlySet<string>): TileTextures {
+  if (families.size === 0) return textures;
+  const dropKeys = (Object.entries(KEY_FAMILY) as [TextureKey, string][])
+    .filter(([key, family]) => families.has(family) && !TERRAIN_TEXTURE_KEYS.has(key))
+    .map(([key]) => key);
+  const without = <V>(record: Partial<Record<TextureKey, V>>): Partial<Record<TextureKey, V>> => {
+    const copy = { ...record };
+    for (const key of dropKeys) delete copy[key];
+    return copy;
+  };
+  const withoutGiants = <V>(record: Partial<Record<string, V>>): Partial<Record<string, V>> =>
+    Object.fromEntries(Object.entries(record).filter(([stage]) => !families.has(stage.split('#')[0]))) as Partial<Record<string, V>>;
+  return {
+    ...textures,
+    base: without(textures.base),
+    baseIndexed: without(textures.baseIndexed),
+    top: without(textures.top),
+    animTop: without(textures.animTop),
+    giants: withoutGiants(textures.giants),
+    giantAnims: withoutGiants(textures.giantAnims),
+  };
+}
+
+let coreTerrainStatics: Promise<TileTextures> | null = null;
+/** The terrain atlas classified once, the pool the biome forests' clips are resolved against. */
+function terrainStatics(): Promise<TileTextures> {
+  if (!coreTerrainStatics) {
+    const promise = loadAtlasCategory('terrain').then((atlas) => buildTileTextures([atlas]));
+    coreTerrainStatics = evictOnReject(promise, () => {
+      if (coreTerrainStatics === promise) coreTerrainStatics = null;
+    });
+  }
+  return coreTerrainStatics;
+}
+
+let coreAnimPools: { version: number; pools: AnimStatics } | null = null;
+
 const coreAnimLoader = createAnimLoader<AnimStatics>(
-  'buildings-anim',
-  () =>
-    Promise.all([
-      loadAtlasCategory('buildings-static'),
-      loadOptionalAtlasCategory('buildings-level1'),
-      loadAtlasCategory('terrain'),
-    ]).then(([staticAtlas, level1Atlas, terrainAtlas]) => ({
-      terrain: buildTileTextures([terrainAtlas]),
-      buildings: buildTileTextures([staticAtlas, level1Atlas]),
-    })),
+  ANIM_BUNDLE_CATEGORY,
+  async (units) => {
+    // The clips of a unit resolve against its family's static art: wait for the families the map asked for.
+    const [terrain] = await Promise.all([terrainStatics(), staticFamilyLoader.request(new Set(units.map((u) => parseAnimUnit(u).family)))]);
+    // Classified once per version of the static result: the pools only change when a family is loaded or released.
+    const { version, result } = staticFamilyLoader.current();
+    if (coreAnimPools?.version !== version) coreAnimPools = { version, pools: { terrain, buildings: result } };
+    return coreAnimPools.pools;
+  },
+  async (units) => animPagesIn(await loadAtlasIndex(), units.map(parseAnimUnit)),
   buildAnimTextures,
 );
 
@@ -1761,8 +1859,10 @@ const coreAnimLoader = createAnimLoader<AnimStatics>(
  * (a superset of the previous result); a call whose pages are all loaded already gets that result once. Used only while
  * `animationPreference.effective` is true (see `HexMapRenderer.syncAnimationAtlases`).
  *
- * `buildings-static`, `buildings-level1` and `terrain` come from atlas.ts's own per-category cache: by the time animations turn on they
- * have almost always loaded already.
+ * The clips resolve against the static art of their families: a request waits for the static family loader to have loaded the families of
+ * its units (`requestStaticFamilies`; the map asks for them first), and its pools are classified again only when that result changed.
+ * The pages come from `atlas-index.json`'s clips (a unit's family, orientation and level; a billboard or levelless clip serves every
+ * rotation or level), not from a scan of every anim manifest.
  */
 export function requestAnimUnits(
   units: Iterable<string>,
@@ -1780,6 +1880,14 @@ export function requestAnimUnits(
  */
 export function unloadAnimAtlases(): void {
   coreAnimLoader.reset();
+}
+
+/**
+ * Releases the loaded `buildings-anim` pages that no unit of `keep` needs (the units of the families `releaseStaticFamilies` just let go
+ * are left out of it). The caller drops those families' clips from its `TileTextures` first (`removeFamiliesFromTextures`).
+ */
+export function releaseAnimPagesNotFor(keep: Iterable<string>): Promise<void> {
+  return coreAnimLoader.releasePagesNotFor(keep);
 }
 
 const packLoading = new Map<AtlasPack, Promise<TileTextures>>();
@@ -1825,14 +1933,20 @@ const packAnimLoaders = new Map<AtlasPack, AnimLoader>();
 function packAnimLoader(pack: AtlasPack): AnimLoader {
   let loader = packAnimLoaders.get(pack);
   if (!loader) {
+    const category = `${pack}-buildings-anim`;
     loader = createAnimLoader<PackStatics>(
-      `${pack}-buildings-anim`,
+      category,
       () =>
         Promise.all([
           loadAtlasPackCategory(pack, 'terrain'),
           loadAtlasPackCategory(pack, 'buildings-static'),
           loadAtlasPackCategory(pack, 'buildings-level1'),
         ]),
+      // A pack's animation pages are not bundled per family: the pages come from a scan of its manifests, which know no levels.
+      async (units) => {
+        const byUnit = await animUnitPages(category);
+        return [...new Set(units.flatMap((unit) => pagesOfAnimUnit(byUnit, unit)))];
+      },
       ([terrain, buildings, level1], atlas) => buildTileTextures([terrain, buildings, level1], atlas),
     );
     packAnimLoaders.set(pack, loader);
@@ -1958,9 +2072,8 @@ export function textureKeyFor(tile: Tile, riverArt?: RiverArt): TextureKey {
   if (tile.buildingType === 'tower' && tile.terrain === 'forest') return 'towerforest';
   if (tile.buildingType === 'tower' && tile.terrain === 'sand') return 'towersand';
   if (tile.buildingType === 'longhouse' && tile.terrain === 'sand') return 'longhousesand';
-  // A Lumberjack stands in a forest: a living one draws its biome's lumberjack (a forest without a kind is the mixed one, as for
-  // the forest itself); a wasted forest keeps the plain `lumberjack` art.
-  if (tile.buildingType === 'lumberjack' && tile.terrain === 'forest' && !tile.wasted) return BIOME_LUMBERJACK_KEY[tile.forestKind ?? 'mixed'];
+  // A Lumberjack draws its forest's biome lumberjack, the mixed one outside a living forest (`lumberjackForestKind`).
+  if (tile.buildingType === 'lumberjack') return BIOME_LUMBERJACK_KEY[lumberjackForestKind(tile)];
   if (tile.buildingType) return tile.buildingType;
   if (tile.wasted) return WASTED_TEXTURE_KEY[seaArt(tile.terrain)] ?? seaArt(tile.terrain);
   if (tile.bog) return bogTextureKey(tile.bog);
@@ -2247,10 +2360,26 @@ function riverCampArtLevel(tile: Tile, riverArt?: RiverArt): number | undefined 
   return camp && riverArt?.key === camp.family ? campArtLevel(camp) : undefined;
 }
 
+/**
+ * The texture key a tile's top art is looked up under, from the tile alone (no loaded art needed): a camp's own family, else
+ * `textureKeyFor`. The one rule behind `topKeyAndIndex`, and behind `staticFamilyFor`, which the map asks the static family loader
+ * with before that family's art is loaded.
+ */
+function topArtKeyFor(tile: Tile, riverArt?: RiverArt): TextureKey {
+  const camp = drawnCampOf(tile);
+  if (camp && !riverArt) return camp.family as CampFamily;
+  return textureKeyFor(tile, riverArt);
+}
+
+/** The art family whose static pages hold a tile's top art (`KEY_FAMILY` of `topArtKeyFor`), or `undefined` for a key without art. */
+export function staticFamilyFor(tile: Tile, riverArt?: RiverArt): string | undefined {
+  return KEY_FAMILY[topArtKeyFor(tile, riverArt)];
+}
+
 /** The texture key and art-level index a tile's top layer resolves to: a camp's own family (guarded or cleared level), a building's level, or a terrain variant. */
 function topKeyAndIndex(textures: TileTextures, tile: Tile, riverArt?: RiverArt): { key: TextureKey; index: number } {
   const camp = drawnCampOf(tile);
-  if (camp && !riverArt) return { key: camp.family as CampFamily, index: campArtLevel(camp) };
+  if (camp && !riverArt) return { key: topArtKeyFor(tile, riverArt), index: campArtLevel(camp) };
   const key = artKeyFor(textures, tile, riverArt);
   const riverCampLevel = riverCampArtLevel(tile, riverArt);
   if (riverCampLevel !== undefined) return { key, index: riverCampLevel };
@@ -2359,13 +2488,15 @@ export function topAnimFor(textures: TileTextures, tile: Tile, riverArt?: RiverA
 }
 
 /**
- * The load unit (`animUnit`) of the clip `topAnimFor` would play for this tile, whether or not that clip is loaded yet - what the
- * map asks the animation atlases for. `undefined` when the tile's art has no animation family at all.
+ * The load unit (`animUnit`: family, orientation and art level) of the clip `topAnimFor` would play for this tile, whether or not that
+ * clip is loaded yet - what the map asks the animation atlases for. The level is the art index `topTextureFor` shows, so it only
+ * settles once the tile's static art has loaded (until then the walk lands on whichever rung is there). `undefined` when the tile's art
+ * has no animation family at all.
  */
 export function animUnitFor(textures: TileTextures, tile: Tile, riverArt?: RiverArt): string | undefined {
   const slot = resolveTopAnimSlot(textures, tile, riverArt);
   const family = slot && KEY_FAMILY[slot.key];
-  return slot && family ? animUnit(family, slot.orientation) : undefined;
+  return slot && family ? animUnit(family, slot.orientation, slot.index) : undefined;
 }
 
 /** The key, orientation and level index of the top art `topAnimFor`/`animUnitFor` look at, or `undefined` when this tile has no top art to animate. */

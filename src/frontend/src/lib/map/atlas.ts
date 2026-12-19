@@ -805,10 +805,18 @@ function loadCategoryOrEmpty(
 }
 
 let resolveBuildingStaticLoaded: () => void = () => {};
-/** Resolves once `buildings-static` has been loaded via `loadAtlasCategory` — what `startBackgroundAtlasLoad` waits for. */
+/**
+ * Resolves once the map's own building art is in: the first static family request of the map has loaded (`notifyBuildingArtLoaded`), or
+ * `buildings-static` has been loaded whole via `loadAtlasCategory` (the docs pages) — what `startBackgroundAtlasLoad` waits for.
+ */
 const buildingStaticLoaded = new Promise<void>((resolve) => {
   resolveBuildingStaticLoaded = resolve;
 });
+
+/** The map's first static family request (`textures.ts`' `requestStaticFamilies`) has all its pages: the background warm-up may start. */
+export function notifyBuildingArtLoaded(): void {
+  resolveBuildingStaticLoaded();
+}
 
 /**
  * Loads and parses every page of one atlas category, merging them into a
@@ -1070,8 +1078,7 @@ export async function prefetchAtlasPages(categories: readonly string[], signal?:
 let backgroundLoad: Promise<void> | null = null;
 
 /**
- * Once the map's own art is in (`buildings-static` loaded via
- * `loadAtlasCategory`; terrain and level-1 come before it), warms the network
+ * Once the map's own art is in (the first view's building families loaded, `notifyBuildingArtLoaded`; terrain comes before it), warms the network
  * for everything else so no later load has to wait on it: all manifests
  * first (priority order), then the page bytes of the pack categories and the
  * showcase categories. The animation pages are left out: they are loaded on

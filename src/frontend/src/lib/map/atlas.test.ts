@@ -3,6 +3,8 @@ import {
   ATLAS_PACKS,
   animUnitPagesIn,
   pagesOfAnimUnit,
+  parseAnimUnit,
+  animUnit,
   categorySearchOrder,
   isPrefetchedCategory,
   findAtlasFrame,
@@ -205,6 +207,20 @@ describe('animUnitPagesIn', () => {
     // A unit with no clip of its own still finds the family's billboard pages.
     expect(pagesOfAnimUnit(units, 'tree/SW')).toEqual([1]);
     expect(pagesOfAnimUnit(units, 'unknown/SE')).toEqual([]);
+  });
+
+  it('ignores the level of a unit: a manifest scan knows none', () => {
+    const units = animUnitPagesIn(index, 'buildings-anim');
+    expect(pagesOfAnimUnit(units, 'mill/SE/3')).toEqual([0, 1]);
+    expect(pagesOfAnimUnit(units, 'tree/SW/0')).toEqual([1]);
+    expect(pagesOfAnimUnit(units, 'unknown/SE/2')).toEqual([]);
+  });
+
+  it('writes and reads a unit with and without a level', () => {
+    expect(animUnit('mill', 'SE')).toBe('mill/SE');
+    expect(animUnit('mill', 'SE', 0)).toBe('mill/SE/0');
+    expect(parseAnimUnit('mill/SE')).toEqual({ family: 'mill', orientation: 'SE' });
+    expect(parseAnimUnit('mill/SE/0')).toEqual({ family: 'mill', orientation: 'SE', level: 0 });
   });
 
   it('never mixes in another category\'s pages', () => {

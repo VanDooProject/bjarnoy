@@ -17,7 +17,7 @@ vi.mock('pixi.js', () => {
 
 import { Assets } from 'pixi.js';
 import { animUnitPages, pagesOfAnimUnit } from './atlas';
-import { KEY_FAMILY, loadBuildingAtlases, mergeTileTextures, requestAnimUnits, unloadAnimAtlases, type TileTextures } from './textures';
+import { KEY_FAMILY, loadBuildingAtlases, mergeTileTextures, releaseAnimPagesNotFor, requestAnimUnits, unloadAnimAtlases, type TileTextures } from './textures';
 
 async function allPageCount(): Promise<number> {
   return new Set([...(await animUnitPages('buildings-anim')).values()].flat()).size;
@@ -146,5 +146,27 @@ describe('progressive building art', () => {
     await requestAnimUnits(['forest_taiga/SE'], (t) => results.push(t));
     expect(vi.mocked(Assets.load)).toHaveBeenCalled();
     expect(count(results.at(-1)!).anim).toBeGreaterThan(0);
+  });
+
+  it('releaseAnimPagesNotFor frees exactly the loaded pages no kept unit needs, and they load again when asked for', async () => {
+    unloadAnimAtlases();
+    const byUnit = await animUnitPages('buildings-anim');
+    const units = [...byUnit.keys()].filter((u) => !u.endsWith('/*'));
+    // Two units with no page in common.
+    const first = units[0];
+    const second = units.find((u) => pagesOfAnimUnit(byUnit, u).every((p) => !pagesOfAnimUnit(byUnit, first).includes(p)))!;
+    await requestAnimUnits([first, second], () => {});
+
+    vi.mocked(Assets.unload).mockClear();
+    await releaseAnimPagesNotFor([first]);
+    const freed = vi.mocked(Assets.unload).mock.calls.flatMap(([urls]) => urls as unknown as string[]);
+    expect(freed).toHaveLength(pagesOfAnimUnit(byUnit, second).length);
+
+    // The kept unit still hands out its clips without loading; the freed one loads again.
+    vi.mocked(Assets.load).mockClear();
+    await requestAnimUnits([first], () => {});
+    expect(vi.mocked(Assets.load)).not.toHaveBeenCalled();
+    await requestAnimUnits([second], () => {});
+    expect(vi.mocked(Assets.load)).toHaveBeenCalledTimes(pagesOfAnimUnit(byUnit, second).length);
   });
 });
