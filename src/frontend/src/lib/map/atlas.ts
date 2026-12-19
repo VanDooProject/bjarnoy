@@ -350,7 +350,7 @@ export async function animUnitPages(category: string): Promise<Map<string, numbe
  * categories on the newer atlas: `buildings-level1` carries every levelless
  * building frame (shared bases, levelless tops) plus every `_level001*`
  * frame, `buildings-static` keeps the rest (`_level000*`, `_level002*`+) —
- * see `textures.ts`'s `loadLevel1Atlases`/`loadBuildingAtlases`. Any lookup
+ * see `textures.ts`'s `requestStaticFamilies`. Any lookup
  * of a "building static" frame by category (`findAtlasFrame`,
  * `buildingArt.ts`) has to search both, `buildings-level1` first (it's
  * loaded first — see `HexMapRenderer`'s staged merge), one place doing that

@@ -1175,7 +1175,7 @@ function indexFramesByFamily(atlas: LoadedAtlas): (family: string) => FamilyFram
  * terrain families aren't split across `buildings-level1`/`buildings-static`
  * at all, so a real gap there is still always a bug). Set this when
  * `atlases` is known to be an incomplete slice of a building's full frame
- * set — `loadLevel1Atlases`/`loadBuildingAtlases` each build from exactly
+ * set — `requestStaticFamilies` each build from exactly
  * one of the two categories a building's frames are now split across, so
  * each one alone is missing the other's rungs by design, not by accident.
  * Every other loader (`loadTileTextures`, `loadPackAtlases`, ...) merges
@@ -1409,12 +1409,12 @@ function mergeKeyed<V>(a: Partial<Record<TextureKey, V>>, b: Partial<Record<Text
  * Merges one orientation's per-level array element-wise, `a`'s entry
  * winning at every index it has one for — used for `top`/`baseIndexed`
  * below, whose arrays can now be genuinely sparse (see
- * `classifyFamilyFrames`'s `sparse` option): `loadLevel1Atlases` (level 1
- * only) and `loadBuildingAtlases` (everything else) each resolve with holes
- * at the other's rungs, and a later load merging in must fill those holes
- * rather than replacing the whole array — a plain `a ?? b` per key would let
- * `loadBuildingAtlases`'s array (present, but still missing level 1) wipe
- * out level 1's own entry entirely once it resolves after `loadLevel1Atlases`.
+ * `classifyFamilyFrames`'s `sparse` option): `requestStaticFamilies` hands out
+ * a family's level-1 pages before its other levels, so a result can have holes
+ * at the rungs still loading, and a later result merging in must fill those
+ * holes rather than replacing the whole array — a plain `a ?? b` per key would
+ * let a later array (present, but missing level 1) wipe out level 1's own
+ * entry.
  */
 function mergeIndexedArray<T>(a: (T | undefined)[] | undefined, b: (T | undefined)[] | undefined): (T | undefined)[] | undefined {
   if (!a) return b;
@@ -1512,90 +1512,6 @@ export function loadTerrainAtlas(onPage?: AtlasPageProgress): Promise<TileTextur
     });
   }
   return terrainLoading;
-}
-
-let level1Loading: Promise<TileTextures> | null = null;
-/**
- * The `buildings-level1` atlas alone — every levelless building frame
- * (shared bases, levelless tops) plus every `_level001*` frame (see
- * `atlas.ts`'s `withBuildingLevel1`'s own doc comment). Loaded via
- * `loadOptionalAtlasCategory` rather than `loadAtlasCategory`: the older,
- * currently vendored atlas has no `buildings-level1` pages at all (every
- * building frame still lives in `buildings-static`), which must resolve to
- * "nothing yet" rather than fail the whole map load the way a genuinely
- * missing *core* category would.
- *
- * Built with `sparse: true` — this atlas alone only ever has index 1 for a
- * family's `top`/`baseIndexed` arrays (nothing at index 0, or at 2/3+
- * either), which is by design here, not a broken render pass (see
- * `buildTileTextures`'s own `sparse` parameter). `HexMapRenderer` merges
- * this in *first*, so buildings render with their level-1 art immediately —
- * whatever their real level — while the larger `buildings-static` atlas is
- * still loading (see `pickIndexedEntry`'s walk).
- *
- * Whole-category load: the map itself no longer uses it, it loads the families it draws (`requestStaticFamilies`, which hands out the
- * same sparse shape page by page). Nothing in the app calls this now; it stays for a caller that needs the whole category.
- */
-export function loadLevel1Atlases(onPage?: AtlasPageProgress): Promise<TileTextures> {
-  if (!level1Loading) {
-    const promise = loadOptionalAtlasCategory('buildings-level1', onPage).then((atlas) =>
-      buildTileTextures([atlas], undefined, { sparse: true }),
-    );
-    level1Loading = evictOnReject(promise, () => {
-      if (level1Loading === promise) level1Loading = null;
-    });
-  }
-  return level1Loading;
-}
-
-let buildingLoading: Promise<TileTextures> | null = null;
-/**
- * The (much larger) `buildings-static` atlas alone — no `buildings-anim`.
- * Its `TileTextures` has empty `coastalBase`/`coastalTop`/`riverBase`/`riverTop` (those
- * only ever come from `loadTerrainAtlas`) — merge with `mergeTileTextures`
- * rather than using this result standalone.
- *
- * `buildings-anim` used to load unconditionally alongside this (see
- * `requestAnimUnits` below for why it's now separate and conditional): every
- * `buildings-anim`/`wasted-buildings-anim-*` clip also has a static frame
- * in this atlas, so the map renders correctly — `topAnimFor` just returns
- * undefined and the static texture draws instead — without ever loading
- * animation art at all. That's the ~319 MB of decoded GPU/RAM the split
- * exists to make optional (see `animationPreference.ts`).
- *
- * Built with `sparse: true` for the same reason `loadLevel1Atlases` is: on
- * the newer split atlas, `buildings-static` alone is missing every family's
- * index 1 by design (that frame lives in `buildings-level1` instead, loaded
- * separately and merged in via `mergeTileTextures` — see `HexMapRenderer`).
- * On the older, currently vendored atlas (no split at all) this atlas
- * already has every index, so `sparse: true` is a no-op there — nothing to
- * leave a hole for.
- *
- * `onPartial` (first, uncached call only — like `onPage`) receives a
- * `TileTextures` built from each page-so-far snapshot (pages arrive in
- * priority order), also `sparse`, so the caller can merge and draw the early
- * art before the later pages have downloaded. Later partials are supersets
- * of earlier ones, which `mergeTileTextures` handles monotonically.
- *
- * Whole-category load, like `loadLevel1Atlases`: the map loads the families it draws (`requestStaticFamilies`) instead.
- */
-export function loadBuildingAtlases(
-  onPage?: AtlasPageProgress,
-  onPartial?: (textures: TileTextures) => void,
-): Promise<TileTextures> {
-  if (!buildingLoading) {
-    const promise = loadAtlasCategory(
-      'buildings-static',
-      onPage,
-      onPartial && ((partial) => onPartial(buildTileTextures([partial], undefined, { sparse: true }))),
-    ).then((atlas) =>
-      buildTileTextures([atlas], undefined, { sparse: true }),
-    );
-    buildingLoading = evictOnReject(promise, () => {
-      if (buildingLoading === promise) buildingLoading = null;
-    });
-  }
-  return buildingLoading;
 }
 
 /**
@@ -1900,9 +1816,9 @@ const packLoading = new Map<AtlasPack, Promise<TileTextures>>();
  * One pack's own terrain/building-static/building-level1 atlases
  * (`${pack}-terrain`, `${pack}-buildings-static`, `${pack}-buildings-level1`)
  * — no `${pack}-buildings-anim`, same static-only split as
- * `loadBuildingAtlases` vs. `requestAnimUnits` above, see `requestPackAnimUnits`
+ * `requestStaticFamilies` vs. `requestAnimUnits` above, see `requestPackAnimUnits`
  * for the animated half. Built into a `TileTextures` the same shape
- * `loadTerrainAtlas`/`loadBuildingAtlases` produce — merge it in with
+ * `loadTerrainAtlas`/`requestStaticFamilies` produce — merge it in with
  * `mergeTileTextures` once the world reveals that pack (see
  * `HexMapRenderer`'s wasted-reveal handling). Each category loads via
  * `loadAtlasPackCategory`, which returns an empty, non-throwing
@@ -2241,7 +2157,7 @@ function clampIndex(index: number, length: number): number {
  *    the last real entry immediately.
  * 3. Walk up from `index + 1` — reached only when nothing at or below
  *    `index` is loaded, which happens exactly while only the `buildings-level1`
- *    atlas has loaded (see `loadLevel1Atlases`): index 0 (and everything
+ *    atlas has loaded (see `requestStaticFamilies`): index 0 (and everything
  *    below whatever level was requested) is empty, but index 1 is not, so
  *    this naturally lands on it — "every building renders its level-1 art
  *    whatever its level" falls out of this walk rather than needing its own
