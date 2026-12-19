@@ -1146,6 +1146,30 @@ category on the live index and cleared when the manifest version changes.
 This is what made `docs.spec.ts`'s "tech tree page scrolls" fail on a slow runner: its first `scrollTop` read after the wheel
 did not come back within the 5 s poll (at 6× throttling locally, the same error). After the change it passes at 6× and 8×.
 
+## Draw calls in the top layer (measured 2026-12-16)
+
+In the settlement view, each hex's front realm-border edges are their own `Graphics` in `terrainTop`, sorted by depth between the
+toppings. A hex's two strokes come to 280–610 vertices. That is over Pixi's `'auto'` batching limit of 200 vertices, so each
+one used to draw on its own and ended the sprite batch before and after it. They are now created with `batchMode: 'batch'` and
+go into the same batch as the sprites around them.
+
+The test island was a demo settlement raised to Longhouse 25, with 89 buildings of 20 types at their top level on every free
+hex of its claim and animations on. The production build ran in a headless shell (SwiftShader, `MAX_TEXTURE_IMAGE_UNITS` 32).
+Draw calls were counted by wrapping `drawElements`/`drawArrays`, rendering `terrainTop` on its own:
+
+| | Draw calls per top-layer shade |
+|---|---:|
+| before | 43 |
+| after | 2 |
+
+The top cache shades this layer on every pan past the margin, on zoom steps, and 6 times a second while building clips play. The
+image is unchanged: same view, before against after. 21 hexes with front edges were in view. The count scales with the length
+of the visible front border, so an island with neighbours shows more of them. Timing is not given: the software renderer here does
+not say what a draw call costs on a real GPU.
+
+The same run put the ground layer (`terrainBase`, 1 422 sprites over 11 pages) at 1 draw call. The top layer has 1 604 sprites
+over 37 pages, and with the borders batched it draws in 2.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,

@@ -2726,6 +2726,9 @@ export class HexMapRenderer {
   // Settlement mode: one Graphics per bordered hex holding that hex's FRONT border edges, parented to `terrainTop` at
   // the hex's depth key + BORDER_FRONT_Z so they draw over the hex's own topping (+0.5 is its animation overlay) but
   // under the toppings of the hexes in front. Pooled like the bog edge graphics; unused ones are hidden on rebuild.
+  // Batched with the sprites around them (`batchMode: 'batch'`): a hex's two strokes come to 280-610 vertices, over Pixi's
+  // 'auto' limit of 200, and an unbatched one ends the sprite batch before and after it - two draw calls per bordered hex in
+  // every shade of the top layer (docs/tech/performance.md, "Draw calls in the top layer").
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
@@ -7106,6 +7109,7 @@ export class HexMapRenderer {
           let g = this.borderFrontPool[frontUsed];
           if (!g) {
             g = new Graphics();
+            g.context.batchMode = 'batch';
             this.borderFrontPool.push(g);
             this.terrainTop.container.addChild(g);
           }
