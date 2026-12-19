@@ -50,6 +50,8 @@ public class WorldDbContext(DbContextOptions<WorldDbContext> options) : BjarnoyD
 
     public DbSet<CampStateEntity> CampStates => Set<CampStateEntity>();
 
+    public DbSet<HorgrEntity> Horgrs => Set<HorgrEntity>();
+
     public DbSet<CampReportEntity> CampReports => Set<CampReportEntity>();
 
     public DbSet<CampReportUnitLineEntity> CampReportUnitLines => Set<CampReportUnitLineEntity>();

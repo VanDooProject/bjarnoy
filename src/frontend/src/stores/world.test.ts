@@ -1969,6 +1969,31 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       expect(store.model!.getBogTile(3, 4)).toMatchObject({ kind: 'bog' });
     });
 
+    it('hands the hörgr of the island list to the world model', async () => {
+      const store = await loadStoreModule(false);
+      arrangeWorld();
+      getIslands.mockReset().mockResolvedValue([
+        {
+          id: 'isle',
+          index: 0,
+          name: 'Isle',
+          q: 0,
+          r: 0,
+          tileCount: 5,
+          giants: [],
+          camps: [],
+          horgrs: [{ q: 4, r: -2, state: 'sleeping' }],
+          wasted: false,
+        },
+        { id: 'unseen', index: 1, name: 'Unseen', q: 9, r: 9, tileCount: 5, giants: [], camps: [], horgrs: [], wasted: false },
+      ]);
+      getTerrainChunks.mockReset().mockResolvedValue([]);
+
+      await store.bootstrapLiveWorld();
+
+      expect(store.model!.horgrs()).toEqual([{ q: 4, r: -2, state: 'sleeping' }]);
+    });
+
     it('throws when the second read misses a chunk too', async () => {
       const store = await loadStoreModule(false);
       const { ApiError: MockedApiError } = await import('../api/client');

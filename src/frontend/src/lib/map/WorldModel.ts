@@ -23,7 +23,7 @@ import { placeGiants, StartPositionExclusionRadius, type GiantFamily } from './g
 import { campGuardRange, isStrongCampFamily, placeCamps, placeWhaleRoads, StartPositionMargin } from './campPlacement';
 import { JOTNAR_OWNER_KEY, placeEndgame } from './endgamePlacement';
 import type { PalisadePiece } from './palisadeTiles';
-import type { CampStateResponse, IslandSoil, MountainStyle } from '../../api/types';
+import type { CampStateResponse, HorgrResponse, IslandSoil, MountainStyle } from '../../api/types';
 import { peakCoverage, type PeakCoverage, type PeakPlacement } from './peakPieces';
 import { centreClaimDiscs, centreVisionDiscs, claimDiscs, type ClaimDisc } from './shoreline';
 import type { FogCoverageLookup } from './fog/fogCoverage';
@@ -484,6 +484,8 @@ export class WorldModel {
    * `findLandfall` and the build rule read it without materialising tiles.
    */
   private campByHex = new Map<string, NonNullable<Tile['camp']> & { q: number; r: number }>();
+  /** The hörgr (stone circles) of the islands the player has seen, by hex (see `setHorgrs`). */
+  private horgrByHex = new Map<string, HorgrResponse>();
   /** Utgard wall hexes by hex (see `setUtgardWalls`), kept beside `Tile.utgardWall` so the movement rules read them without materialising tiles. */
   private utgardWallByHex = new Map<string, NonNullable<Tile['utgardWall']>>();
 
@@ -2967,6 +2969,24 @@ export class WorldModel {
   /** Every tagged camp (live state included once `setCampStates` has run). */
   camps() {
     return [...this.campByHex.values()];
+  }
+
+  /**
+   * Replaces the hörgr the model knows with the server's (`IslandResponse.horgrs`, only those of islands the player has seen part of).
+   * Unlike `setCamps` a repeat call overwrites: a circle's state changes while the world runs. Returns whether anything changed.
+   */
+  setHorgrs(horgrs: readonly HorgrResponse[]): boolean {
+    const next = new Map(horgrs.map((horgr) => [coordKey({ q: horgr.q, r: horgr.r }), { q: horgr.q, r: horgr.r, state: horgr.state }]));
+    const changed =
+      next.size !== this.horgrByHex.size ||
+      [...next].some(([key, horgr]) => this.horgrByHex.get(key)?.state !== horgr.state);
+    this.horgrByHex = next;
+    return changed;
+  }
+
+  /** Every hörgr the player has seen. */
+  horgrs(): HorgrResponse[] {
+    return [...this.horgrByHex.values()];
   }
 
   /**

@@ -877,6 +877,8 @@ export const useWorldStore = defineStore('world', {
           })),
         ),
       );
+      // The hörgr of a started midgame (see `IslandResponse.horgrs`): like the camps, only those of islands the player has seen.
+      this.model.setHorgrs(this.islands.flatMap((island) => island.horgrs ?? []));
       // Server-generated Utgard walls and Jötun watchtowers of the wasted islands (see `IslandResponse.utgardWalls`): tagged for
       // rendering and the client's route preview; the server is authoritative on pieces, rotations and levels.
       this.model.setUtgardWalls(

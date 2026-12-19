@@ -297,7 +297,7 @@ public static class WorldEndpoints
 
     /// <summary>
     /// The islands of a world — labels, start positions and the rest are the same for everyone, but
-    /// <see cref="IslandResponse.Camps"/> ships only for islands the caller has seen part of (<see cref="SeenIslandIdsAsync"/>);
+    /// <see cref="IslandResponse.Camps"/> and <see cref="IslandResponse.Horgrs"/> ship only for islands the caller has seen part of (<see cref="SeenIslandIdsAsync"/>);
     /// every other island answers an empty camp list.
     /// </summary>
     private static async Task<Results<Ok<IReadOnlyList<IslandResponse>>, NotFound<ProblemDetails>>> GetIslands(
@@ -328,7 +328,8 @@ public static class WorldEndpoints
         }
 
         var seen = await SeenIslandIdsAsync(worldId, httpContext, exploredArea, realms, reservations, cancellationToken);
-        IReadOnlyList<IslandResponse> response = [.. islands.Select(i => IslandResponse.From(i, seen.Contains(i.Id)))];
+        var horgrs = await worlds.GetHorgrsByIslandAsync(worldId, cancellationToken);
+        IReadOnlyList<IslandResponse> response = [.. islands.Select(i => IslandResponse.From(i, seen.Contains(i.Id), horgrs[i.Id].ToList()))];
 
         return TypedResults.Ok(response);
     }

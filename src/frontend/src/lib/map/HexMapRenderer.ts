@@ -2030,6 +2030,24 @@ export function worldPawHalfSize(zoom: number): number {
   return Math.min(14, Math.max(8, 6 * zoom + 7));
 }
 
+/**
+ * PLACEHOLDER: the world-map symbol of a hörgr (stone circle) is a plain ring of stones in this colour until the 3D art for the
+ * circle exists (it is made separately). Replace `drawHorgr` and this colour with the real art; the data path stays.
+ */
+const HORGR_PLACEHOLDER_COLOR = 0xb9c2c9;
+
+/** One hörgr symbol on the world map. */
+export interface WorldHorgrMarker {
+  q: number;
+  r: number;
+  color: number;
+}
+
+/** The hörgr that get a symbol on the world map: every one the model knows (the server only sends those of seen islands). */
+export function worldHorgrMarkers(horgrs: readonly { q: number; r: number }[]): WorldHorgrMarker[] {
+  return horgrs.map((horgr) => ({ q: horgr.q, r: horgr.r, color: HORGR_PLACEHOLDER_COLOR }));
+}
+
 /** An army already turned around and heading home. */
 const RETURNING_COLOR = 0x8fa3af;
 /** Attack target indicator (crossed sword + axe) — the one red in the overlay, matching RIVAL_REALM_COLOR's "someone else's" reading. */
@@ -7216,6 +7234,7 @@ export class HexMapRenderer {
     }
 
     this.drawCampPaws();
+    this.drawHorgrs();
 
     const now = Date.now();
 
@@ -7278,6 +7297,34 @@ export class HexMapRenderer {
       const centre = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2 });
       if (!isIslandNearViewport(centre, this.viewport, half * 2)) continue;
       this.drawPaw(centre.x, centre.y, half, marker.color);
+    }
+  }
+
+  /** World mode: the PLACEHOLDER ring of stones (`drawHorgr`) on every hörgr inside the viewport. Under the fog like the camp paws. */
+  private drawHorgrs() {
+    const { worldModel } = this.options;
+    const half = worldPawHalfSize(this.camera.zoom);
+    for (const marker of worldHorgrMarkers(worldModel.horgrs())) {
+      const grid = isoGridPosition({ q: marker.q, r: marker.r }, TILE_W, TILE_H);
+      const centre = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2 });
+      if (!isIslandNearViewport(centre, this.viewport, half * 2)) continue;
+      this.drawHorgr(centre.x, centre.y, half, marker.color);
+    }
+  }
+
+  /** PLACEHOLDER symbol of a hörgr: six stones in a ring, on a slightly larger dark copy that reads as the rim. */
+  private drawHorgr(x: number, y: number, half: number, color: number) {
+    const rim = 1.5;
+    const stoneR = half * 0.28;
+    const g = this.campPawLayer;
+    for (const fill of [{ r: stoneR + rim, color: 0x0b1116, alpha: 0.85 }, { r: stoneR, color, alpha: 1 }]) {
+      for (let i = 0; i < 6; i++) {
+        const angle = (i * Math.PI) / 3;
+        g.circle(x + Math.cos(angle) * half * 0.62, y + Math.sin(angle) * half * 0.62 * 0.6, fill.r).fill({
+          color: fill.color,
+          alpha: fill.alpha,
+        });
+      }
     }
   }
 
