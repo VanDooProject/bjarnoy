@@ -3413,8 +3413,8 @@ export class HexMapRenderer {
     window.addEventListener('blur', this.clearHeldKeys);
 
     // World mode never renders tile-art sprites (see WORLD_TERRAIN_FILL
-    // above), so it has no need for the (large) building atlas at all —
-    // only settlement mode loads it. The army/route marker icons (issues
+    // above), so it has no need for building art at all — only settlement
+    // mode loads it. The army/route marker icons (issues
     // #93/#94, and the ship marker added for docs/design/ship-movement.md
     // §4-5) draw in *both* modes — a fleet's journey happens mostly on open
     // water the settlement view never shows — and load alongside the small
@@ -3423,9 +3423,10 @@ export class HexMapRenderer {
     //
     // Only the terrain atlas is awaited here — mount() (and its first
     // rebuildAll() below) can paint terrain-only tiles the moment that
-    // small atlas resolves, rather than waiting on the much larger
-    // buildings-static atlas too. Building sprites pop in once it resolves
-    // (below), via a second rebuildAll() that reuses the sprite pool.
+    // small atlas resolves, rather than waiting on building art too. That
+    // first rebuild finds the building families the view draws and asks for
+    // their pages (`requestDrawnFamilies`); building sprites pop in page by
+    // page, via redraws that reuse the sprite pool.
     // Kicked off regardless of starting mode — a world-mode mount used to
     // never load these at all (this.textures stayed null forever), which
     // was fine while mode never changed after construction, but a later

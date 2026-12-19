@@ -1532,6 +1532,9 @@ let level1Loading: Promise<TileTextures> | null = null;
  * this in *first*, so buildings render with their level-1 art immediately —
  * whatever their real level — while the larger `buildings-static` atlas is
  * still loading (see `pickIndexedEntry`'s walk).
+ *
+ * Whole-category load: the map itself no longer uses it, it loads the families it draws (`requestStaticFamilies`, which hands out the
+ * same sparse shape page by page). Nothing in the app calls this now; it stays for a caller that needs the whole category.
  */
 export function loadLevel1Atlases(onPage?: AtlasPageProgress): Promise<TileTextures> {
   if (!level1Loading) {
@@ -1573,6 +1576,8 @@ let buildingLoading: Promise<TileTextures> | null = null;
  * priority order), also `sparse`, so the caller can merge and draw the early
  * art before the later pages have downloaded. Later partials are supersets
  * of earlier ones, which `mergeTileTextures` handles monotonically.
+ *
+ * Whole-category load, like `loadLevel1Atlases`: the map loads the families it draws (`requestStaticFamilies`) instead.
  */
 export function loadBuildingAtlases(
   onPage?: AtlasPageProgress,

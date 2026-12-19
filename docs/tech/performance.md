@@ -1170,6 +1170,39 @@ not say what a draw call costs on a real GPU.
 The same run put the ground layer (`terrainBase`, 1 422 sprites over 11 pages) at 1 draw call. The top layer has 1 604 sprites
 over 37 pages, and with the borders batched it draws in 2.
 
+## Building art per family (atlas bundles)
+
+The art packer packs the three core building categories (`buildings-level1`, `buildings-static`, `buildings-anim`) per building
+family: no page holds two families' art, and `atlas/atlas-index.json` lists which pages a family is on, which pages carry each of
+its levels, and which pages carry a clip (family, orientation, level). The map loads building art from that index instead of
+loading the two static categories whole. Measurements are added when taken.
+
+What loads when:
+
+- **Index and manifests.** The index is fetched once. A page's manifest is fetched when that page is asked for (`loadAtlasPages`),
+  not with the rest of its category. The page names are still globbed, so page counts need no fetch; `atlas-index.json` is not a
+  page and is left out of that glob.
+- **Static art, per family.** `rebuildTerrain` collects the art families of the hexes it draws from the tiles alone
+  (`staticFamilyFor`), so a family is asked for before any of its art is loaded. `requestDrawnFamilies` runs right after it and asks
+  the static family loader (`staticFamilyLoader.ts`) for the families no earlier call asked for: their `buildings-level1` pages
+  first (every building shows some art as early as possible), then their `buildings-static` pages, one page at a time. After each
+  page the result built from everything loaded so far is merged into the map's textures, and the map redraws only if that changes
+  what it draws. Aliases the index lists for a family that sit on no loaded page are resolved against their target category.
+- **First view.** The loading phases stay terrain, buildings, ready. The buildings phase counts the pages of the first request (the
+  families the first view draws) and ends when it is done or failed. The world map draws no tile art and requests none; a switch to
+  the settlement view asks like any other view. The background warm-up of the remaining pages starts after that first request.
+- **Panning.** Ground with other buildings asks for those families only; nothing is released while panning.
+- **Animation.** A unit is a family in one orientation at one art level (`family/orientation/level`). Its pages come from the index's
+  clips: a clip serves a unit of the same family when its orientation is the unit's, `*` or null, and its level is the unit's or
+  null. The level is the art index the renderer resolved, which is only final once the family's static pages are all in, so a unit
+  is not asked for while its family is still loading. The static pools the clips are resolved against are the terrain atlas and the
+  static family loader's current result, classified again only when that result changed. The wasted pack's animation pages are not
+  bundled and keep the manifest scan, which ignores the level.
+- **Settlement switch.** After the first rebuild of the new view once the camera has settled, the families it does not draw are
+  released: their entries leave the map's textures, then their pages are destroyed (`releaseStaticFamilies`; pages belong to one
+  family, so this is exact), and the animation pages no remaining unit needs are destroyed with them.
+- **Not changed.** The docs pages and the showcase read art through the manifests and CSS images, not through these loaders.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,
