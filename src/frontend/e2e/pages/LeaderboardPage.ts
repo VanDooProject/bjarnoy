@@ -1,4 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test';
+import { waitForMapLoaded } from '../support/render';
 
 /**
  * Demo mode has no backend behind it, so `world.worldId` is never set and the leaderboard would only ever show its
@@ -137,5 +138,10 @@ export class LeaderboardPage {
     await this.page.goto('/settlement?leaderboards');
     // The directory fetch is async even against a mocked, instant response: wait for the real tabs to render.
     await this.firstScoreBoard.waitFor();
+  }
+
+  /** Waits until the map behind the dialog has loaded, so its loading bar no longer shows through (see waitForMapLoaded). */
+  async waitForMapBehind(): Promise<void> {
+    await waitForMapLoaded(this.page);
   }
 }

@@ -6,6 +6,8 @@ for the GPU it is plain RGBA, 4 bytes per pixel, so every 2048 × 2048 page
 costs **16 MiB** of memory, however well it compressed. This doc says what
 loads when, what it costs, and the settings that decide it.
 
+The rules for new code that follow from these measurements are in `docs/tech/performance-rules.md`.
+
 ## What the atlases cost
 
 Measured from the vendored `bg_assets_hextile` atlas (pinned at `c70ef8f`):
@@ -249,9 +251,9 @@ ground and top caches and keeps its own order):
 
 | Cache | Nodes | Slot | On when | Debug flag (Water debug panel) | Texture sampling |
 |---|---|---|---|---|---|
-| ground | `terrainBase`, bog edge fringe | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
+| ground | `terrainBase`, bog edge fringe, troop figures' greyed grounds | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
 | water | bog lake gust, sea mesh, river flow mesh | `water` | always | `waterCache`, "Cached water texture" | nearest |
-| top | `realmWash`, `borders`, `terrainTop` | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
+| top | `realmWash`, `borders`, `terrainTop` (troop figures and their greyed tops among its tops) | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
 
 Between the ground and the water sits the hover outline; above the top cache the reach wash, mill reach, pinned highlight and build
 ghost stay live, as do the fog filter, the mist and the markers.
@@ -1186,6 +1188,51 @@ After about 10 s the landing holds 45–53 fps, limited by the intro's painting;
 - Uploading each page to the GPU as it arrives (instead of at the first draw) was tried and dropped: it uploaded pages the landing
   never draws (all animation pages), `uploadImageWebGL2` went from 65–75 ms to 490–575 ms, and the first-draw frame stayed at
   330–350 ms because uploads are a small part of it.
+
+## Atlas lookups on the docs pages (measured 2026-12-16)
+
+The docs pages look their art up synchronously (`findAtlasFrame`, `findAtlasClip`) inside their templates, and re-render after
+every manifest batch (`atlasManifestVersion`, 17 batches on the tech tree page). Each lookup used to scan every manifest fetched so
+far (`pagesForIndex`, plus `categorySearchOrder` for `showcase`), 334 once all are in, and a clip looks up each of its frames on its
+own. A CPU profile of the tech tree page after load had 4.6 s of 6.1 s in `pagesForIndex` alone. Both scans are now cached per
+category on the live index and cleared when the manifest version changes.
+
+`/docs/tech-tree`, production build, headless shell, `taskset -c 0,1`, CPU throttling by CDP; long tasks from navigation until
+2 s without one, 3 runs each:
+
+| | Busy (long tasks) | Longest task | Quiet after |
+|---|---|---|---|
+| before, 1× | 10.5–12.2 s | 1.15–1.27 s | 11.7–13.6 s |
+| after, 1× | 1.6–2.1 s | 0.30–0.36 s | 3.3–3.6 s |
+| before, 4× slower | 43.3–49.9 s | 3.9–4.9 s | 45.8–52.1 s |
+| after, 4× slower | 5.2–6.6 s | 1.0–1.5 s | 7.6–9.0 s |
+
+This is what made `docs.spec.ts`'s "tech tree page scrolls" fail on a slow runner: its first `scrollTop` read after the wheel
+did not come back within the 5 s poll (at 6× throttling locally, the same error). After the change it passes at 6× and 8×.
+
+## Draw calls in the top layer (measured 2026-12-16)
+
+In the settlement view, each hex's front realm-border edges are their own `Graphics` in `terrainTop`, sorted by depth between the
+toppings. A hex's two strokes come to 280–610 vertices. That is over Pixi's `'auto'` batching limit of 200 vertices, so each
+one used to draw on its own and ended the sprite batch before and after it. They are now created with `batchMode: 'batch'` and
+go into the same batch as the sprites around them.
+
+The test island was a demo settlement raised to Longhouse 25, with 89 buildings of 20 types at their top level on every free
+hex of its claim and animations on. The production build ran in a headless shell (SwiftShader, `MAX_TEXTURE_IMAGE_UNITS` 32).
+Draw calls were counted by wrapping `drawElements`/`drawArrays`, rendering `terrainTop` on its own:
+
+| | Draw calls per top-layer shade |
+|---|---:|
+| before | 43 |
+| after | 2 |
+
+The top cache shades this layer on every pan past the margin, on zoom steps, and 6 times a second while building clips play. The
+image is unchanged: same view, before against after. 21 hexes with front edges were in view. The count scales with the length
+of the visible front border, so an island with neighbours shows more of them. Timing is not given: the software renderer here does
+not say what a draw call costs on a real GPU.
+
+The same run put the ground layer (`terrainBase`, 1 422 sprites over 11 pages) at 1 draw call. The top layer has 1 604 sprites
+over 37 pages, and with the borders batched it draws in 2.
 
 ## Possible next steps
 

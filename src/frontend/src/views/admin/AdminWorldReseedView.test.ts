@@ -85,6 +85,11 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     seed: 1234,
     generation: DEFAULT_SETTINGS,
     creationError: null,
+    runeCopies: null,
+    bifrostWakeIntervalHours: null,
+    bifrostLeadTimeHours: null,
+    midgameAt: null,
+    midgameStartedAt: null,
     ...overrides,
   };
 }
@@ -409,12 +414,12 @@ describe('AdminWorldReseedView', () => {
     });
   });
 
-  it("pre-fills the generation version, offers versions 1 and 2 and sends an edited one to the preview endpoint", async () => {
+  it("pre-fills the generation version, offers versions 1 to 3 and sends an edited one to the preview endpoint", async () => {
     const wrapper = await mountView();
     const input = wrapper.find('#gen-generationVersion');
     expect((input.element as HTMLInputElement).value).toBe('2');
     expect(input.attributes('min')).toBe('1');
-    expect(input.attributes('max')).toBe('2');
+    expect(input.attributes('max')).toBe('3');
 
     await input.setValue('1');
     await previewSeed(wrapper);
@@ -475,7 +480,7 @@ describe('AdminWorldReseedView', () => {
       await rows[1]!.trigger('click');
 
       expect(panTo).toHaveBeenCalledWith({ q: 4, r: -2 });
-      expect(wrapper.findAll('[data-testid="review-finding"]')[1]!.classes()).toContain('selected');
+      expect(wrapper.findAll('[data-testid="review-finding"]')[1]!.classes()).toContain('is-selected');
     });
 
     it('filters the findings by severity and says so when a seed is clean', async () => {

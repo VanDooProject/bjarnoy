@@ -148,7 +148,7 @@ describe('AdminIslandLabView', () => {
 
     const input = wrapper.find('[data-testid^="lab-gen-"][data-testid$="-generationVersion"]');
     expect((input.element as HTMLInputElement).value).toBe('2');
-    expect(input.attributes('max')).toBe('2');
+    expect(input.attributes('max')).toBe('3');
   });
 
   it('toggling the docs section shows and hides its explanation', async () => {

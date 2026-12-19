@@ -4,6 +4,8 @@ Premium only. Upgrades a building's next level without going through the ring me
 
 ## Desktop: Shift+click
 - While Shift is held, a click on one of your own buildings orders its next level. A click without Shift opens the ring as before.
+  Not while Shift carries a Shift+click pick of the Palisade for wall painting: then it works like Ctrl (see quick-build.md,
+  Wall painting).
 - While Shift is held, the building markers show the upgrade state (gold ⇈: can be ordered now, clock: has to wait), with the
   building's level in a small hex on the dial's lower right corner point. Switching in, a copy of the dial with the level slides
   into that corner hex while the dial turns gold; switching out plays it in reverse. The hovered building's marker box shows the

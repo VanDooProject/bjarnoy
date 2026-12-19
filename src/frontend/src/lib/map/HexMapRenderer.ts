@@ -73,6 +73,9 @@ import { buildingName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
 import { settlementBadgeSuffix } from './settlementBadge';
 import { loadMarkerIcons, type MarkerIconName, type MarkerIcons } from './markerIcons';
+import { armyFigures, figureCamera, partOffset, unitFrameName } from './unitFigures';
+import { groupMeta, legBlend, type UnitFigureMeta } from './troopGrey';
+import { TroopFigureLayer, loadUnitFigureAtlas, type TroopFigureDraw, type UnitFigureAtlas } from './troopFigureLayer';
 import { FogField } from './fog/FogField';
 import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type ArmyVisionSource } from './fog/FogMaskLayer';
 import { FOG_DESATURATE_DEFAULTS, FogDesaturateFilter, fogFilterArea } from './fog/FogDesaturateFilter';
@@ -145,9 +148,19 @@ import { LongPressTracker } from './longPress';
 import { animationPreference } from '../perf/animationPreference';
 import { prefersReducedMotion } from '../motion';
 import { antialiasPreference } from '../perf/antialiasPreference';
-import { advanceClipFrame, clipTimingOf, phasedStart, sharedClockPlayback, swayPeriodOffset } from './clipPlayback';
+import {
+  actionScheduleFor,
+  actionStart,
+  advanceActionFrame,
+  advanceClipFrame,
+  clipTimingOf,
+  phasedStart,
+  sharedClockPlayback,
+  swayPeriodOffset,
+  type ActionSchedule,
+} from './clipPlayback';
 import { hash2 } from './worldGenerator';
-import { realmColor, RIVAL_REALM_COLOR } from './realmColours';
+import { armyOwnerColor, realmColor, RIVAL_REALM_COLOR } from './realmColours';
 import { badgeScreenRect, MapLabelOverlay } from './mapLabelOverlay';
 
 export type RenderMode = 'world' | 'settlement';
@@ -156,6 +169,13 @@ const GOLD = 0xffc55c;
 /** The send picker (ArmyOverlayMarker.pick): how faded an army that cannot go is drawn, the radius of the ring round a marker and of its tap target. */
 const PICK_FADED_ALPHA = 0.35;
 const PICK_RING_RADIUS = 24;
+/**
+ * Fade on point (docs/design/ship-movement.md §4): how far the top of an occupied building or forest hex fades while its army is
+ * pointed at or selected, so the figures it hides show, and the ease's time constant (ms) both ways.
+ */
+const TROOP_TOP_FADE_ALPHA = 0.35;
+const TROOP_TOP_FADE_MS = 90;
+const NO_TROOP_TOP_FADES: ReadonlySet<string> = new Set();
 /** Time constant of the marker layer's fade under an open ring: the 0.25-per-frame ease it replaced, at 60 fps. */
 const MARKER_FADE_MS = 58;
 /** The furthest `frameHexes` zooms out, so the markers it frames stay tappable. */
@@ -393,6 +413,11 @@ function createSpriteLayer(): SpriteLayer {
 
 /** Salt of the per-tile hash that sets each animated tile's start phase (`syncTopAnim`). */
 const TILE_ANIM_PHASE_SALT = 40503;
+/** Salt of the second per-tile hash that sets an action loop's start phase, so neighbouring workers do not move in step with each other or with their tile's ambient loop. */
+const TILE_ACTION_PHASE_SALT = 61417;
+/** Salts of the per-tile hashes behind an action loop's `ActionSchedule`: how often the building idles, and its per-cycle draws. */
+const TILE_ACTION_IDLE_SALT = 72931;
+const TILE_ACTION_SEED_SALT = 83357;
 
 /** One hex's live `buildings-anim` playback state — see `syncTopAnim`/`advanceTopAnimations`. */
 interface TopAnimState {
@@ -413,7 +438,27 @@ interface TopAnimState {
    * pool through `SpriteLayer`.
    */
   overlay?: Sprite;
+  /**
+   * The clip's action loop (`clip.action`, 3D_assets README "Two loops"): a third sprite above `overlay` cycling through the
+   * action parts' frames on a clock of its own (`playedMs`/`frame` here, started at its own phase), pooled in `topOverlayPool`
+   * like `overlay`, on the building's own `schedule` (random idle cycles and per-cycle delays, `clipPlayback.ts`). `held` (the
+   * building stands outside its realm) keeps it on frame 0, the idle pose. Absent when the clip has no action loop.
+   */
+  action?: { sprite: Sprite; frame: number; playedMs: number; schedule: ActionSchedule; held: boolean };
 }
+
+/** The overlay sprites of a top animation, bottom to top: the ambient frame's, then the action frame's. */
+function topAnimOverlays(state: TopAnimState | undefined): Sprite[] {
+  if (!state) return [];
+  const sprites: Sprite[] = [];
+  if (state.overlay) sprites.push(state.overlay);
+  if (state.action) sprites.push(state.action.sprite);
+  return sprites;
+}
+
+/** zIndex of a top animation's overlay sprites above their hex's own top sprite (`isoDepthKey` steps by 1, so both stay below the next hex; a transition ghost sits at +0.25). */
+const TOP_OVERLAY_Z = 0.5;
+const TOP_ACTION_Z = 0.75;
 
 export interface HexMapRendererOptions {
   mode: RenderMode;
@@ -714,6 +759,12 @@ export interface ArmyOverlayMarker {
    * (docs/design/ship-movement.md §4).
    */
   isFleet: boolean;
+  /**
+   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`): its unit chips in the map's HUD
+   * (lib/hud/armyHud.ts), and its 3D figures: a squad of its one land unit type, or one of each of its three biggest (`armyFigures`,
+   * unitFigures.ts); without stacks, or with "Simple troops" on, the flag.
+   */
+  stacks?: ReadonlyArray<{ unit: string; count: number }>;
   /**
    * Rings this army sees around itself while marching (`ArmyResponse.visionRadius`, computed by the backend: its best-sighted unit type plus
    * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants vision only when it `sharesVision`, so otherwise its value is never read.
@@ -1213,6 +1264,8 @@ type TerrainEntry = {
   coord: AxialCoord;
   crop?: { nativeY: number; nativeH: number };
   anim?: TileAnimClip;
+  /** Hold the clip's action loop on its idle frame: the building stands outside its realm and does not work. */
+  actionHeld?: boolean;
 };
 
 /** What `planTerrainEntries` decided for a set of hexes. */
@@ -1226,14 +1279,14 @@ type TerrainPlan = {
 
 /**
  * Whether two terrain sprite sets draw the same art: same hexes, and per hex the same texture and animation clip (by reference)
- * and the same crop. `coord` is not compared; the key encodes it.
+ * and the same crop and action hold. `coord` is not compared; the key encodes it.
  */
 export function sameTerrainEntries(a: ReadonlyMap<string, TerrainEntry>, b: ReadonlyMap<string, TerrainEntry>): boolean {
   if (a.size !== b.size) return false;
   for (const [key, ea] of a) {
     const eb = b.get(key);
     if (!eb) return false;
-    if (ea.texture !== eb.texture || ea.anim !== eb.anim) return false;
+    if (ea.texture !== eb.texture || ea.anim !== eb.anim || ea.actionHeld !== eb.actionHeld) return false;
     if (ea.crop?.nativeY !== eb.crop?.nativeY || ea.crop?.nativeH !== eb.crop?.nativeH) return false;
   }
   return true;
@@ -2252,8 +2305,8 @@ export type WorldLayerName =
  * mesh (foam and crest lines cover it); the realm borders, pinned highlight and
  * reach wash stay above it.
  *
- * The `top` slot holds `realmWash`, `borders` and `terrainTop` (settlement mode): a LayerCache that shades them into one texture; world
- * mode lists them directly.
+ * The `top` slot holds `realmWash`, `borders`, the troop figures' ground pools and `terrainTop` (settlement mode): a LayerCache that
+ * shades them into one texture; world mode lists them directly, and draws no troop figures (troopFigureLayer.ts).
  *
  * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
  * shaded into one cached texture (LayerCache). The river only has anything to draw in settlement mode. The bog lake gust is a third
@@ -2288,8 +2341,8 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
 
 /**
  * mount()'s tile-art loading progression, surfaced via
- * `HexMapRendererOptions.onLoadState` for a loading indicator to draw
- * (`MapLoadingIndicator.vue`):
+ * `HexMapRendererOptions.onLoadState` for the loading screen
+ * (`useMapLoadOverlay`, `MapStatusOverlay.vue`) and the top bar (`MapLoadingIndicator.vue`):
  * - `'terrain'`: nothing is drawable yet — the small terrain atlas (+ marker
  *   icons) is still loading.
  * - `'buildings'`: terrain is drawn, but building art (the much larger
@@ -2316,8 +2369,7 @@ export interface MapLoadState {
    * Best-effort fraction (0-1) of the current phase's atlas pages loaded, when
    * known (see `loadProgressFraction`) — undefined once the phase has no
    * meaningful progress to report (e.g. `'ready'`, or a category with zero
-   * pages). A consumer with no `progress` should show an indeterminate
-   * animation rather than a stalled/empty bar.
+   * pages). The loading screens show `pages` instead (see `mapLoadCounts`).
    */
   progress?: number;
   /**
@@ -2571,7 +2623,8 @@ export class HexMapRenderer {
   // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
   // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
   private groundCache: LayerCache;
-  // The realm wash, the borders and the buildings/toppings above the water, shaded into one texture. The clips (6 fps, all on the
+  // The realm wash, the borders, the troop figures' ground pools and the buildings/toppings above the water (the figures among them,
+  // troopFigureLayer.ts), shaded into one texture. The clips (6 fps, all on the
   // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
   // Settlement mode only, like the ground cache.
   private topCache: LayerCache;
@@ -2673,6 +2726,9 @@ export class HexMapRenderer {
   // Settlement mode: one Graphics per bordered hex holding that hex's FRONT border edges, parented to `terrainTop` at
   // the hex's depth key + BORDER_FRONT_Z so they draw over the hex's own topping (+0.5 is its animation overlay) but
   // under the toppings of the hexes in front. Pooled like the bog edge graphics; unused ones are hidden on rebuild.
+  // Batched with the sprites around them (`batchMode: 'batch'`): a hex's two strokes come to 280-610 vertices, over Pixi's
+  // 'auto' limit of 200, and an unbatched one ends the sprite batch before and after it - two draw calls per bordered hex in
+  // every shade of the top layer (docs/tech/performance.md, "Draw calls in the top layer").
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
@@ -2791,6 +2847,12 @@ export class HexMapRenderer {
   // frame (markers, pick rings, the split route leg) is redrawn each time, the static part (routes, pins, targets) only when
   // `armyStaticCache` says it changed, and a pan is a single position write on its container.
   private armyOverlay: ArmyOverlayData | null = null;
+  // The armies drawn as 3D figures and their ground shade (troopFigureLayer.ts): a pool layer under the tops plus one part per
+  // army inside terrainTop, synced by drawArmyOverlay every tick. `simpleTroops` draws flags instead (setSimpleTroops).
+  private troops = new TroopFigureLayer(TILE_W, TILE_H);
+  private simpleTroops = false;
+  private unitAtlas: UnitFigureAtlas | null = null;
+  private unitAtlasRequested = false;
   // Issue #93/#94: the SVG marker icon set (see markerIcons.ts), drawn as
   // pooled Sprites parented to markerLayer — `Graphics` is a `Container`, so
   // they pan/zoom and fade with the rest of the marker chrome for free.
@@ -2820,6 +2882,10 @@ export class HexMapRenderer {
   private hoveredArmyIds: string[] = [];
   /** Where the topmost hovered marker was when `onArmyHover` last reported it. */
   private hoveredArmyAt: { x: number; y: number } | null = null;
+  /** Touch and pen have no hover: the last tapped hex and the markers under that tap stand in for it in the fade on point. */
+  private tappedTroops: { key: string; armyIds: string[] } | null = null;
+  /** The tops faded for a troop figure (`syncTroopTopFades`), by hex key: their alpha now, until they are back at 1. */
+  private troopTopFades = new Map<string, number>();
   // Issue #94 "keep it poll-tolerant": per army, the world-space point its
   // marker is currently drawn at, plus which leg produced it. Interpolating a
   // frozen leg is already jump-free across polls (same inputs, same answer),
@@ -2972,7 +3038,7 @@ export class HexMapRenderer {
   // Paint drag (`setPaintDragEnabled`): off, a press pans as it always did. On, a primary press starts a paint drag instead (checked
   // at the press only: a drag that has begun runs on whatever the switch does meanwhile).
   private paintDragEnabled = false;
-  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean } | null = null;
+  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean; startScreen: { x: number; y: number } } | null = null;
   private longPressScreen: { x: number; y: number } | null = null;
   private longPress = new LongPressTracker(
     {
@@ -3003,6 +3069,8 @@ export class HexMapRenderer {
   /** The HTML markers over the map, for hover and click; see `setPointerTarget`. */
   private pointerTarget: PointerTarget | null = null;
   private frameObserver: (() => void) | null = null;
+  /** Told whenever `constructionDialList` or `blockedMarkerList` is replaced; see `setHudListObserver`. */
+  private hudListObserver: (() => void) | null = null;
   /** Screen-space circle (canvas px) of an open ring menu; markers beneath it fade out. See `setMarkerOcclusion`. */
   private markerOcclusion: OcclusionCircle | null = null;
   /** Per-badge visibility 0..1 (`markerFadeStep`), keyed by settlement id. Absent = 1. */
@@ -3056,9 +3124,6 @@ export class HexMapRenderer {
     bounds: { minX: number; maxX: number; minY: number; maxY: number };
     minZoom: number;
   } | null = null;
-  // zip 4: "world view is already on screen and moving when the page loads" —
-  // a gentle idle drift on the world map, cancelled on first user input.
-  private idleDrift: boolean;
 
   private options: HexMapRendererOptions;
 
@@ -3076,7 +3141,14 @@ export class HexMapRenderer {
     const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
     this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
     // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
-    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear', () => antialiasPreference.enabled);
+    // The troop figures' greyed grounds lie right over the hex grounds, under everything drawn on them (troopFigureLayer.ts).
+    this.groundCache = new LayerCache(
+      [this.terrainBase.container, this.bogEdgeLayer, this.troops.groundGrey],
+      [],
+      () => this.options.mode === 'settlement' && waterDebugFlags.groundCache,
+      'linear',
+      () => antialiasPreference.enabled,
+    );
     this.topCache = new LayerCache(
       [this.realmWashLayer, this.borderLayer, this.terrainTop.container],
       [],
@@ -3084,7 +3156,6 @@ export class HexMapRenderer {
       'linear',
       () => antialiasPreference.enabled,
     );
-    this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
     this.camera =
       options.mode === 'settlement'
@@ -3591,11 +3662,6 @@ export class HexMapRenderer {
     if (this.app!.ticker.started) animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
     // Every camera move of this tick comes before the markers: they are drawn in screen pixels from this.camera, so
     // drawing them first would leave them a frame behind the world (a pointer drag moves the camera before the tick).
-    if (this.idleDrift) {
-      this.camera = { ...this.camera, x: this.camera.x + 0.18, y: this.camera.y + 0.05 };
-      this.applyCameraTransform();
-      this.scheduleCull();
-    }
     this.tickKeyPan();
     this.tickCameraAnim();
     this.tickDoubleTapZoom();
@@ -4087,7 +4153,6 @@ export class HexMapRenderer {
       const grabbed = this.draftWaypointAt(screen, e.pointerType);
       if (grabbed !== null && screen) {
         this.dropPendingTap();
-        this.idleDrift = false;
         const startCoordKey = coordKey(this.armyOverlay!.draftWaypoints[grabbed]);
         this.waypointDrag = {
           index: grabbed,
@@ -4102,9 +4167,8 @@ export class HexMapRenderer {
       }
       if (this.paintDragEnabled && screen && e.pointerType === 'mouse' && e.button === 0) {
         this.dropPendingTap();
-        this.idleDrift = false;
         const origin = this.hexAtPointer(screen).coord;
-        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false };
+        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false, startScreen: screen };
         this.setHoveredCoord(null);
         return;
       }
@@ -4119,7 +4183,6 @@ export class HexMapRenderer {
     // finger just landed — join it as (or add to) a pinch. See the pinch
     // branch of onPointerMove and zoomBy's own doc comment.
     this.longPress.cancel();
-    this.idleDrift = false;
     this.pinch.down(e.pointerId, { x: e.clientX, y: e.clientY });
     this.setHoveredCoord(null);
     this.pinched = true;
@@ -4198,7 +4261,6 @@ export class HexMapRenderer {
   }
 
   private startDrag(e: PointerEvent) {
-    this.idleDrift = false;
     this.dragging = true;
     this.dragMoved = 0;
     this.dragPointerId = e.pointerId;
@@ -4248,6 +4310,8 @@ export class HexMapRenderer {
       if (!screen) return;
       const coord = this.hexAtPointer(screen).coord;
       const drag = this.paintDrag;
+      // Same slop a map click gets: a pointer that slips across a hex edge by a pixel is still a click.
+      if (!drag.started && Math.hypot(screen.x - drag.startScreen.x, screen.y - drag.startScreen.y) < DRAG_CLICK_SLOP_PX) return;
       if (coordKey(coord) === coordKey(drag.last)) return;
       if (!drag.started) {
         drag.started = true;
@@ -4633,9 +4697,9 @@ export class HexMapRenderer {
 
   /**
    * How many ticks the render loop has run since mount. A tick draws only when something visible changed (`renderIfChanged`), and
-   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for a test/debug
-   * script that has to wait for the map to actually draw a change rather than for wall-clock time: on a device whose frames are
-   * expensive the loop is paced (framePacing.ts) and can run at a frame a second, so a fixed sleep can end before a single tick ran.
+   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for debugging; a
+   * script that has to wait for the map to draw a change awaits `whenFrameRendered` instead of polling this, since on a device
+   * whose frames are expensive the loop is paced (framePacing.ts) and a wall-clock poll can end before a single tick ran.
    */
   get renderedFrames(): number {
     return this.frames;
@@ -4813,7 +4877,6 @@ export class HexMapRenderer {
     this.keyPanAt = now;
     const offset = advanceArrowKeyPan(this.heldArrowKeys, (KEY_PAN_SPEED * dt) / 1000);
     if (offset) {
-      this.idleDrift = false;
       this.cameraAnim = null;
       this.camera = this.clampCamera({
         ...this.camera,
@@ -4935,7 +4998,6 @@ export class HexMapRenderer {
 
   private zoomBy(screen: { x: number; y: number }, factor: number) {
     if (this.lockCamera) return;
-    this.idleDrift = false;
     const prevZoom = this.camera.zoom;
     const before = screenToWorld(this.camera, screen, this.viewport);
     // A confined preview floors the zoom here, before the zoom-around-the-cursor offset below, so the limit never shifts the view sideways.
@@ -5105,6 +5167,7 @@ export class HexMapRenderer {
     const armyIds = this.armiesAt(screen, 'all');
     // A tap on an HTML marker (the building HUD's dial or box) means the hex it belongs to, not the one it is drawn over.
     const { coord } = this.hexAtPointer(screen);
+    if (e.pointerType !== 'mouse') this.tappedTroops = { key: coordKey(coord), armyIds };
     const tile = this.options.worldModel.getTile(coord.q, coord.r);
     // Issue #16 "ring menu on click of tile": the ring anchors on the
     // clicked hex's own screen centre (same point the hover tooltip anchors
@@ -6147,7 +6210,10 @@ export class HexMapRenderer {
         topEntries.set(key, { texture: plan.top, coord: c, crop: giantCrop(plan.top.height) });
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
-        if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
+        if (top) {
+          const anim = plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined;
+          topEntries.set(key, { texture: top, coord: c, anim, actionHeld: plan.tile.buildingOutsideRealm === true });
+        }
         if (top && plan.animated) {
           const unit = animUnitFor(textures, plan.tile, plan.art);
           if (unit) animUnits.add(unit);
@@ -6523,12 +6589,12 @@ export class HexMapRenderer {
     // where the whole sprite would have.
     entries: Map<
       string,
-      { texture: Texture; coord: AxialCoord; crop?: { nativeY: number; nativeH: number }; anim?: TileAnimClip }
+      { texture: Texture; coord: AxialCoord; crop?: { nativeY: number; nativeH: number }; anim?: TileAnimClip; actionHeld?: boolean }
     >,
   ) {
     const isTopLayer = layer === this.terrainTop;
     const transition = this.pendingTransition;
-    for (const [key, { texture, coord, crop, anim }] of entries) {
+    for (const [key, { texture, coord, crop, anim, actionHeld }] of entries) {
       let sprite = layer.active.get(key);
       const isNew = !sprite;
       // Snapshot this hex's *previous* frame — texture, box, overlay — before
@@ -6538,10 +6604,11 @@ export class HexMapRenderer {
       const inTransition = !!transition && transition.durationMs > 0;
       const prevTexture = sprite?.texture;
       const prevBox = sprite && inTransition ? { x: sprite.position.x, y: sprite.position.y, width: sprite.width, height: sprite.height, zIndex: sprite.zIndex } : undefined;
-      const prevOverlay = isTopLayer && inTransition ? this.topAnimState.get(key)?.overlay : undefined;
-      const prevOverlayBox = prevOverlay
-        ? { texture: prevOverlay.texture, x: prevOverlay.position.x, y: prevOverlay.position.y, width: prevOverlay.width, height: prevOverlay.height, zIndex: prevOverlay.zIndex }
-        : undefined;
+      const prevOverlays = isTopLayer && inTransition ? topAnimOverlays(this.topAnimState.get(key)) : [];
+      const prevOverlayBoxes = prevOverlays.map((o) => ({
+        sprite: o,
+        box: { texture: o.texture, x: o.position.x, y: o.position.y, width: o.width, height: o.height, zIndex: o.zIndex },
+      }));
 
       if (!sprite) {
         sprite = layer.pool.pop() ?? new Sprite();
@@ -6549,7 +6616,7 @@ export class HexMapRenderer {
         layer.active.set(key, sprite);
       }
       if (isTopLayer) {
-        this.syncTopAnim(key, sprite, anim, texture, coord);
+        this.syncTopAnim(key, sprite, anim, texture, coord, actionHeld === true);
       } else {
         sprite.texture = texture;
       }
@@ -6567,14 +6634,16 @@ export class HexMapRenderer {
       // its own doc comment), so +0.5 always lands strictly between this
       // hex's own key and the next one's, never colliding with another
       // hex's sprite either way.
-      let overlay: Sprite | undefined;
+      // An action loop's sprite (`TopAnimState.action`) goes the same way at +0.75, above the ambient frame.
+      let overlays: Sprite[] = [];
       if (isTopLayer) {
-        overlay = this.topAnimState.get(key)?.overlay;
-        if (overlay) {
+        const state = this.topAnimState.get(key);
+        overlays = topAnimOverlays(state);
+        for (const overlay of overlays) {
           overlay.width = sprite.width;
           overlay.height = sprite.height;
           overlay.position.copyFrom(sprite.position);
-          overlay.zIndex = sprite.zIndex + 0.5;
+          overlay.zIndex = sprite.zIndex + (overlay === state?.action?.sprite ? TOP_ACTION_Z : TOP_OVERLAY_Z);
           if (!overlay.parent) layer.container.addChild(overlay);
         }
       }
@@ -6599,8 +6668,9 @@ export class HexMapRenderer {
         // continuing one — see that method's own doc comment), so "did it
         // change" is read off its texture rather than reusing textureChanged
         // above, which only tracks the hex's main sprite.
-        if (prevOverlayBox && (!overlay || overlay.texture !== prevOverlayBox.texture)) {
-          this.spawnTransitionGhost(layer.container, prevOverlayBox.texture, prevOverlayBox, delayMs, transition.durationMs);
+        for (const prev of prevOverlayBoxes) {
+          if (overlays.includes(prev.sprite) && prev.sprite.texture === prev.box.texture) continue;
+          this.spawnTransitionGhost(layer.container, prev.box.texture, prev.box, delayMs, transition.durationMs);
         }
       }
     }
@@ -6616,8 +6686,7 @@ export class HexMapRenderer {
           delayMs,
           transition.durationMs,
         );
-        const overlay = isTopLayer ? this.topAnimState.get(key)?.overlay : undefined;
-        if (overlay) {
+        for (const overlay of isTopLayer ? topAnimOverlays(this.topAnimState.get(key)) : []) {
           this.spawnTransitionGhost(
             layer.container,
             overlay.texture,
@@ -6726,14 +6795,20 @@ export class HexMapRenderer {
     this.fadeIns.clear();
   }
 
-  /** Drops `key`'s `topAnimState` entry (if any), returning its overlay sprite (if any) to `topOverlayPool` first. */
+  /** Drops `key`'s `topAnimState` entry (if any), returning its overlay sprites (if any) to `topOverlayPool` first. */
   private releaseTopAnim(key: string) {
-    const existing = this.topAnimState.get(key);
-    if (existing?.overlay) {
-      this.terrainTop.container.removeChild(existing.overlay);
-      this.topOverlayPool.push(existing.overlay);
-    }
+    this.returnTopAnimOverlays(this.topAnimState.get(key));
     this.topAnimState.delete(key);
+  }
+
+  /** Returns `state`'s overlay sprites (ambient and action) to `topOverlayPool`. */
+  private returnTopAnimOverlays(state: TopAnimState | undefined) {
+    for (const overlay of topAnimOverlays(state)) {
+      this.terrainTop.container.removeChild(overlay);
+      // It may have been faded for a troop figure (`syncTroopTopFades`): the next clip to take it starts opaque.
+      overlay.alpha = 1;
+      this.topOverlayPool.push(overlay);
+    }
   }
 
   /**
@@ -6752,7 +6827,7 @@ export class HexMapRenderer {
    * legacy, non-overlay clip needs no second sprite at all — `sprite` itself
    * still cycles through full frames exactly as before.
    */
-  private syncTopAnim(key: string, sprite: Sprite, anim: TileAnimClip | undefined, staticTexture: Texture, coord: AxialCoord) {
+  private syncTopAnim(key: string, sprite: Sprite, anim: TileAnimClip | undefined, staticTexture: Texture, coord: AxialCoord, actionHeld = false) {
     const existing = this.topAnimState.get(key);
     if (!anim) {
       if (existing) this.releaseTopAnim(key);
@@ -6762,16 +6837,15 @@ export class HexMapRenderer {
     if (existing && existing.clip === anim) {
       existing.sprite = sprite;
       if (anim.rest) sprite.texture = anim.rest;
+      if (existing.action) existing.action.held = actionHeld;
       return;
     }
     // A new clip replaces whatever this hex's top was showing before —
     // release any overlay sprite the previous clip (if any) was using
     // before allocating this one's own.
-    if (existing?.overlay) {
-      this.terrainTop.container.removeChild(existing.overlay);
-      this.topOverlayPool.push(existing.overlay);
-    }
-    const overlay = anim.rest !== undefined ? (this.topOverlayPool.pop() ?? new Sprite()) : undefined;
+    this.returnTopAnimOverlays(existing);
+    // A pass whose only animated parts are action parts has no ambient frames: its rest image stays on `sprite`, with no ambient overlay.
+    const overlay = anim.rest !== undefined && anim.textures.length > 0 ? (this.topOverlayPool.pop() ?? new Sprite()) : undefined;
     // Every tile gets its own deterministic phase `h` so identical animated tiles (all sawmills' wheels) are visibly out of step.
     // A shared-clock clip (terrain wind sway) joins the global clock mid-cycle so neighbouring tiles stay in phase; it shifts by its map column
     // (the integer `col` isoGridPosition places the tile by) so the gust wave is continuous across tiles, plus whole sway periods (see
@@ -6789,13 +6863,42 @@ export class HexMapRenderer {
     const initial = topAnimTextures(anim, start.frame);
     sprite.texture = initial.base;
     if (overlay) overlay.texture = initial.overlay!;
-    this.topAnimState.set(key, { clip: anim, sprite, frame: start.frame, playedMs: start.playedMs, overlay });
+    // The action loop never joins the shared clock: it starts at its own phase from a second hash, so neighbouring workers
+    // do not move in step.
+    let action: TopAnimState['action'];
+    if (anim.action && anim.rest !== undefined && anim.action.textures.length > 0) {
+      const actionTiming = clipTimingOf({ ...anim.action, frameRects: anim.action.textures });
+      const schedule = actionScheduleFor(
+        actionTiming,
+        hash2(col, row, TILE_ACTION_IDLE_SALT),
+        Math.floor(hash2(col, row, TILE_ACTION_SEED_SALT) * 0x7fffffff),
+      );
+      const begin = actionStart(actionTiming, schedule, hash2(col, row, TILE_ACTION_PHASE_SALT));
+      const frame = actionHeld ? 0 : begin.frame;
+      const actionSprite = this.topOverlayPool.pop() ?? new Sprite();
+      actionSprite.texture = anim.action.textures[frame]!;
+      action = { sprite: actionSprite, frame, playedMs: begin.playedMs, schedule, held: actionHeld };
+    }
+    this.topAnimState.set(key, { clip: anim, sprite, frame: start.frame, playedMs: start.playedMs, overlay, action });
   }
 
   /** Advances every active top-layer clip by `deltaMs` of playback, called once per app tick regardless of whether a rebuild ran this frame. */
   private advanceTopAnimations(deltaMs: number) {
     this.animClockMs += deltaMs;
     for (const state of this.topAnimState.values()) {
+      // The action loop runs on its own clock and schedule (idle cycles, per-cycle delays), and stays on frame 0 while held.
+      const action = state.clip.action;
+      if (state.action && action) {
+        const actionFrame = advanceActionFrame(
+          clipTimingOf({ ...action, frameRects: action.textures }),
+          state.action.schedule,
+          state.action,
+          deltaMs,
+          state.action.held,
+        );
+        if (actionFrame !== undefined) state.action.sprite.texture = action.textures[actionFrame]!;
+      }
+      if (state.clip.textures.length === 0) continue;
       // clipPlayback.ts owns the frame math, so the clip's `pause` - the hold
       // on its last frame between cycles - applies on the map too.
       const frame = advanceClipFrame(
@@ -7006,6 +7109,7 @@ export class HexMapRenderer {
           let g = this.borderFrontPool[frontUsed];
           if (!g) {
             g = new Graphics();
+            g.context.batchMode = 'batch';
             this.borderFrontPool.push(g);
             this.terrainTop.container.addChild(g);
           }
@@ -7269,7 +7373,20 @@ export class HexMapRenderer {
     const live = this.constructionDials.filter((d) =>
       d.rejectedAtMs !== undefined ? nowMs - d.rejectedAtMs < DIAL_REJECT_MS : d.endMs === null || nowMs - d.endMs < DIAL_FINISH_MS,
     );
-    if (live.length !== this.constructionDials.length) this.constructionDials = live.length > 0 ? live : null;
+    if (live.length !== this.constructionDials.length) this.replaceHudLists({ dials: live.length > 0 ? live : null });
+  }
+
+  /**
+   * The one way the building HUD's lists (`constructionDialList`, `blockedMarkerList`) change: a list that is left out stays, and
+   * when either one is a new list the HUD is told at once (`setHudListObserver`).
+   */
+  private replaceHudLists(next: { dials?: ConstructionDial[] | null; blocked?: readonly BlockedMarker[] }) {
+    const dials = next.dials === undefined ? this.constructionDials : next.dials;
+    const blocked = next.blocked ?? this.blockedMarkers;
+    if (dials === this.constructionDials && blocked === this.blockedMarkers) return;
+    this.constructionDials = dials;
+    this.blockedMarkers = blocked;
+    this.hudListObserver?.();
   }
 
   /**
@@ -7374,7 +7491,6 @@ export class HexMapRenderer {
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     this.camera = this.clampCamera({ ...this.camera, x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2, zoom });
     this.cameraTouched = true;
-    this.idleDrift = false;
     this.cameraAnim = null;
     this.applyCameraTransform();
     this.rebuildAll();
@@ -7464,11 +7580,8 @@ export class HexMapRenderer {
       bottomInset: opts.bottomInsetPx ?? 0,
       minZoom: Math.min(MIN_FRAME_ZOOM, this.camera.zoom),
     });
-    // Everything is on screen already: the camera stays where the player left it (and stops drifting off it).
-    if (!framed) {
-      this.idleDrift = false;
-      return true;
-    }
+    // Everything is on screen already: the camera stays where the player left it.
+    if (!framed) return true;
     const to = this.clampCamera({ ...this.camera, ...framed });
     // A move that would show more white mist (unexplored or not yet loaded ground) than the player sees now is not made at all.
     if (this.isFogActive()) {
@@ -7482,7 +7595,6 @@ export class HexMapRenderer {
       if (exploredShare(to, this.viewport, explored, inset) < exploredShare(this.camera, this.viewport, explored, inset)) return false;
     }
     this.cameraTouched = true;
-    this.idleDrift = false;
     if ((opts.durationMs ?? 0) > 0) {
       this.animateCameraTo(to, opts.durationMs!);
     } else {
@@ -7672,13 +7784,23 @@ export class HexMapRenderer {
   }
 
   /**
+   * Called right after `constructionDialList` or `blockedMarkerList` was replaced (an order, a refusal, a blocked quick upgrade,
+   * a played-out dial dropped), so the HTML layer that draws them takes the change over at once. The next frame observer call is
+   * too late: with the loop paced (framePacing.ts) that frame can be a second away, and a refusal's animation, timed from the
+   * moment it was refused, played cut short or not at all. `null` clears it.
+   */
+  setHudListObserver(fn: (() => void) | null) {
+    this.hudListObserver = fn;
+  }
+
+  /**
    * Hands in the under-construction dials (`constructionDialsFromQueue`).
    * Only stores the data (the renderer draws nothing for it); the HTML layer (BuildingHudLayer) draws and animates the dials
    * from `constructionDialList`. `null` clears.
    */
   setConstructionDials(dials: ConstructionDial[] | null) {
     const merged = retainFinishingDials(this.constructionDials ?? [], dials ?? [], Date.now());
-    this.constructionDials = merged.length > 0 ? merged : null;
+    this.replaceHudLists({ dials: merged.length > 0 ? merged : null });
   }
 
   /**
@@ -7701,7 +7823,7 @@ export class HexMapRenderer {
    * pending order is already gone from the queue (`rejectDialAt`).
    */
   rejectConstructionDial(coord: AxialCoord) {
-    this.constructionDials = rejectDialAt(this.constructionDials ?? [], coord, Date.now());
+    this.replaceHudLists({ dials: rejectDialAt(this.constructionDials ?? [], coord, Date.now()) });
   }
 
   /** The markers playing the blocked-upgrade animation (`flashBlockedMarker`); the list is replaced on every change. */
@@ -7714,7 +7836,7 @@ export class HexMapRenderer {
    * dial without the cross and the fade-out (`BLOCKED_DIAL_OPTIONS`) and stays as it was.
    */
   flashBlockedMarker(coord: AxialCoord) {
-    this.blockedMarkers = flashBlockedAt(this.blockedMarkers, coord, Date.now());
+    this.replaceHudLists({ blocked: flashBlockedAt(this.blockedMarkers, coord, Date.now()) });
   }
 
   /**
@@ -7726,6 +7848,16 @@ export class HexMapRenderer {
   dialScreenPoint(coord: AxialCoord): { x: number; y: number } {
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     return this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_CENTER_Y_OFFSET - CONSTRUCTION_DIAL_LIFT });
+  }
+
+  /**
+   * Screen point of an army's HUD pill: lifted like a dial over the army's point this frame (`resolveArmyPoint`, where its marker is
+   * drawn; figures on a building hex stand a little in front of it). Worked out now, since the HUD is placed before this tick draws
+   * the armies. `army` is one of the overlay's own markers.
+   */
+  armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number } {
+    const point = this.resolveArmyPoint(army, Date.now());
+    return this.toScreen({ x: point.x, y: point.y - CONSTRUCTION_DIAL_LIFT });
   }
 
   /**
@@ -7872,6 +8004,8 @@ export class HexMapRenderer {
     heading: { x: number; y: number } | null;
     /** The hexes the point lies between: both ends of the current leg, or the one hex it stands on. */
     hexes: AxialCoord[];
+    /** How far along the leg between `hexes` it is (0-1); 0 for an army that stands. */
+    t: number;
   } {
     const movement = army.movement;
     const progress = movement
@@ -7889,6 +8023,7 @@ export class HexMapRenderer {
     let interpolated = false;
     let heading: { x: number; y: number } | null = null;
     let hexes: AxialCoord[];
+    let t = 0;
     if (progress && !progress.arrived) {
       const display = this.routeDisplayWorld(movement!.path);
       const from = display[progress.legIndex];
@@ -7897,6 +8032,7 @@ export class HexMapRenderer {
       interpolated = progress.t > 0;
       heading = { x: to.x - from.x, y: to.y - from.y };
       hexes = [progress.from, progress.to];
+      t = progress.t;
     } else {
       target = this.hexCenterWorld(army.position);
       hexes = [army.position];
@@ -7923,7 +8059,105 @@ export class HexMapRenderer {
     state.y = point.y;
     this.armyPoints.set(army.id, state);
 
-    return { ...point, interpolated, heading, hexes };
+    return { ...point, interpolated, heading, hexes, t };
+  }
+
+  /**
+   * How `army` is drawn as 3D figures this frame (docs/design/ship-movement.md §4), or null for the flag or ship marker: the world map,
+   * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. A squad of its one land
+   * unit type, or one figure of each of its three biggest stacks in a triangle (`armyFigures`), facing its direction of march; only the
+   * selected army's biggest stack carries the banner bearer. A ring on the ground in the owner colour marks whose it is, dashed while
+   * it marches.
+   * On a building hex the army stands at the front spot, on a building or forest hex that hex's top and ground go grey round it
+   * (troopGrey.ts); on the march both blend from one end of the leg to the other.
+   */
+  private troopFigureOf(army: ArmyOverlayMarker, point: ReturnType<HexMapRenderer['resolveArmyPoint']>): TroopFigureDraw | null {
+    if (this.options.mode !== 'settlement' || this.simpleTroops || army.isFleet || !army.stacks) return null;
+    const parts = armyFigures(army.stacks);
+    if (parts.length === 0) return null;
+    const atlas = this.unitFigureAtlas();
+    if (!atlas) return null;
+    const camera = figureCamera(point.heading, TILE_W, TILE_H);
+    const figures: { texture: Texture; meta: UnitFigureMeta; dx: number; dy: number }[] = [];
+    for (const part of parts) {
+      const frame = atlas.frame(unitFrameName(part.family, camera, part.tier, army.selected && part.leader));
+      if (!frame) return null;
+      figures.push({ ...frame, ...partOffset(frame.meta, part.slot) });
+    }
+    const from = point.hexes[0]!;
+    const to = point.hexes[point.hexes.length - 1]!;
+    const blend = legBlend(this.troopGroundAt(from), this.troopGroundAt(to), point.t);
+    return {
+      id: army.id,
+      x: point.x,
+      y: point.y + (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W,
+      figures,
+      meta: groupMeta(figures),
+      alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,
+      grey: blend.grey,
+      hex: point.t >= 0.5 ? to : from,
+      ring: { color: armyOwnerColor(army), dashed: point.heading !== null },
+    };
+  }
+
+  /**
+   * Whether `army`, drawn as figures on `hex`, fades that hex's top (fade on point): a building or forest hex, with the mouse on the hex
+   * or on the army's marker, the last tap there on a phone, or the army selected.
+   */
+  private troopPointedAt(army: ArmyOverlayMarker, hex: AxialCoord): boolean {
+    if (!this.troopGroundAt(hex).greyed) return false;
+    const key = coordKey(hex);
+    const tap = this.tappedTroops;
+    return (
+      army.selected || key === this.hoveredKey || this.hoveredArmyIds.includes(army.id) || (!!tap && (tap.key === key || tap.armyIds.includes(army.id)))
+    );
+  }
+
+  /**
+   * Eases the top of every hex in `faded` (its sprite and an overlay clip's parts) towards `TROOP_TOP_FADE_ALPHA`, and every top faded
+   * before back to 1, where it is dropped. A top still fading in from a rebuild's transition keeps that fade's alpha.
+   */
+  private syncTroopTopFades(faded: ReadonlySet<string>) {
+    for (const key of faded) if (!this.troopTopFades.has(key)) this.troopTopFades.set(key, 1);
+    if (this.troopTopFades.size === 0) return;
+    const deltaMs = clampAnimationDeltaMs(this.app?.ticker.deltaMS ?? 0);
+    for (const [key, current] of this.troopTopFades) {
+      const alpha = easeAlpha(current, faded.has(key) ? TROOP_TOP_FADE_ALPHA : 1, deltaMs, TROOP_TOP_FADE_MS);
+      const sprite = this.terrainTop.active.get(key);
+      if (sprite && !this.fadeIns.has(sprite)) sprite.alpha = alpha;
+      for (const overlay of topAnimOverlays(this.topAnimState.get(key))) overlay.alpha = alpha;
+      if (alpha === 1) this.troopTopFades.delete(key);
+      else this.troopTopFades.set(key, alpha);
+    }
+  }
+
+  /** A hex's part in a squad's look: a building stands it at the front spot, a building or a forest goes grey round it. */
+  private troopGroundAt(c: AxialCoord): { greyed: boolean; frontSpot: boolean } {
+    const tile = this.options.worldModel.getTile(c.q, c.r);
+    const building = !!tile.buildingType || !!drawnCampOf(tile);
+    return { greyed: building || tile.terrain === 'forest', frontSpot: building };
+  }
+
+  /** The `units` atlas, loaded the first time an army is drawn as figures; null until it is in (the armies keep their flags). */
+  private unitFigureAtlas(): UnitFigureAtlas | null {
+    if (!this.unitAtlas && !this.unitAtlasRequested) {
+      this.unitAtlasRequested = true;
+      loadUnitFigureAtlas().then(
+        (atlas) => {
+          if (this.destroyed) return;
+          this.unitAtlas = atlas;
+          this.renderRequested = true;
+        },
+        (err) => console.warn('HexMapRenderer: the unit figure art failed to load', err),
+      );
+    }
+    return this.unitAtlas;
+  }
+
+  /** "Simple troops" (Settings → Graphics, simpleTroopsPreference.ts): armies as the flag and ship markers instead of figures. */
+  setSimpleTroops(enabled: boolean) {
+    this.simpleTroops = enabled;
+    this.renderRequested = true;
   }
 
   /**
@@ -8113,6 +8347,8 @@ export class HexMapRenderer {
       this.syncArmyHover(frame);
       this.clearArmyStatic();
       this.syncArmyCullSources([]);
+      this.troops.clear();
+      this.syncTroopTopFades(NO_TROOP_TOP_FADES);
       return;
     }
 
@@ -8182,6 +8418,8 @@ export class HexMapRenderer {
     // heading home.
     const armyVisionSources: ArmyVisionSource[] = [];
     const armyVisionLegs: { hexes: AxialCoord[]; visionRadiusHexes: number }[] = [];
+    const troopDraws: TroopFigureDraw[] = [];
+    const fadedTops = new Set<string>();
     for (const army of overlay.armies) {
       const point = this.resolveArmyPoint(army, now);
       // §1c: only a travelling army grants live vision — one standing at
@@ -8194,7 +8432,14 @@ export class HexMapRenderer {
         armyVisionSources.push({ x: vision.x, y: vision.y, radiusHexes: vision.radiusHexes });
         armyVisionLegs.push({ hexes: vision.hexes, visionRadiusHexes: vision.radiusHexes });
       }
-      const p = this.toScreen(point);
+      // An army drawn as figures is placed where its squad stands (the front spot on a building hex), so its tap target and rings
+      // are on the figures.
+      const troop = this.troopFigureOf(army, point);
+      if (troop) {
+        troopDraws.push(troop);
+        if (this.troopPointedAt(army, troop.hex)) fadedTops.add(coordKey(troop.hex));
+      }
+      const p = this.toScreen(troop ?? point);
       frame.armies.push({ id: army.id, x: p.x, y: p.y, interpolated: point.interpolated });
       const color = armyMarkerColor(army);
       const size = army.selected ? 40 : 32;
@@ -8202,7 +8447,9 @@ export class HexMapRenderer {
       // README — so a plain heading-sign flip orients either one with no
       // per-icon correction.
       const flipX = (point.heading?.x ?? 0) < 0;
-      if (army.isFleet) {
+      if (troop) {
+        // Drawn by `troops` below, at its hex's depth.
+      } else if (army.isFleet) {
         // ship.svg's waterline sits at the sprite's vertical centre (unlike
         // the flag's pole-foot anchor), so the hull floats on the army's
         // position rather than standing on it.
@@ -8279,6 +8526,12 @@ export class HexMapRenderer {
       }
     }
 
+    // The fade first: the grey copy of a hex's top under a squad takes that top's alpha.
+    this.syncTroopTopFades(fadedTops);
+    this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => {
+      const key = coordKey(c);
+      return { top: this.terrainTop.active.get(key), overlays: topAnimOverlays(this.topAnimState.get(key)), base: this.terrainBase.active.get(key) };
+    });
     this.syncArmyHover(frame);
 
     // §1c: pushed every tick, independent of any mask fetch — see
@@ -8457,7 +8710,6 @@ export class HexMapRenderer {
     this.drawRangeOverlay();
     this.drawAreaOverlay(true);
     this.drawMillSources(true);
-    this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.waterCache.invalidate();
     this.groundCache.invalidate();
@@ -8522,6 +8774,7 @@ export class HexMapRenderer {
     this.app?.ticker.remove(this.onTick);
     this.app?.ticker.remove(this.renderIfChanged);
     this.shaderWatch.destroy();
+    this.troops.destroy();
     this.detachFramePacing?.();
     this.detachFramePacing = undefined;
     // app.destroy({ children: true }) destroys everything still attached to

@@ -6,19 +6,23 @@ import { mount } from '@vue/test-utils';
 // The renderer and its composable are not under test (Pixi needs a GPU context): what matters here is what SettlementCanvas hands the
 // renderer as options, so the composable is replaced by a capture of them.
 let capturedOptions: Record<string, unknown> = {};
+let mockLoadState: unknown = { phase: 'terrain', progress: 0.5, pages: { loaded: 1, total: 2 } };
 vi.mock('../../composables/useHexMapRenderer', () => ({
   useHexMapRenderer: (_canvas: unknown, _container: unknown, options: Record<string, unknown>) => {
     capturedOptions = options;
-    return { renderer: ref(null), loadState: ref(null), animLoad: ref(null), mountError: ref(null), retry: vi.fn() };
+    return { renderer: ref(null), loadState: ref(mockLoadState), animLoad: ref(null), mountError: ref(null), retry: vi.fn() };
   },
 }));
 
 import SettlementCanvas from './SettlementCanvas.vue';
+import MapStatusOverlay from './MapStatusOverlay.vue';
+import { createTestI18n } from '../../test/i18n';
+import enHud from '../../i18n/locales/en/hud.json';
 
 function mountCanvas(props: Record<string, unknown> = {}) {
   return mount(SettlementCanvas, {
     props: { worldModel: {} as never, playerId: 'p', settlementId: 's', ...props },
-    global: { stubs: { MapLoadingIndicator: true, MapStatusOverlay: true } },
+    global: { plugins: [createTestI18n({ hud: enHud })], stubs: { MapLoadingIndicator: true, MapStatusOverlay: true } },
   });
 }
 
@@ -50,5 +54,26 @@ describe('SettlementCanvas army tap', () => {
   it('lets the tap reach the tile when the host gives no answer', () => {
     mountCanvas();
     expect((capturedOptions.armyTapStopsAtMarker as (id: string) => boolean)('a1')).toBe(false);
+  });
+});
+
+describe('SettlementCanvas map art step', () => {
+  it("shows the 'Loading map…' step with the shared progress itself while the terrain loads", () => {
+    mockLoadState = { phase: 'terrain', progress: 0.5, pages: { loaded: 1, total: 2 } };
+    const overlay = mountCanvas().findComponent(MapStatusOverlay);
+    expect(overlay.props('step')).toBe(enHud.mapLoading.terrain);
+    expect(overlay.props('progress')).toBeGreaterThan(0);
+  });
+
+  it('leaves the step to the view that shows it in its own loading screen', () => {
+    mockLoadState = { phase: 'terrain' };
+    const overlay = mountCanvas({ viewShowsLoadStep: true }).findComponent(MapStatusOverlay);
+    expect(overlay.props('step')).toBeNull();
+    expect(overlay.props('progress')).toBeUndefined();
+  });
+
+  it('shows no step once the terrain is drawn', () => {
+    mockLoadState = { phase: 'buildings' };
+    expect(mountCanvas().findComponent(MapStatusOverlay).props('step')).toBeNull();
   });
 });

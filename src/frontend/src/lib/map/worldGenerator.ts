@@ -53,10 +53,12 @@ export function valueNoise(x: number, y: number, seed: number, cell: number): nu
 export const GENERATION_V1 = 1;
 /** Generation version 2: the peak rule (`peakRule.ts`), a plan per green island. */
 export const GENERATION_V2 = 2;
+/** Generation version 3: terrain and mountains as version 2; only the island's rivers and bogs differ (`v3Water.ts`). */
+export const GENERATION_V3 = 3;
 /** The version a new world gets. Mirrors `GenerationVersions.NewWorldDefault`. */
 export const GENERATION_VERSION_NEW_WORLD_DEFAULT = GENERATION_V2;
 /** The highest version this build generates. Mirrors `GenerationVersions.Latest`. */
-export const GENERATION_VERSION_LATEST = GENERATION_V2;
+export const GENERATION_VERSION_LATEST = GENERATION_V3;
 
 /**
  * The generation constants a world was created with — mirrors the backend's
@@ -1006,7 +1008,8 @@ function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine
     case GENERATION_V1:
       return mountainV1At(q, r, t, world.seed, sp);
     case GENERATION_V2:
-      // Only an eligible hex (depth within MOUNTAIN_MAX_DEPTH, with a spine) can be in the plan.
+    case GENERATION_V3:
+      // Version 3 changes only rivers and bogs: its mountains are version 2's. Only an eligible hex (depth within MOUNTAIN_MAX_DEPTH, with a spine) can be in the plan.
       return sp !== null && peakPlanForIsland(is, world).mountains.has(peakKey(q, r));
     default:
       throw new Error(`Generation version ${world.generation.generationVersion} is not implemented.`);
@@ -1128,7 +1131,7 @@ function peakPlanForIsland(is: IslandShape, world: WorldSeed): PeakPlan {
  * rule placed. `null` on a world of another mountain version. Mirrors `TerrainSampler.PeakPlanFor`.
  */
 export function peakPlanFor(is: IslandShape, world: WorldSeed): PeakPlan | null {
-  return world.generation.generationVersion === GENERATION_V2 ? peakPlanForIsland(is, world) : null;
+  return world.generation.generationVersion >= GENERATION_V2 ? peakPlanForIsland(is, world) : null;
 }
 
 /**
@@ -1136,7 +1139,7 @@ export function peakPlanFor(is: IslandShape, world: WorldSeed): PeakPlan | null 
  * and on wasted land. Mirrors `TerrainSampler.PeakPlanAt`.
  */
 export function peakPlanAt(q: number, r: number, world: WorldSeed): PeakPlan | null {
-  if (world.generation.generationVersion !== GENERATION_V2) return null;
+  if (world.generation.generationVersion < GENERATION_V2) return null;
   const { col, row } = axialToOddQ({ q, r });
   const island = closestIsland(col, row, world, false);
   return island ? peakPlanForIsland(island.is, world) : null;

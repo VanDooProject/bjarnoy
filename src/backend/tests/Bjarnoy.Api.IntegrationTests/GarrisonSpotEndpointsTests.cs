@@ -180,6 +180,77 @@ public sealed class GarrisonSpotEndpointsTests : IAsyncLifetime
         Assert.InRange(after.Resources.Stock.Food - before.Resources.Stock.Food, leftover - 0.001, leftover + 1);
     }
 
+    /// <summary>Two settlements of one owner, an army of 5 spearmen homed at the first one's longhouse on its way to the second one's longhouse.</summary>
+    private async Task<(string OwnerId, Guid HomeId, Guid OtherId, Guid ArmyId, HexCoord OtherCentre)> PlantArmyOnItsWayToOwnSettlementAsync(bool support)
+    {
+        var ownerId = $"owner-{Guid.CreateVersion7():N}";
+        var homeCentre = new HexCoord(0, 0);
+        var otherCentre = new HexCoord(12, 0);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var (worldId, islandId) = await AddWorldAsync(db);
+        var home = MakeSettlement(worldId, islandId, ownerId, homeCentre, food: 10);
+        var other = MakeSettlement(worldId, islandId, ownerId, otherCentre, food: 10);
+        var army = PlantArmy(home, homeCentre, homeCentre, otherCentre, returning: false, provisions: 100, new UnitStack(UnitType.Spearman, 5));
+        if (support)
+        {
+            army.Mission = (int)ArmyMission.Support;
+            army.TargetSettlementId = other.Id;
+            army.TargetBuildingQ = otherCentre.Q;
+            army.TargetBuildingR = otherCentre.R;
+        }
+
+        db.Settlements.AddRange(home, other);
+        db.AddArmyRows(army);
+        await db.SaveChangesAsync(Ct);
+        return (ownerId, home.Id, other.Id, army.Id, otherCentre);
+    }
+
+    [Fact]
+    public async Task A_land_army_with_a_home_that_moves_onto_a_garrison_spot_of_another_own_settlement_folds_in_there_and_it_becomes_its_home()
+    {
+        var (ownerId, homeId, otherId, armyId, otherCentre) = await PlantArmyOnItsWayToOwnSettlementAsync(support: false);
+
+        _factory.Time.Advance(TimeSpan.FromHours(1.1));
+        using var client = ClientFor(ownerId);
+        var before = (await GetSettlementAsync(client, otherId))!;
+
+        var gone = await client.GetAsync($"/api/v1/armies/{armyId}", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        var other = (await GetSettlementAsync(client, otherId))!;
+        Assert.Equal(new UnitStackResponse("spearman", 5), Assert.Single(other.GarrisonSpots.Single(s => s.Kind == "longhouse").Stacks));
+        Assert.Empty((await GetSettlementAsync(client, homeId))!.Garrison);
+        var leftover = 100 - (5 * UnitCatalogue.Get(UnitType.Spearman).UpkeepPerHour * 1.0);
+        Assert.InRange(other.Resources.Stock.Food - before.Resources.Stock.Food, leftover - 0.001, leftover + 1);
+        await WithDbAsync(async db =>
+        {
+            var stacks = await db.UnitStacks.AsNoTracking().Where(s => s.SettlementId == otherId).ToListAsync(Ct);
+            var folded = Assert.Single(stacks);
+            Assert.Equal((UnitType.Spearman, 5, otherCentre.Q, otherCentre.R), (folded.UnitType, folded.Count, folded.SpotQ, folded.SpotR));
+            Assert.False(await db.Armies.AnyAsync(a => a.Id == armyId, Ct));
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task A_support_order_aimed_at_a_spot_of_an_own_settlement_folds_the_army_in_there_instead_of_making_it_a_guest()
+    {
+        var (ownerId, _, otherId, armyId, otherCentre) = await PlantArmyOnItsWayToOwnSettlementAsync(support: true);
+
+        _factory.Time.Advance(TimeSpan.FromHours(1.1));
+        using var client = ClientFor(ownerId);
+
+        var gone = await client.GetAsync($"/api/v1/armies/{armyId}", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        var other = (await GetSettlementAsync(client, otherId))!;
+        var longhouse = other.GarrisonSpots.Single(s => s.Kind == "longhouse");
+        Assert.Equal(new UnitStackResponse("spearman", 5), Assert.Single(longhouse.Stacks));
+        Assert.Empty(longhouse.Guests);
+        Assert.Equal((otherCentre.Q, otherCentre.R), (longhouse.Q, longhouse.R));
+    }
+
     [Fact]
     public async Task The_garrison_of_a_destroyed_tower_marches_to_the_nearest_spot_which_becomes_its_home_on_food_from_the_stock()
     {

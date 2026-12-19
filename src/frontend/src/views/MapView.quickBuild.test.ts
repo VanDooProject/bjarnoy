@@ -463,6 +463,23 @@ describe('MapView quick build', () => {
       expect(armed()).toBe(false);
     });
 
+    it('is armed with Shift only after a Shift+click pick, until Shift is let go', async () => {
+      const { quick } = await paintingWorld();
+      quick.setCtrl(false);
+      quick.setShift(true);
+      await flushPromises();
+      expect(armed()).toBe(false);
+      quick.pick('palisade', true);
+      await flushPromises();
+      expect(armed()).toBe(true);
+      quick.setShift(false);
+      await flushPromises();
+      expect(armed()).toBe(false);
+      quick.setShift(true);
+      await flushPromises();
+      expect(armed()).toBe(false);
+    });
+
     it('a free account is never armed: Ctrl+drag pans like a plain drag', async () => {
       await paintingWorld({ premium: false });
       expect(armed()).toBe(false);
@@ -635,6 +652,29 @@ describe('MapView quick build', () => {
       expect(quick.lastBuilt).toBe('palisade');
       expect(queueBuild).not.toHaveBeenCalled();
       expect(wrapper.findComponent(RingMenu).exists()).toBe(false);
+    });
+
+    it('after a Shift+click on the Palisade bubble, Shift+click on the map builds it like Ctrl+click, until Shift is let go', async () => {
+      const { quick, canvas } = await paintingWorld();
+      quick.rememberBuilt('farm');
+      quick.setCtrl(false);
+      quick.setShift(true);
+      click(canvas, EMPTY);
+      await flushPromises();
+      wrapper.getComponent(RingMenu).vm.$emit('pick', 'palisade', true);
+      await flushPromises();
+      expect(quick.shiftPick).toBe(true);
+      click(canvas, EMPTY);
+      await flushPromises();
+      expect(queueBuild).toHaveBeenCalledTimes(1);
+      expect(queueBuild).toHaveBeenCalledWith('s1', expect.objectContaining({ building: 'palisade', q: EMPTY.q, r: EMPTY.r }), undefined);
+      expect(wrapper.findComponent(RingMenu).exists()).toBe(false);
+      quick.setShift(false);
+      quick.setShift(true);
+      click(canvas, EMPTY);
+      await flushPromises();
+      expect(queueBuild).toHaveBeenCalledTimes(1);
+      expect(wrapper.findComponent(RingMenu).exists()).toBe(true);
     });
 
     it('a free account\'s ring has no pickable bubble', async () => {

@@ -183,6 +183,30 @@ describe('AdminActivityView', () => {
     expect(wrapper.text()).not.toContain('2 sessions');
   });
 
+  it('opens and closes a user row from the keyboard and says whether it is open', async () => {
+    adminGetActivitySummary.mockResolvedValue(summary());
+    adminListActivityUsers.mockResolvedValue(usersPage());
+    adminGetUserActivityDetail.mockResolvedValue(detail());
+
+    const wrapper = mount(AdminActivityView, { global });
+    await flushPromises();
+
+    const row = wrapper.findAll('tr.user-row').find((r) => r.text().includes('ragnar'))!;
+    expect(row.attributes('tabindex')).toBe('0');
+    expect(row.attributes('aria-expanded')).toBe('false');
+
+    await row.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('2 sessions');
+    expect(row.attributes('aria-expanded')).toBe('true');
+    expect(row.classes()).toContain('is-open');
+
+    await row.trigger('keydown', { key: ' ' });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('2 sessions');
+    expect(row.attributes('aria-expanded')).toBe('false');
+  });
+
   it('surfaces a 404 from the detail fetch as a row-scoped error', async () => {
     adminGetActivitySummary.mockResolvedValue(summary());
     adminListActivityUsers.mockResolvedValue(usersPage({ items: [user()], totalCount: 1 }));

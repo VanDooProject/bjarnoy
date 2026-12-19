@@ -5,7 +5,7 @@ import { SettlementPage, type HexCoord } from './pages';
 import { hexCenterScreen } from './support/renderer';
 
 /**
- * Wall painting (premium, docs/design/quick-build.md): with the Palisade as the building last built, Ctrl+drag across hexes lays a
+ * Wall painting (premium, docs/design/quick-build.md): with the Palisade as the building last built, Ctrl+drag (or Shift+drag after a Shift+click pick) across hexes lays a
  * line of ghosts, letting go asks to confirm, Confirm builds every green hex and Esc builds nothing. A free account's Ctrl+drag pans the
  * map like a plain drag. The line model and the view's decisions are unit-tested (wallPaintLine.test.ts, MapView.quickBuild.test.ts);
  * this is the wiring through the real renderer, pointer, ring and dialog.

@@ -163,7 +163,7 @@ public sealed class WorldGenerator
                 }
                 else
                 {
-                    var generated = RiverGenerator.GenerateWithBogs(tiles, land, _sampler, _options, index);
+                    var generated = IslandWater.Generate(tiles, land, _sampler, _options, index);
                     riverTiles = generated.Rivers;
                     bogTiles = generated.Bogs;
                     inlandLakes = generated.InlandLakes;
@@ -274,30 +274,7 @@ public sealed class WorldGenerator
             i =>
             {
                 var boxStart = Stopwatch.GetTimestamp();
-                var shape = shapes[i];
-                var visited = new HashSet<HexCoord>();
-                var found = new List<Landmass>();
-                var firstCol = shape.MinCol + (shape.MinCol & 1);
-                var firstRow = shape.MinRow + (shape.MinRow & 1);
-                for (var col = firstCol; col <= shape.MaxCol; col += 2)
-                {
-                    for (var row = firstRow; row <= shape.MaxRow; row += 2)
-                    {
-                        var coord = HexCoord.FromOddQ(new OffsetCoord(col, row));
-                        if (visited.Contains(coord))
-                        {
-                            continue;
-                        }
-
-                        var terrain = terrainOf(coord);
-                        if (terrain.IsLand())
-                        {
-                            found.Add(FloodFill(coord, terrain, terrainOf, visited));
-                        }
-                    }
-                }
-
-                perShape[i] = found;
+                perShape[i] = ScanShape(terrainOf, shapes[i]);
                 _profile?.AddPhase(WorldGenerationPhase.Landmasses, boxStart);
             });
 
@@ -315,6 +292,49 @@ public sealed class WorldGenerator
             ? a.Lowest.Q.CompareTo(b.Lowest.Q)
             : a.Lowest.R.CompareTo(b.Lowest.R));
         return masses;
+    }
+
+    /// <summary>
+    /// The landmasses found in <paramref name="shape"/>'s land box: its even-column/even-row lattice scanned, a flood fill started at
+    /// every land sample not already inside a found landmass (each landmass comes back whole, wherever it extends past the box).
+    /// </summary>
+    internal static List<Landmass> ScanShape(Func<HexCoord, Terrain> terrainOf, IslandShape shape)
+    {
+        var visited = new HashSet<HexCoord>();
+        var found = new List<Landmass>();
+        var firstCol = shape.MinCol + (shape.MinCol & 1);
+        var firstRow = shape.MinRow + (shape.MinRow & 1);
+        for (var col = firstCol; col <= shape.MaxCol; col += 2)
+        {
+            for (var row = firstRow; row <= shape.MaxRow; row += 2)
+            {
+                var coord = HexCoord.FromOddQ(new OffsetCoord(col, row));
+                if (visited.Contains(coord))
+                {
+                    continue;
+                }
+
+                var terrain = terrainOf(coord);
+                if (terrain.IsLand())
+                {
+                    found.Add(FloodFill(coord, terrain, terrainOf, visited));
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The green landmass that holds <paramref name="start"/> (a land hex of it, e.g. the island's centre): the same flood fill
+    /// <see cref="FindLandmasses"/> runs, so an island's tiles can be rebuilt from its seed without scanning the world.
+    /// </summary>
+    internal static Landmass LandmassAt(TerrainSampler sampler, HexCoord start)
+    {
+        var terrain = sampler.TerrainAt(start);
+        return terrain.IsLand()
+            ? FloodFill(start, terrain, sampler.TerrainAt, [])
+            : throw new ArgumentException($"{start} is not a land hex of a green island.", nameof(start));
     }
 
     /// <summary>

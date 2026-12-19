@@ -1193,6 +1193,13 @@ describe('sameTerrainEntries', () => {
     expect(sameTerrainEntries(one, entries(['1,0', { texture: T1, coord }]))).toBe(false);
   });
 
+  it("is false when a hex's action loop is held in one and not the other (the building left or rejoined its realm)", () => {
+    const anim = clip('x');
+    expect(
+      sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim, actionHeld: true }]), entries(['0,0', { texture: T1, coord, anim, actionHeld: false }])),
+    ).toBe(false);
+  });
+
   it('is false when a hex draws another animation clip', () => {
     expect(
       sameTerrainEntries(entries(['0,0', { texture: T1, coord, anim: clip('x') }]), entries(['0,0', { texture: T1, coord, anim: clip('y') }])),

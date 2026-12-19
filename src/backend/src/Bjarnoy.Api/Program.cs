@@ -237,8 +237,8 @@ if (migrationCommand == MigrationCommandKind.None)
 
     // The one active poll in an otherwise lazy backend (issue #27's endboss
     // trigger) — the migrator never serves requests, so it has no business
-    // running this. See EndbossTriggerHostedService.
-    builder.Services.AddHostedService<EndbossTriggerHostedService>();
+    // running this. See WorldPhaseTriggerHostedService.
+    builder.Services.AddHostedService<WorldPhaseTriggerHostedService>();
 
     // Generates the worlds the admin endpoint stores as "creating" and answers 202 for; see WorldCreationHostedService.
     builder.Services.AddSingleton<WorldCreationQueue>();

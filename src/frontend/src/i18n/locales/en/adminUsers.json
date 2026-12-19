@@ -23,7 +23,7 @@
     "role": "Role",
     "status": "Status",
     "premium": "Premium",
-    "renown": "Renown",
+    "renownInWorld": "Renown in {world}",
     "extraQueueSlots": "Extra queue slots",
     "settlements": "Settlements",
     "created": "Created",

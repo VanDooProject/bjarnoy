@@ -47,6 +47,7 @@ public sealed class TerrainSampler
 {
     private readonly WorldGenerationOptions _options;
     private readonly IReadOnlyDictionary<HexCoord, Terrain>? _overlay;
+    private readonly Func<HexCoord, Terrain?>? _lazyOverlay;
     private readonly bool _wastedRevealed;
 
     private readonly int _scanSpan;
@@ -59,10 +60,12 @@ public sealed class TerrainSampler
         _scanSpan = IslandShapeConstants.ScanSpan(options);
     }
 
-    private TerrainSampler(WorldGenerationOptions options, IReadOnlyDictionary<HexCoord, Terrain>? overlay, bool wastedRevealed)
+    private TerrainSampler(
+        WorldGenerationOptions options, IReadOnlyDictionary<HexCoord, Terrain>? overlay, Func<HexCoord, Terrain?>? lazyOverlay, bool wastedRevealed)
     {
         _options = options;
         _overlay = overlay;
+        _lazyOverlay = lazyOverlay;
         _wastedRevealed = wastedRevealed;
         _scanSpan = IslandShapeConstants.ScanSpan(options);
     }
@@ -75,7 +78,31 @@ public sealed class TerrainSampler
     public TerrainSampler WithBogOverlay(IReadOnlyDictionary<HexCoord, Terrain> overlay)
     {
         ArgumentNullException.ThrowIfNull(overlay);
-        return overlay.Count == 0 ? this : new TerrainSampler(_options, overlay, _wastedRevealed);
+        return overlay.Count == 0 && _lazyOverlay is null ? this : new TerrainSampler(_options, overlay, _lazyOverlay, _wastedRevealed);
+    }
+
+    /// <summary>
+    /// Like <see cref="WithBogOverlay(IReadOnlyDictionary{HexCoord, Terrain})"/>, with one more overlay asked per hex for the
+    /// hexes <paramref name="overlay"/> does not hold: <paramref name="lazyOverlay"/> answers the overlay terrain of a hex (or <see langword="null"/>
+    /// for none) on demand, for an island whose bog is computed when first asked about instead of held up front.
+    /// </summary>
+    public TerrainSampler WithBogOverlay(IReadOnlyDictionary<HexCoord, Terrain> overlay, Func<HexCoord, Terrain?> lazyOverlay)
+    {
+        ArgumentNullException.ThrowIfNull(overlay);
+        ArgumentNullException.ThrowIfNull(lazyOverlay);
+        return new TerrainSampler(_options, overlay, lazyOverlay, _wastedRevealed);
+    }
+
+    /// <summary>
+    /// The green islands' shapes whose land box holds <paramref name="coord"/>: the only islands whose land, or whose enclosed
+    /// water, can be at that hex. Empty for open sea far from any island.
+    /// </summary>
+    public IReadOnlyList<IslandShape> GreenShapesCovering(HexCoord coord)
+    {
+        var (col, row) = coord.ToOddQ();
+        double cs = _options.IslandCellSize;
+        var near = IslandsNear((int)Math.Floor(col / cs), (int)Math.Floor(row / cs), wasted: false);
+        return [.. near.Where(s => col >= s.MinCol && col <= s.MaxCol && row >= s.MinRow && row <= s.MaxRow)];
     }
 
     /// <summary>
@@ -84,9 +111,12 @@ public sealed class TerrainSampler
     /// <c>WorldModel.terrainOf</c>. World generation always runs on the plain sampler.
     /// </summary>
     public TerrainSampler WithWastedRevealed(bool revealed = true) =>
-        revealed == _wastedRevealed ? this : new TerrainSampler(_options, _overlay, revealed);
+        revealed == _wastedRevealed ? this : new TerrainSampler(_options, _overlay, _lazyOverlay, revealed);
 
     public WorldGenerationOptions Options => _options;
+
+    /// <summary>How many island cells this sampler keeps (they only grow); lets a caller check that a lookup touched none.</summary>
+    public int CachedCellCount => _shapes.Count + _candidates.Count + _near.Count;
 
     /// <summary>
     /// How far into the nearest island a hex sits, in units of that island's local
@@ -749,6 +779,11 @@ public sealed class TerrainSampler
             return overlaid;
         }
 
+        if (_lazyOverlay?.Invoke(coord) is { } lazyOverlaid)
+        {
+            return lazyOverlaid;
+        }
+
         var seed = SeedTerrainAt(coord);
         // SeedTerrainAt answers Sea exactly where no green island is, so the wasted layer needs no green-depth check here.
         return _wastedRevealed && seed == Terrain.Sea ? WastedLandTerrainAt(coord) : seed;
@@ -1009,7 +1044,8 @@ public sealed class TerrainSampler
     private bool MountainAt(HexCoord coord, IslandShape island, double t, double qx, double qy) => _options.GenerationVersion switch
     {
         GenerationVersions.V1 => MountainV1At(coord.Q, coord.R, t, t > MountainMaxDepth ? null : SpineAt(island, qx, qy)),
-        GenerationVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
+        // Version 3 changes only rivers and bogs: its terrain and mountains are version 2's.
+        >= GenerationVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
         var v => throw new NotSupportedException($"Generation version {v} is not implemented."),
     };
 

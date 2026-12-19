@@ -325,6 +325,17 @@
   shared place, not into each caller; if you find two diverging copies
   while working, unify them in your change or open a task for it
 
+# performance
+- before writing code that reads world data, runs per frame, generates terrain, publishes push events or adds a cache, read
+  `docs/tech/performance-rules.md` and apply it: scope to the island, not the world; compute only when the input changed;
+  build lazily on first need; store or cache what rarely changes, with a stated invalidation; read and write narrow; push
+  invalidations throttled per island; keep main-thread work in time-bounded steps; redraw only on change
+- a performance change comes with before/after numbers from the existing harnesses (`scripts/load-bench`, `perfSweep.ts`,
+  the renderer's counters), in the PR and as a dated section in `docs/tech/performance.md` when it moves a baseline
+- a code review (own diff, another session's PR, a review subagent's brief) checks the diff against the same rules and
+  reports a break as a finding: a whole-world read for one island, work redone without an input change, a cache without an
+  invalidation, an unbounded main-thread loop, a redraw without a change
+
 # UI changes
 - every UI change follows `docs/design/ui-guidelines.md` (no leftover
   actions, no links back into finished flows, no chrome without

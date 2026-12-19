@@ -1537,7 +1537,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_split_ordered_to_found_on_the_hex_it_stands_on_founds_there_at_once_and_the_rest_keeps_standing()
+    public async Task A_split_ordered_to_found_on_the_hex_it_stands_on_founds_there_at_once_and_the_rest_moves_into_the_new_longhouse()
     {
         using var client = Client();
         var (worldId, _, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 6, axemen: 3);
@@ -1549,10 +1549,12 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var left = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.NotEqual(standing.Id, left.Id);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{left.Id}", Ct)).StatusCode);
-        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", ApiFixture.StrictJson, Ct);
-        Assert.Equal(1, remainder!.Stacks.Single(u => u.Unit == "settler").Count);
-        Assert.Equal(3, remainder.Stacks.Single(u => u.Unit == "axeman").Count);
-        Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R, Ct)));
+        // The rest stands on the new settlement's longhouse, a garrison spot of its owner: it folds in there (docs/design/garrison.md).
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode);
+        var founded = Assert.Single(await WithDbAsync(db => db.Settlements.Where(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R).Select(x => x.Id).ToListAsync(Ct)));
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded}", ApiFixture.StrictJson, Ct);
+        Assert.Equal(1, settlement!.Garrison.Single(g => g.Unit == "settler").Count);
+        Assert.Equal(3, settlement.Garrison.Single(g => g.Unit == "axeman").Count);
     }
 
     [Fact]

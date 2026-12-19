@@ -569,6 +569,54 @@ describe('classifyFamilyClips', () => {
     expect(result.SE.get(3)).toBeUndefined();
   });
 
+  describe('two loops (ambient + action)', () => {
+    const ambient = clip({
+      name: 'lumberjack_SE_level004',
+      orientation: 'SE',
+      frames: ['amb_f00', 'amb_f01'],
+      overlay: true,
+      rest: 'lumberjack_SE_level004_rest',
+      loop: 'ambient',
+      action: 'lumberjack_SE_level004_action',
+    });
+    const action = clip({
+      name: 'lumberjack_SE_level004_action',
+      orientation: 'SE',
+      frames: ['act_f00', 'act_f01', 'act_f02'],
+      fps: 8,
+      pause: 6,
+      overlay: true,
+      rest: 'lumberjack_SE_level004_rest',
+      loop: 'action',
+      ambient: 'lumberjack_SE_level004',
+    });
+
+    it("attaches an action clip to its level's ambient entry instead of dropping it, whichever comes first", () => {
+      for (const clips of [
+        [ambient, action],
+        [action, ambient],
+      ]) {
+        const entry = classifyFamilyClips(clips, resolveAll).SE.get(4);
+        expect(entry?.textures).toEqual(['amb_f00', 'amb_f01']);
+        expect(entry?.rest).toBe('lumberjack_SE_level004_rest');
+        expect(entry?.action).toEqual({ textures: ['act_f00', 'act_f01', 'act_f02'], fps: 8, playback: 'loop', pause: 6 });
+      }
+    });
+
+    it('gives an action-only level an entry with no ambient frames, its rest image and its action', () => {
+      const entry = classifyFamilyClips([{ ...action, ambient: null }], resolveAll).SE.get(4);
+      expect(entry?.textures).toEqual([]);
+      expect(entry?.rest).toBe('lumberjack_SE_level004_rest');
+      expect(entry?.action?.textures).toEqual(['act_f00', 'act_f01', 'act_f02']);
+    });
+
+    it('keeps the ambient loop playing when the action clip does not resolve', () => {
+      const entry = classifyFamilyClips([ambient, action], (name) => (name === 'act_f01' ? undefined : name)).SE.get(4);
+      expect(entry?.textures).toEqual(['amb_f00', 'amb_f01']);
+      expect(entry?.action).toBeUndefined();
+    });
+  });
+
   it('returns an all-empty result for no clips at all (no animation for this family)', () => {
     const result = classifyFamilyClips([], resolveAll);
 
@@ -2008,6 +2056,26 @@ describe('bog buildings and lake decorations', () => {
 
     expect(textureKeyFor(hall('sand'))).toBe('longhousesand');
     expect(textureKeyFor(hall('grass'))).toBe('longhouse');
+  });
+
+  it("draws a Lumberjack in a living forest with its biome's art, in the NE, E and SE rotations the art ships", () => {
+    expect(KEY_FAMILY.lumberjackmixed).toBe('lumberjack_mixed');
+    expect(KEY_FAMILY.lumberjackbirch).toBe('lumberjack_birch');
+    expect(KEY_FAMILY.lumberjacktaiga).toBe('lumberjack_taiga');
+    const lumberjack = (tile: Partial<Tile>): Tile => ({ q: 0, r: 0, terrain: 'forest', buildingType: 'lumberjack', buildingLevel: 4, ...tile });
+
+    expect(textureKeyFor(lumberjack({ forestKind: 'birch' }))).toBe('lumberjackbirch');
+    expect(textureKeyFor(lumberjack({ forestKind: 'taiga' }))).toBe('lumberjacktaiga');
+    expect(textureKeyFor(lumberjack({}))).toBe('lumberjackmixed');
+    expect(textureKeyFor(lumberjack({ forestKind: 'birch', wasted: true }))).toBe('lumberjack');
+
+    const textures = labelled([]);
+    (textures.top as Record<string, unknown>).lumberjackbirch = Object.fromEntries(
+      TILE_ORIENTATIONS.map((o) => [o, ['NE', 'E', 'SE'].includes(o) ? [`lumberjackbirch-top-${o}`] : []]),
+    );
+    const drawn = TILE_ORIENTATIONS.map((o) => topTextureFor(textures, lumberjack({ forestKind: 'birch', orientation: o, buildingLevel: 0 })));
+    // TILE_ORIENTATIONS is E, NE, NW, W, SW, SE; the kept E, NE, SE are taken by index mod 3.
+    expect(drawn).toEqual(['E', 'NE', 'SE', 'E', 'NE', 'SE'].map((o) => `lumberjackbirch-top-${o}`));
   });
 
   it('draws a Fishing Hut on a half shore with the lake art, and one on the coast with the coastal art', () => {

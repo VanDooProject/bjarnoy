@@ -29,7 +29,8 @@
     "generationVersion": "Generation version",
     "renownFollowsSpeed": "Renown follows speed",
     "hidden": "Hidden",
-    "seed": "Seed"
+    "seed": "Seed",
+    "midgame": "Midgame"
   },
   "statuses": {
     "active": "Active",
@@ -92,5 +93,36 @@
   "runStateSince": "{state} since {date} ({relative})",
   "applyRunState": "Apply",
   "creatingNote": "The map is being generated. This page updates when it is done; the world can be set up then.",
-  "failedNote": "Creating the world failed: {reason} Create it again with the same name."
+  "failedNote": "Creating the world failed: {reason} Create it again with the same name.",
+  "midgameStatus": {
+    "started": "Started",
+    "scheduled": "Scheduled",
+    "none": "—"
+  },
+  "startMidgame": "Start midgame …",
+  "midgame": {
+    "title": "Start the midgame of {name}",
+    "expectedPlayers": "Expected players",
+    "copies": "Copies of each rune",
+    "copiesHint": "At least {min}: a bindrune uses an extra copy of its partner rune.",
+    "wakeInterval": "A circle wakes every (hours)",
+    "leadTime": "Aurora shows before its circle wakes (hours)",
+    "startAt": "Midgame starts at",
+    "startAtHint": "Empty: now. The first aurora shows at this instant, the first circle wakes one lead time later.",
+    "freeIslands": "Free islands: {count}",
+    "byIslands": "By free islands: {count} copies",
+    "byPlayers": "By expected players: {count} copies",
+    "recommended": "Recommended: {count} copies",
+    "mapHeading": "Islands",
+    "legendFree": "Free (no settlement)",
+    "legendSettled": "Settled",
+    "freeLand": "{percent} % free land",
+    "invalidCopies": "Every rune needs at least {min} copies.",
+    "invalidHours": "Enter hours greater than 0.",
+    "invalidStartAt": "Enter a valid date and time.",
+    "loadError": "Could not load the world's islands.",
+    "startError": "Could not start the midgame.",
+    "start": "Start midgame",
+    "starting": "Starting …"
+  }
 }

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import DateTimeField from '../../components/admin/DateTimeField.vue';
+import MidgameStartWizard from '../../components/admin/MidgameStartWizard.vue';
 import type { AdminWorldResponse, MountainStyle } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
@@ -185,6 +186,9 @@ function hasMap(world: AdminWorldResponse): boolean {
   return world.status !== 'creating' && world.status !== 'failed';
 }
 
+// The world whose midgame wizard is open.
+const startingMidgame = ref<AdminWorldResponse | null>(null);
+
 function applyUpdated(updated: AdminWorldResponse) {
   const index = worlds.value.findIndex((w) => w.id === updated.id);
   if (index !== -1) worlds.value[index] = updated;
@@ -337,7 +341,7 @@ async function applyRunState(world: AdminWorldResponse) {
     <p v-if="loading">{{ $t('adminWorlds.loading') }}</p>
     <p v-else-if="loadError" class="error">{{ loadError }}</p>
 
-    <table v-else class="table">
+    <table v-else class="admin-table">
       <thead>
         <tr>
           <th>{{ $t('adminWorlds.columns.name') }}</th>
@@ -347,6 +351,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <th :title="$t('adminWorlds.columns.spawnsHint')">{{ $t('adminWorlds.columns.spawns') }}</th>
           <th>{{ $t('adminWorlds.columns.joinable') }}</th>
           <th>{{ $t('adminWorlds.columns.endboss') }}</th>
+          <th>{{ $t('adminWorlds.columns.midgame') }}</th>
           <th>{{ $t('adminWorlds.columns.frozenIsles') }}</th>
           <th>{{ $t('adminWorlds.columns.mountainStyle') }}</th>
           <th>{{ $t('adminWorlds.columns.generationVersion') }}</th>
@@ -364,6 +369,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <td>{{ world.freeSpawnCount }} / {{ world.spawnCount }}</td>
           <td>{{ world.joinsClosed ? $t('adminWorlds.joins.closed') : $t('adminWorlds.joins.open') }}</td>
           <td>{{ world.endbossTriggeredAt ? $t('adminWorlds.endbossStatus.triggered') : world.endbossAt ? $t('adminWorlds.endbossStatus.scheduled') : $t('adminWorlds.endbossStatus.none') }}</td>
+          <td>{{ world.midgameStartedAt ? $t('adminWorlds.midgameStatus.started') : world.midgameAt ? $t('adminWorlds.midgameStatus.scheduled') : $t('adminWorlds.midgameStatus.none') }}</td>
           <td>{{ world.frozenIslesEnabled ? $t('adminWorlds.frozenIsles.enabled') : $t('adminWorlds.frozenIsles.disabled') }}</td>
           <td>{{ mountainStyleName(world.mountainStyle) }}</td>
           <td>{{ world.generation.generationVersion }}</td>
@@ -427,6 +433,10 @@ async function applyRunState(world: AdminWorldResponse) {
           {{ drafts[world.id]?.saving ? $t('adminWorlds.saving') : $t('adminWorlds.saveSettings') }}
         </button>
 
+        <button v-if="!world.midgameStartedAt" class="start-midgame" :disabled="drafts[world.id]?.saving" @click="startingMidgame = world">
+          {{ $t('adminWorlds.startMidgame') }}
+        </button>
+
         <span class="run-state">
           <span class="run-state-since">{{ runStateSinceText(world) }}</span>
           <select v-model="drafts[world.id].runState" :aria-label="$t('adminWorlds.columns.runState')">
@@ -452,6 +462,8 @@ async function applyRunState(world: AdminWorldResponse) {
         <router-link class="reseed-link" :to="`/admin/worlds/${world.id}/reseed`">{{ $t('adminWorlds.reseedLink') }}</router-link>
       </div>
     </section>
+
+    <MidgameStartWizard v-if="startingMidgame" :world="startingMidgame" @close="startingMidgame = null" @started="applyUpdated" />
   </div>
 </template>
 
@@ -459,17 +471,8 @@ async function applyRunState(world: AdminWorldResponse) {
 .worlds h1 {
   margin: 0 0 16px;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
+.admin-table {
   margin-bottom: 32px;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
 }
 .panel {
   background: var(--panel-bg);

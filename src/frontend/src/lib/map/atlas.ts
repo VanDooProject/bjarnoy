@@ -34,6 +34,12 @@ export interface AtlasFrameMeta {
   layer: 'base' | 'top' | 'composite';
   /** Placement of one part of a multi-hex piece (peak mountains): see `AtlasGiantPlacement`. Absent on every ordinary frame. */
   giant?: AtlasGiantPlacement;
+  /**
+   * A `units` frame's figures (3D_assets `build_atlas.py`): `box` is [x0, y0, x1, y1] round their solid pixels (alpha 64 and up, so
+   * not the shadow the frame carries over the whole hex), in the untrimmed 200 x 300 frame, exclusive of x1/y1. What the grey spot and
+   * the ground ring are sized from (troopGrey.ts `unitFrameMeta`).
+   */
+  unit?: { box: [number, number, number, number] };
 }
 
 /**
@@ -121,6 +127,17 @@ export interface AtlasClip {
    * render units), so a tile in map column k must show frame `(g - k * frames_per_column) mod N`. Read it through `swayFramesPerColumn`.
    */
   sway?: { wavelength: number; frames_per_column: number };
+  /**
+   * Which of its pass's two loops this clip is (3D_assets README "Two loops: ambient and action"). Absent on a pass with one
+   * clip. `"ambient"`: the pass's ordinary clip (trees, smoke), named after the static image, its action clip named in `action`.
+   * `"action"`: the action parts only (`<static>_action`, frames `<static>_action_fNN`), drawn over the ambient frame on its own
+   * clock, over the same `rest`; `ambient` names its ambient clip, or is null when the pass has none.
+   */
+  loop?: 'ambient' | 'action';
+  /** An ambient clip's action clip name (`<static>_action`). */
+  action?: string;
+  /** An action clip's ambient clip name, or null when the pass's only animated parts are action parts. */
+  ambient?: string | null;
 }
 
 /** The clip's `sway.frames_per_column` when it is a non-negative integer, else 0 (no per-column offset: a malformed `sway` is ignored). */
@@ -216,16 +233,46 @@ export interface AtlasPageIndex {
 /** `json` is the live manifest store: it only holds the manifests fetched so far. */
 const REAL_INDEX: AtlasPageIndex = { json: MANIFESTS, webp: ATLAS_WEBP };
 
+/**
+ * `pagesForIndex` and `categorySearchOrder` over the live index, per category. Every art lookup runs through both
+ * (`findAtlasFrame`, and `findAtlasClip` once per frame of the clip), and each scan walks every manifest fetched so far
+ * (300+ once a page has fetched them all). Uncached, a docs page spent most of every render in them, and the tech tree
+ * page renders again after every manifest batch: its main thread stayed busy for seconds after load
+ * (docs/tech/performance.md, "Atlas lookups on the docs pages"). Invalidation: `MANIFESTS` only changes together with an
+ * `atlasManifestVersion` bump (atlasManifests.ts), so a new version clears both maps.
+ */
+const liveIndexMemo = {
+  version: -1,
+  pages: new Map<string, readonly PageInput[]>(),
+  searchOrder: new Map<string, readonly string[]>(),
+};
+
+function liveIndexCache(): typeof liveIndexMemo {
+  const version = atlasManifestVersion.value;
+  if (liveIndexMemo.version !== version) {
+    liveIndexMemo.version = version;
+    liveIndexMemo.pages.clear();
+    liveIndexMemo.searchOrder.clear();
+  }
+  return liveIndexMemo;
+}
+
 // Exported (only) so atlas.test.ts can check page discovery — in particular
 // that `match[1]` is compared for exact equality, so `pagesForIndex(idx,
 // 'terrain')` never picks up a `wasted-terrain-0.json` page — against
 // synthetic manifests, without needing real pack pages vendored (the
-// checked-in atlas doesn't ship any yet).
-export function pagesForIndex(
-  index: AtlasPageIndex,
-  category: string,
-): { page: number; manifest: AtlasManifest; webpUrl: string }[] {
-  const pages: { page: number; manifest: AtlasManifest; webpUrl: string }[] = [];
+// checked-in atlas doesn't ship any yet). The live index's answer is cached
+// (`liveIndexMemo`), so the list is shared: callers must not change it.
+export function pagesForIndex(index: AtlasPageIndex, category: string): readonly PageInput[] {
+  if (index !== REAL_INDEX) return scanPages(index, category);
+  const { pages } = liveIndexCache();
+  let found = pages.get(category);
+  if (!found) pages.set(category, (found = scanPages(index, category)));
+  return found;
+}
+
+function scanPages(index: AtlasPageIndex, category: string): PageInput[] {
+  const pages: PageInput[] = [];
   for (const [path, manifest] of Object.entries(index.json)) {
     const match = PAGE_NAME_RE.exec(path);
     if (!match || match[1] !== category) continue;
@@ -250,7 +297,8 @@ export function animUnit(family: string, orientation: string): string {
 
 /**
  * Which pages of `category` carry the clips of each unit (`animUnit`), built from the pages' `clips` blocks. Every unit's list also holds the
- * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are always on one page.
+ * pages of its family's `family/*` unit, so a lookup is one `get`. A clip's frames and its rest image are on one page, except
+ * an action clip's shared rest image, which sits with its ambient clip on another page of the same unit (3D_assets README "Two loops").
  */
 export function animUnitPagesIn(index: AtlasPageIndex, category: string): Map<string, number[]> {
   const sets = new Map<string, Set<number>>();
@@ -315,6 +363,14 @@ function withBuildingLevel1(category: string): readonly string[] {
  */
 // Exported (only) so atlas.test.ts can check the search order directly.
 export function categorySearchOrder(category: string, index: AtlasPageIndex = REAL_INDEX): readonly string[] {
+  if (index !== REAL_INDEX) return searchOrderIn(index, category);
+  const { searchOrder } = liveIndexCache();
+  let order = searchOrder.get(category);
+  if (!order) searchOrder.set(category, (order = searchOrderIn(index, category)));
+  return order;
+}
+
+function searchOrderIn(index: AtlasPageIndex, category: string): readonly string[] {
   const order = [category, ...ATLAS_PACKS.map((pack) => `${pack}-${category}`)];
   if (category === 'showcase') {
     // The showcase atlas is split into `showcase` plus one `<group>-showcase`
@@ -540,7 +596,7 @@ function evictOnReject(key: string, promise: Promise<LoadedAtlas>): void {
  * Called after each page of a category finishes loading — `loaded` counts
  * from 1, `total` is the category's page count known up front (`pages.length`,
  * fixed before the loop starts) — a best-effort progress signal for
- * HexMapRenderer's loading-state overlay (see `MapLoadState.progress`).
+ * HexMapRenderer's loading state (see `MapLoadState.progress`/`pages`).
  * `loaded` never decreases and reaches `total` exactly once per page. When
  * the pages are fetched in parallel (no `onPartial`, see `loadPages`) a page
  * counts as soon as its download finished, in completion order; otherwise
@@ -636,7 +692,7 @@ async function resolveAliases(
  * Each snapshot has its own record objects (later pages never mutate it).
  */
 async function loadPages(
-  pages: PageInput[],
+  pages: readonly PageInput[],
   onPage?: AtlasPageProgress,
   onPartial?: (partial: LoadedAtlas) => void,
 ): Promise<LoadedAtlas> {
@@ -706,8 +762,11 @@ export function enableAtlasMipmaps(source: Pick<TextureSource, 'autoGenerateMipm
   source.mipmapFilter = 'linear';
 }
 
-/** The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). */
-function pagesFor(category: string): PageInput[] {
+/**
+ * The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). Exported (only) so
+ * atlas.test.ts can check that the live index's scan is reused (`liveIndexMemo`).
+ */
+export function pagesFor(category: string): readonly PageInput[] {
   return pagesForIndex(REAL_INDEX, category);
 }
 

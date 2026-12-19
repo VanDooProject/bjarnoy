@@ -311,12 +311,6 @@ export class BogGenerator {
     return this.islandLand.has(coordKey(c));
   }
 
-  private lakeMask(t: AxialCoord, lake: HexSet): number {
-    let mask = 0;
-    for (let d = 0; d < 6; d++) if (lake.has(nb(t, d))) mask |= 1 << d;
-    return mask;
-  }
-
   private static neighboursOf(set: HexSet): HexSet {
     const result = new HexSet();
     for (const t of set) {
@@ -370,7 +364,7 @@ export class BogGenerator {
     for (let iteration = 0; iteration < 24; iteration++) {
       const add: AxialCoord[] = [];
       for (const t of sorted(BogGenerator.neighboursOf(lake))) {
-        const mask = this.lakeMask(t, lake);
+        const mask = lakeMask(t, lake);
         if (popCount(mask) >= 4 || runs(mask) > 1) add.push(t);
       }
       if (add.length === 0) break;
@@ -381,7 +375,7 @@ export class BogGenerator {
     }
 
     for (const t of BogGenerator.neighboursOf(lake)) {
-      const mask = this.lakeMask(t, lake);
+      const mask = lakeMask(t, lake);
       if (popCount(mask) > 3 || runs(mask) !== 1) return false;
     }
 
@@ -733,7 +727,7 @@ export class BogGenerator {
         outDir = c.out;
       } else if (sp !== undefined) {
         outDir = sp;
-      } else if (!isLake && this.lakeMask(f, this.lake) === 0) {
+      } else if (!isLake && lakeMask(f, this.lake) === 0) {
         continue;
       }
 
@@ -859,7 +853,7 @@ export class BogGenerator {
     const up = path[i0 - 1]!;
     const down = path[i1 + 1]!;
     const creekOk = (t: AxialCoord): boolean =>
-      disc.has(t) && this.allowed(t) && this.mountainFree(t) && !lake.has(t) && !isOther(t) && this.lakeMask(t, lake) === 0;
+      disc.has(t) && this.allowed(t) && this.mountainFree(t) && !lake.has(t) && !isOther(t) && lakeMask(t, lake) === 0;
 
     // Rule R12: a creek tile may touch only the river tile it is linked to (and the stretch of this river that the lake replaces).
     const removedTiles = new HexSet(path.slice(i0, i1 + 1));
@@ -1011,7 +1005,7 @@ export class BogGenerator {
     for (let iteration = 0; iteration < 24; iteration++) {
       const add: AxialCoord[] = [];
       for (const t of sorted(BogGenerator.neighboursOf(lake))) {
-        const mask = this.lakeMask(t, lake);
+        const mask = lakeMask(t, lake);
         if (popCount(mask) >= 4 || runs(mask) > 1) add.push(t);
       }
       if (add.length === 0) break;
@@ -1026,7 +1020,7 @@ export class BogGenerator {
 
     const shore = sorted(BogGenerator.neighboursOf(lake));
     for (const t of shore) {
-      const mask = this.lakeMask(t, lake);
+      const mask = lakeMask(t, lake);
       if (popCount(mask) > 3 || runs(mask) !== 1 || !this.allowed(t) || isOther(t) || !disc.has(t) || !this.mountainFree(t)) return null;
 
       // Rule R12: the ring beyond the shore is padded with moss, so no other river may run there.
@@ -1036,7 +1030,7 @@ export class BogGenerator {
     // Mouth candidates: a shore tile with exactly one lake neighbour.
     const mouthDir = new Map<string, number>();
     for (const t of shore) {
-      const mask = this.lakeMask(t, lake);
+      const mask = lakeMask(t, lake);
       if (popCount(mask) === 1) {
         for (let d = 0; d < 6; d++) if (((mask >> d) & 1) === 1) mouthDir.set(coordKey(t), d);
       }
@@ -1174,10 +1168,10 @@ export class BogGenerator {
     for (const [key] of this.mouth) {
       const [q, r] = key.split(',').map(Number) as [number, number];
       const m = { q, r };
-      if (this.lakeMask(m, lake) !== 0) lakeMouths.push(m);
+      if (lakeMask(m, lake) !== 0) lakeMouths.push(m);
     }
     for (const t of sorted(BogGenerator.neighboursOf(lake))) {
-      const mask = this.lakeMask(t, lake);
+      const mask = lakeMask(t, lake);
       const tk = coordKey(t);
       if (popCount(mask) !== 1 || this.mouth.has(tk) || this.creek.has(tk) || !this.inIsland(t)) continue;
 
@@ -1216,7 +1210,7 @@ export class BogGenerator {
         this.mountainFree(c) &&
         !lake.has(c) &&
         !count.has(coordKey(c)) &&
-        this.lakeMask(c, lake) === 0 &&
+        lakeMask(c, lake) === 0 &&
         hexDistance(c, t) <= reach + MAX_CREEK_LENGTH &&
         !this.anyNeighbour(c, (n) => !sameCoord(n, t) && count.has(coordKey(n)));
 
@@ -1265,7 +1259,7 @@ export class BogGenerator {
         region.has(c) &&
         !count.has(coordKey(c)) &&
         !lake.has(c) &&
-        this.lakeMask(c, lake) === 0 &&
+        lakeMask(c, lake) === 0 &&
         !this.creek.has(coordKey(c)) &&
         !this.mouth.has(coordKey(c)) &&
         this.mountainFree(c) &&
@@ -1282,7 +1276,7 @@ export class BogGenerator {
         if (!this.inIsland(n) || sameCoord(n, s) || d > MAX_CREEK_LENGTH) return;
 
         if (!region.has(n)) {
-          if (!count.has(coordKey(n)) && !this.bog.has(n) && !this.lake.has(n) && this.lakeMask(n, lake) === 0 && !this.pocketRing.has(n)) {
+          if (!count.has(coordKey(n)) && !this.bog.has(n) && !this.lake.has(n) && lakeMask(n, lake) === 0 && !this.pocketRing.has(n)) {
             exits.push({ exit: n, dir, from: fromState });
           }
           return;
@@ -1435,7 +1429,7 @@ export class BogGenerator {
     const reachSet = new HexSet();
     for (const t of this.bog) {
       const tk = coordKey(t);
-      if (this.lake.has(t) || this.creek.has(tk) || this.mouth.has(tk) || this.spring.has(tk) || this.lakeMask(t, this.lake) !== 0) continue;
+      if (this.lake.has(t) || this.creek.has(tk) || this.mouth.has(tk) || this.spring.has(tk) || lakeMask(t, this.lake) !== 0) continue;
       for (const n of BogGenerator.within(t, reach)) reachSet.add(n);
     }
     if (reachSet.size === 0) return 0;
@@ -1620,7 +1614,7 @@ export class BogGenerator {
       this.mountainFree(t) &&
       !lake.has(t) &&
       !isOther(t) &&
-      this.lakeMask(t, lake) === 0 &&
+      lakeMask(t, lake) === 0 &&
       !this.anyNeighbour(t, isOther);
 
     const springs = sorted(disc)
@@ -1753,7 +1747,7 @@ export class BogGenerator {
         !this.lake.has(n) &&
         !this.lakeBuffer.has(nk) &&
         !lake.has(n) &&
-        this.lakeMask(n, lake) === 0 &&
+        lakeMask(n, lake) === 0 &&
         !this.pocketRing.has(n)
       ) {
         exits.push({ exit: n, dir, from: fromState });
@@ -1846,35 +1840,57 @@ export class BogGenerator {
 
   /** Every bog tile classified by what art it needs, sorted by (q, r) — mirrors `Classify`. */
   classify(): BogTile[] {
-    const tiles: BogTile[] = [];
-    for (const t of sorted(this.lake)) {
-      tiles.push({ q: t.q, r: t.r, kind: 'lake', inDirections: [], outDirection: null, waterEdges: [] });
-    }
-
-    for (const t of sorted(this.bog)) {
-      if (this.lake.has(t)) continue;
-
-      const k = coordKey(t);
-      const mask = this.lakeMask(t, this.lake);
-      const edges = waterRun(mask);
-      const m = this.mouth.get(k);
-      const c = this.creek.get(k);
-      const s = this.spring.get(k);
-      if (m !== undefined) {
-        tiles.push({ q: t.q, r: t.r, kind: 'mouth', inDirections: [TILE_ORIENTATIONS[m.in]!], outDirection: TILE_ORIENTATIONS[m.out]!, waterEdges: [TILE_ORIENTATIONS[m.water]!] });
-      } else if (c !== undefined) {
-        tiles.push({ q: t.q, r: t.r, kind: 'creek', inDirections: [TILE_ORIENTATIONS[c.in]!], outDirection: TILE_ORIENTATIONS[c.out]!, waterEdges: [] });
-      } else if (s !== undefined) {
-        tiles.push({ q: t.q, r: t.r, kind: 'creekspring', inDirections: [], outDirection: TILE_ORIENTATIONS[s]!, waterEdges: [] });
-      } else {
-        const kind: BogTileKind = edges.length === 0 ? 'bog' : edges.length === 1 ? 'inlet' : edges.length === 2 ? 'shore' : 'half';
-        tiles.push({ q: t.q, r: t.r, kind, inDirections: [], outDirection: null, waterEdges: edges.map((d) => TILE_ORIENTATIONS[d]!) });
-      }
-    }
-
-    tiles.sort((a, b) => a.q - b.q || a.r - b.r);
-    return tiles;
+    return classifyBog(this.lake, this.bog, this.creek, this.mouth, this.spring);
   }
+}
+
+/** Bitmask of the directions from `t` that lead into the lake. */
+function lakeMask(t: AxialCoord, lake: HexSet): number {
+  let mask = 0;
+  for (let d = 0; d < 6; d++) if (lake.has(nb(t, d))) mask |= 1 << d;
+  return mask;
+}
+
+/**
+ * Classifies a bog by what art each tile needs, sorted by (q, r): a lake tile, a mouth (in, out, water), a creek (in, out), a
+ * creek spring (out), otherwise a bog tile or a shore by how many lake edges it has. Shared by `BogGenerator` and the V3 water
+ * generator; mirrors `BogGenerator.Classify` (backend).
+ */
+export function classifyBog(
+  lake: HexSet,
+  bog: HexSet,
+  creek: ReadonlyMap<string, { in: number; out: number }>,
+  mouth: ReadonlyMap<string, { in: number; out: number; water: number }>,
+  spring: ReadonlyMap<string, number>,
+): BogTile[] {
+  const tiles: BogTile[] = [];
+  for (const t of sorted(lake)) {
+    tiles.push({ q: t.q, r: t.r, kind: 'lake', inDirections: [], outDirection: null, waterEdges: [] });
+  }
+
+  for (const t of sorted(bog)) {
+    if (lake.has(t)) continue;
+
+    const k = coordKey(t);
+    const mask = lakeMask(t, lake);
+    const edges = waterRun(mask);
+    const m = mouth.get(k);
+    const c = creek.get(k);
+    const s = spring.get(k);
+    if (m !== undefined) {
+      tiles.push({ q: t.q, r: t.r, kind: 'mouth', inDirections: [TILE_ORIENTATIONS[m.in]!], outDirection: TILE_ORIENTATIONS[m.out]!, waterEdges: [TILE_ORIENTATIONS[m.water]!] });
+    } else if (c !== undefined) {
+      tiles.push({ q: t.q, r: t.r, kind: 'creek', inDirections: [TILE_ORIENTATIONS[c.in]!], outDirection: TILE_ORIENTATIONS[c.out]!, waterEdges: [] });
+    } else if (s !== undefined) {
+      tiles.push({ q: t.q, r: t.r, kind: 'creekspring', inDirections: [], outDirection: TILE_ORIENTATIONS[s]!, waterEdges: [] });
+    } else {
+      const kind: BogTileKind = edges.length === 0 ? 'bog' : edges.length === 1 ? 'inlet' : edges.length === 2 ? 'shore' : 'half';
+      tiles.push({ q: t.q, r: t.r, kind, inDirections: [], outDirection: null, waterEdges: edges.map((d) => TILE_ORIENTATIONS[d]!) });
+    }
+  }
+
+  tiles.sort((a, b) => a.q - b.q || a.r - b.r);
+  return tiles;
 }
 
 function pathCount(bp: BogPaths): Map<string, number> {

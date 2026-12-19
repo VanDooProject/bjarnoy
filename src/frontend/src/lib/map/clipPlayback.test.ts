@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { advanceClipFrame, clipFrameIndex, clipTimingOf, phasedStart, sharedClockPlayback, swayPeriodOffset, type ClipTiming } from './clipPlayback';
+import {
+  actionFrameIndex,
+  actionScheduleFor,
+  actionStart,
+  advanceActionFrame,
+  advanceClipFrame,
+  clipFrameIndex,
+  clipTimingOf,
+  phasedStart,
+  sharedClockPlayback,
+  swayPeriodOffset,
+  type ClipTiming,
+} from './clipPlayback';
 
 const loop: ClipTiming = { frameCount: 4, fps: 4, playback: 'loop', pause: 0 };
 const loopWithPause: ClipTiming = {
@@ -190,5 +202,58 @@ describe('shared-clock sway phase with swayPeriodOffset', () => {
 
   it('picks k in {0, 1, 2} for a 48-frame clip with period 16', () => {
     expect([0, 0.34, 0.67, 0.999].map((h) => swayPeriodOffset(48, 16, h))).toEqual([0, 16, 32, 32]);
+  });
+});
+
+describe('action loop schedule', () => {
+  // The lumberjack's felling: 64 frames at 6 fps with a 4 s pause = 88 steps a cycle, 22 steps of jitter room.
+  const felling: ClipTiming = { frameCount: 64, fps: 6, playback: 'loop', pause: 4 };
+  const stepMs = 1000 / 6;
+  const framesOver = (schedule: ReturnType<typeof actionScheduleFor>, slots: number) =>
+    Array.from({ length: slots * 110 }, (_, step) => actionFrameIndex(felling, schedule, (step + 0.5) * stepMs));
+
+  it('plays every frame of a cycle in order once a slot starts it, and idles on frame 0 around it', () => {
+    const frames = framesOver(actionScheduleFor(felling, 0, 7), 1);
+    const first = frames.indexOf(1) - 1;
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(first).toBeLessThanOrEqual(22);
+    expect(frames.slice(first, first + 64)).toEqual(Array.from({ length: 64 }, (_, i) => i));
+    expect(frames.slice(0, first).every((f) => f === 0)).toBe(true);
+  });
+
+  it('with no idle chance plays a cycle in every slot; with the largest it skips some', () => {
+    const played = (h: number) => {
+      const frames = framesOver(actionScheduleFor(felling, h, 11), 40);
+      return Array.from({ length: 40 }, (_, k) => frames.slice(k * 110, (k + 1) * 110).some((f) => f > 0)).filter(Boolean).length;
+    };
+    expect(played(0)).toBe(40);
+    expect(played(0.999)).toBeLessThan(35);
+    expect(played(0.999)).toBeGreaterThan(5);
+  });
+
+  it('delays the cycle by a different amount from slot to slot and building to building', () => {
+    const leads = (seed: number) => {
+      const frames = framesOver(actionScheduleFor(felling, 0, seed), 6);
+      return Array.from({ length: 6 }, (_, k) => frames.slice(k * 110, (k + 1) * 110).indexOf(1));
+    };
+    expect(new Set(leads(3)).size).toBeGreaterThan(1);
+    expect(leads(3)).not.toEqual(leads(4));
+  });
+
+  it('starts each building at its own point of its first slot', () => {
+    const schedule = actionScheduleFor(felling, 0, 5);
+    expect(actionStart(felling, schedule, 0).playedMs).toBe(0);
+    expect(actionStart(felling, schedule, 0.5).playedMs).toBeCloseTo(55 * stepMs);
+  });
+
+  it('holds frame 0 and does not advance while held, then carries on where it stopped', () => {
+    const schedule = actionScheduleFor(felling, 0, 9);
+    const state = actionStart(felling, schedule, 0.3);
+    const playedMs = state.playedMs;
+    advanceActionFrame(felling, schedule, state, 5000, true);
+    expect(state.frame).toBe(0);
+    expect(state.playedMs).toBe(playedMs);
+    advanceActionFrame(felling, schedule, state, stepMs, false);
+    expect(state.frame).toBe(actionFrameIndex(felling, schedule, playedMs + stepMs));
   });
 });

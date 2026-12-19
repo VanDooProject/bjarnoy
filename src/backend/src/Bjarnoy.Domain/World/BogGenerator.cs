@@ -223,7 +223,7 @@ internal sealed class BogGenerator
         return list;
     }
 
-    private int LakeMask(HexCoord t, HashSet<HexCoord> lake)
+    private static int LakeMask(HexCoord t, HashSet<HexCoord> lake)
     {
         var mask = 0;
         for (var d = 0; d < 6; d++)
@@ -2547,32 +2547,43 @@ internal sealed class BogGenerator
     // ---------------------------------------------------------------- output
 
     /// <summary>Every bog tile classified by what art it needs, sorted by (Q, R).</summary>
-    public List<BogTile> Classify()
+    public List<BogTile> Classify() => Classify(_lake, _bog, _creek, _mouth, _spring);
+
+    /// <summary>
+    /// Classifies a bog by what art each tile needs, sorted by (Q, R): a lake tile, a mouth (in, out, water), a creek (in, out), a creek
+    /// spring (out), otherwise a bog tile or a shore by how many lake edges it has. Shared by this generator and the V3 water generator.
+    /// </summary>
+    internal static List<BogTile> Classify(
+        HashSet<HexCoord> lake,
+        HashSet<HexCoord> bog,
+        IReadOnlyDictionary<HexCoord, (int In, int Out)> creek,
+        IReadOnlyDictionary<HexCoord, (int In, int Out, int Water)> mouth,
+        IReadOnlyDictionary<HexCoord, int> spring)
     {
-        var tiles = new List<BogTile>(_bog.Count + _lake.Count);
-        foreach (var t in Sorted(_lake))
+        var tiles = new List<BogTile>(bog.Count + lake.Count);
+        foreach (var t in Sorted(lake))
         {
             tiles.Add(new BogTile(t, BogTileKind.Lake, [], null, []));
         }
 
-        foreach (var t in Sorted(_bog))
+        foreach (var t in Sorted(bog))
         {
-            if (_lake.Contains(t))
+            if (lake.Contains(t))
             {
                 continue;
             }
 
-            var mask = LakeMask(t, _lake);
+            var mask = LakeMask(t, lake);
             var edges = WaterRun(mask);
-            if (_mouth.TryGetValue(t, out var m))
+            if (mouth.TryGetValue(t, out var m))
             {
                 tiles.Add(new BogTile(t, BogTileKind.Mouth, [(TileOrientation)m.In], (TileOrientation)m.Out, [(TileOrientation)m.Water]));
             }
-            else if (_creek.TryGetValue(t, out var c))
+            else if (creek.TryGetValue(t, out var c))
             {
                 tiles.Add(new BogTile(t, BogTileKind.Creek, [(TileOrientation)c.In], (TileOrientation)c.Out, []));
             }
-            else if (_spring.TryGetValue(t, out var s))
+            else if (spring.TryGetValue(t, out var s))
             {
                 tiles.Add(new BogTile(t, BogTileKind.CreekSpring, [], (TileOrientation)s, []));
             }

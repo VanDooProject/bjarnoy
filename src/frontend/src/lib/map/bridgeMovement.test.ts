@@ -114,7 +114,7 @@ describe('bridge movement (mirror of BridgeMovementTests.cs)', () => {
     const river: RiverTile[] = [];
     for (let r = -3; r <= 3; r++) river.push({ q: 3, r, shape: 'straight', width: 'river', inDirections: ['NW'], outDirection: 'SE' } as RiverTile);
     const world: MovementWorldView = {
-      getTile: (q, r) => ({ terrain: terrain.get(`${q},${r}`) ?? 'sea' }),
+      terrainOf: (q, r) => terrain.get(`${q},${r}`) ?? 'sea',
       getRiverTile: (q, r) => river.find((t) => t.q === q && t.r === r),
       standingBridges: () => bridges(2),
     };
@@ -156,7 +156,7 @@ describe('bridge movement (mirror of BridgeMovementTests.cs)', () => {
       const river: RiverTile[] = [];
       for (let r = -3; r <= 3; r++) river.push({ q: 3, r, shape: 'straight', width: 'river', inDirections: ['NW'], outDirection: 'SE' } as RiverTile);
       const world: MovementWorldView = {
-        getTile: (q, r) => ({ terrain: terrain.get(`${q},${r}`) ?? 'sea' }),
+        terrainOf: (q, r) => terrain.get(`${q},${r}`) ?? 'sea',
         getRiverTile: (q, r) => river.find((t) => t.q === q && t.r === r),
         fords: () => new Set([coordKey(SPAN)]),
       };

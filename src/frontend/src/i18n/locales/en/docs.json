@@ -482,7 +482,7 @@
       "river": {
         "title": "River",
         "lore": "Water cut through the land itself, from a mountain spring down to the sea — a river tile's art fully replaces whatever land terrain it flows over.",
-        "generation": "Version 1: traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast. Version 2: springs sit on the water slots of the peak pieces (a tarn, spring or waterfall look that reads in the piece's rotation) and leave by the slot's edge; a river never crosses a range, except straight through a one-hex bend (a gorge). Either way it meanders as it goes, two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded."
+        "generation": "Version 1: traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast. Version 2: springs sit on the water slots of the peak pieces (a tarn, spring or waterfall look that reads in the piece's rotation) and leave by the slot's edge; a river never crosses a range, except straight through a one-hex bend (a gorge). Either way it meanders as it goes, two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded. Version 3: springs sit on the same water slots, about one per 170 land tiles. Rivers merge so that about one river reaches the sea for every 2 to 4 springs, and many of them run through bog lakes on the way."
       }
     }
   },
@@ -1206,7 +1206,7 @@
   "bogLands": {
     "title": "Bog lands",
     "intro": "Wet moss ground (Old Norse mýrr), cut by slow creeks and dark lakes. Rust-coloured seeps mark the bog iron that is dug here, and clay is cut from the lake shores. Bogs are part of the living lands and meet grass at a hex edge.",
-    "status": "Bogs now appear in worlds: a lake with a river running through it on most big islands, and a lake with a bog ring where an island encloses a pocket of sea. The bog buildings are in: the bog-ore works and the Clay Brickworks on plain bog, the Fishing Hut on a lake shore, and the Hammer Forge on a creek (with the river mill's art until it has its own).",
+    "status": "Bogs now appear in worlds: a lake with a river running through it on most big islands, and a lake with a bog ring where an island encloses a pocket of sea. On version-3 worlds the bogs are spread over the whole island, at least 10 tiles apart, and a bog lake can also lie still without a river. The bog buildings are in: the bog-ore works and the Clay Brickworks on plain bog, the Fishing Hut on a lake shore, and the Hammer Forge on a creek (with the river mill's art until it has its own).",
     "looks": "Look",
     "camera": "Facing",
     "stage": "Stage",
@@ -1406,7 +1406,7 @@
     },
     "painting": {
       "heading": "Laying a wall line",
-      "body": "With Premium you lay a whole wall in one go instead of hex by hex. The Palisade has to be in hand: the building you built last, or picked in the ring menu. To pick it, hold Ctrl (Cmd on a Mac) or Shift and click the Palisade bubble; that click builds nothing and closes the ring. Then hold Ctrl and drag from where the wall should start to where it should end.",
+      "body": "With Premium you lay a whole wall in one go instead of hex by hex. The Palisade has to be in hand: the building you built last, or picked in the ring menu. To pick it, hold Ctrl (Cmd on a Mac) or Shift and click the Palisade bubble; that click builds nothing and closes the ring. Then hold Ctrl and drag from where the wall should start to where it should end. If you picked it with Shift, keep holding Shift and drag.",
       "rules": {
         "line": "The wall runs straight, or as two straight runs joined by one wide bend. The first run goes the way you first dragged.",
         "ghosts": "Every hex of the line shows the Palisade faded: green where it can stand, red where not. Red hexes are left out, and the line goes on after them.",
@@ -1924,8 +1924,8 @@
     },
     "sendOut": {
       "heading": "Sending an army that is already out",
-      "spots": "Your troops stand in your longhouse, your towers, your harbours and your shipyards. Ships wait there, and at the longhouse too if it stands on sand by the sea. New units join the nearest place that can hold them, and an army comes back to the place it left from. An army put together from several spots comes back to the spot nearest the hex where its groups met. To send troops to another realm of yours, tap one of its hexes: they join its garrison as support at the spot you tapped, or at its longhouse.",
-      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. You can attack only another player's settlement, and not a guildmate's or one of a guild at peace with yours: on those the hex offers Send army here. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
+      "spots": "Your troops stand in your longhouse, your towers, your harbours and your shipyards. Ships wait there, and at the longhouse too if it stands on sand by the sea. New units join the nearest place that can hold them, and an army comes back to the place it left from. An army put together from several spots comes back to the spot nearest the hex where its groups met. Send an army onto the longhouse, a tower or another garrison spot of any of your settlements and it moves in there. That spot becomes its new home. To send troops to another realm of yours, tap one of its hexes: they move into the spot you tapped, or into its longhouse.",
+      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms move into its garrison spot. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. You can attack only another player's settlement, and not a guildmate's or one of a guild at peace with yours: on those the hex offers Send army here. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
       "split": "You can send only part of a standing army. The rest keeps standing where it is. An army on the march always goes whole.",
       "reach": "An army only goes if it can get there and still has the food for the way home. The ones that cannot stay in the list, greyed out, with the reason.",
       "support": "An army that is supporting another settlement has to be recalled first.",
@@ -2140,7 +2140,7 @@
       "modeLabel": "Build mode",
       "mode": "Hold a building's button in the build menu until its ring closes. Every tap on a field then builds it there. Tap ✕ to stop.",
       "wallsLabel": "Walls",
-      "walls": "With the Palisade in hand (your last building, or picked with Ctrl+click or Shift+click on its bubble in the ring menu), hold Ctrl (Cmd on a Mac) and drag from where the wall should start to where it should end. It runs straight, or with one bend. Let go and confirm to build it.",
+      "walls": "With the Palisade in hand (your last building, or picked with Ctrl+click or Shift+click on its bubble in the ring menu), hold Ctrl (Cmd on a Mac) and drag from where the wall should start to where it should end; if you picked it with Shift, keep holding Shift and drag. It runs straight, or with one bend. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
       "free": "Without Premium you build through the ring menu.",
       "againCaption": "Hold Ctrl: the Farm you built last follows your mouse, green where it fits, red on the mountain. A click orders it.",

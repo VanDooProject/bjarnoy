@@ -382,6 +382,8 @@ export interface PlacedBuildingResponse {
   outsideRealmSince?: string | null;
   /** Seconds until the next level is lost while outside the realm; null while inside, with a frozen world clock, or in a rival's view. */
   nextLevelLossInSeconds?: number | null;
+  /** The linked-realm member the building belongs to (the oldest member's read lists every member's); absent in a rival's view. */
+  settlementId?: string | null;
 }
 
 /** Mirrors `OwnBuildOrdersResponse` (`GET /worlds/{id}/own-build-orders`): the build queue of one of the player's realms, named by its oldest member. */
@@ -903,6 +905,45 @@ export interface AdminWorldResponse {
   generation: WorldGenerationSettings;
   /** Why generation failed; set only when `status` is `failed`. */
   creationError: string | null;
+  /** Copies of each rune in this world; null while not set. */
+  runeCopies: number | null;
+  /** Bifröst pacing in hours (null while not set). */
+  /** Hours between two circles waking. */
+  bifrostWakeIntervalHours: number | null;
+  /** Hours the aurora shows on the map before its circle wakes. */
+  bifrostLeadTimeHours: number | null;
+  /** When the midgame starts (set by an admin, may be now); null while none is scheduled. */
+  midgameAt: string | null;
+  /** When the midgame actually started; null until it has. The midgame settings are fixed from then on. */
+  midgameStartedAt: string | null;
+}
+
+/** One island on the midgame wizard's map (`MidgameIslandResponse`). */
+export interface MidgameIslandResponse {
+  id: string;
+  index: number;
+  name: string;
+  q: number;
+  r: number;
+  /** No settlement on it. */
+  free: boolean;
+  /** Share of its land without a building, 0 to 1; approximate. */
+  freeLandShare: number;
+}
+
+/** What the midgame wizard shows for a world (`GET /admin/worlds/{id}/rune-settings/suggestion`). */
+export interface RuneSettingsSuggestionResponse {
+  /** Islands with no settlement that are not wasted. */
+  freeIslands: number;
+  expectedPlayers: number;
+  copiesByIslands: number;
+  copiesByPlayers: number;
+  recommendedCopies: number;
+  minCopies: number;
+  defaultBifrostWakeIntervalHours: number;
+  defaultBifrostLeadTimeHours: number;
+  /** Every island that is not wasted, in island order. */
+  islands: MidgameIslandResponse[];
 }
 
 /**
@@ -988,6 +1029,11 @@ export interface UpdateWorldSettingsRequest {
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;
+  /** Scheduling a midgame (a value, may be now) needs the three settings below, sent here or already stored; refused once started. */
+  midgameAt?: string | null;
+  runeCopies?: number;
+  bifrostWakeIntervalHours?: number;
+  bifrostLeadTimeHours?: number;
 }
 
 /** `action`: one of `pause`, `maintenance`, `lock`, `resume`. */
