@@ -54,7 +54,8 @@ public static class AdminUserEndpoints
         users.MapPost("/{userId:guid}/status", SetStatus)
             .WithName("AdminSetUserStatus")
             .WithSummary("Locks, unlocks, bans, or unbans a user.")
-            .RequireAdminPermission(ApiKeyFeature.AdminUsersModeration);
+            .RequireAdminPermission(ApiKeyFeature.AdminUsersModeration)
+            .RequireSysadminForAdminTarget();
 
         users.MapPost("/{userId:guid}/premium", SetPremium)
             .WithName("AdminSetUserPremium")
@@ -65,6 +66,7 @@ public static class AdminUserEndpoints
             .WithName("AdminResetUserTwoFactor")
             .WithSummary("Turns a user's two-factor off (lost authenticator and recovery codes), clears its secret and recovery codes and revokes the user's sessions.")
             .RequireAdminPermission(ApiKeyFeature.AdminUsersSecurity)
+            .RequireSysadminForAdminTarget()
             // Not for API keys: a key must not be able to lower an account's protection.
             .ApiKeyForbidden();
 
@@ -77,12 +79,14 @@ public static class AdminUserEndpoints
             .WithName("AdminUnlinkUserExternalLogin")
             .WithSummary("Removes one of a user's sign-in links, also when it is their last login method, and ends their sessions.")
             .RequireAdminPermission(ApiKeyFeature.AdminUsersSecurity)
+            .RequireSysadminForAdminTarget()
             .ApiKeyForbidden();
 
         users.MapPost("/{userId:guid}/sessions/revoke", RevokeSessions)
             .WithName("AdminRevokeUserSessions")
             .WithSummary("Ends every session of a user: their refresh tokens are revoked and their access tokens run out within minutes.")
             .RequireAdminPermission(ApiKeyFeature.AdminUsersSecurity)
+            .RequireSysadminForAdminTarget()
             .ApiKeyForbidden();
 
         users.MapPost("/{userId:guid}/renown", SetRenown)

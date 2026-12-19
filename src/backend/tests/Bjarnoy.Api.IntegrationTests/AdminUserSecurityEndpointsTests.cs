@@ -1,4 +1,5 @@
 using System.Net;
+using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Infrastructure.Entities;
@@ -120,5 +121,42 @@ public sealed class AdminUserSecurityEndpointsTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Forbidden, (await moderator.PostAsync($"/api/v1/admin/users/{userId}/sessions/revoke", null, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await moderator.DeleteAsync($"/api/v1/admin/users/{userId}/external-logins/steam", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, await RefreshAsync(auth.RefreshToken));
+    }
+
+    [Fact]
+    public async Task A_moderator_cannot_lock_out_an_account_that_holds_admin_permissions()
+    {
+        var role = await _kit.CreateRoleAsync(
+            (ApiKeyFeature.AdminUsersModeration, ApiKeyAccess.ReadWrite),
+            (ApiKeyFeature.AdminUsersSecurity, ApiKeyAccess.ReadWrite));
+        var (moderator, _) = await _kit.CreateHolderAsync(role);
+        var (_, sysadminId) = await _kit.CreateSysadminAsync();
+        var (_, otherModeratorId) = await _kit.CreateHolderAsync(SystemRoleIds.ChatModerator);
+        await LinkAsync(sysadminId, "steam", AdminTestKit.Unique("s"));
+
+        foreach (var target in new[] { sysadminId, otherModeratorId })
+        {
+            var ban = await moderator.PostJsonAsync($"/api/v1/admin/users/{target}/status", new SetUserStatusRequest("banned"), Ct);
+            Assert.Equal(HttpStatusCode.Forbidden, ban.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await moderator.PostAsync($"/api/v1/admin/users/{target}/two-factor/reset", null, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await moderator.PostAsync($"/api/v1/admin/users/{target}/sessions/revoke", null, Ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await moderator.DeleteAsync($"/api/v1/admin/users/{sysadminId}/external-logins/steam", Ct)).StatusCode);
+        Assert.Equal(UserStatus.Active, await _kit.WithDbAsync(db => db.Users.Where(u => u.Id == sysadminId).Select(u => u.Status).SingleAsync(Ct)));
+        Assert.Equal(1, await _kit.WithDbAsync(db => db.UserExternalLogins.CountAsync(l => l.UserId == sysadminId, Ct)));
+    }
+
+    [Fact]
+    public async Task A_moderator_still_locks_players_and_a_sysadmin_acts_on_admin_accounts()
+    {
+        var (moderator, _) = await _kit.CreateHolderAsync(SystemRoleIds.Moderator);
+        var (sysadmin, _) = await _kit.CreateSysadminAsync();
+        var (_, playerId, _, _) = await _kit.CreateUserAsync("player");
+        var (_, otherModeratorId) = await _kit.CreateHolderAsync(SystemRoleIds.Moderator);
+
+        Assert.Equal(HttpStatusCode.OK, (await moderator.PostJsonAsync($"/api/v1/admin/users/{playerId}/status", new SetUserStatusRequest("locked"), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sysadmin.PostJsonAsync($"/api/v1/admin/users/{otherModeratorId}/status", new SetUserStatusRequest("locked"), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await sysadmin.PostAsync($"/api/v1/admin/users/{otherModeratorId}/sessions/revoke", null, Ct)).StatusCode);
     }
 }

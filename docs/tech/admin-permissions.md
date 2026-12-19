@@ -64,6 +64,12 @@ group. Every change that could remove the last one (deleting or narrowing an ass
 group) runs in a transaction under an advisory lock and is rolled back with `409 "At least one sysadmin must remain."`.
 `ADMIN_BOOTSTRAP_USERNAME`/`ADMIN_BOOTSTRAP_PASSWORD` create or elevate the bootstrap account to Sysadmin when nobody holds the role.
 
+## Acting on admin accounts
+
+Locking, unlocking, banning, 2FA reset, removing a sign-in link and ending sessions of an account that holds any admin permission
+(directly or through a group) need Sysadmin; anyone else gets `403 "Only a sysadmin can act on an account with admin permissions."`
+(`SysadminForAdminTargetEndpointFilter`). An account acting on itself is not affected by this rule.
+
 ## API keys
 
 A key's `admin.*` features are only as wide as the acting account's permissions: the same filter runs for key requests. Creating
