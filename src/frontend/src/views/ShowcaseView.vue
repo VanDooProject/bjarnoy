@@ -87,7 +87,7 @@ interface FeatureCard {
 // A computed so the art fills in once the atlas manifests arrive (they are
 // fetched lazily — see lib/map/atlasManifests.ts).
 const FEATURES = computed<FeatureCard[]>(() => [
-  { key: 'sharedIslands', art: featureArt('hut', 3) },
+  { key: 'sharedIslands', art: featureArt('farm', 3) },
   { key: 'borders', art: featureArt('longhouse', 5) },
   { key: 'realTime', art: featureArt('sawmill', 3) },
   { key: 'fogOfWar', art: featureArt('tower', 3) },

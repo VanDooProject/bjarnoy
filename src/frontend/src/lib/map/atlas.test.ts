@@ -188,7 +188,7 @@ describe('animUnitPagesIn', () => {
   const index = indexOf({
     '/atlas/buildings-anim-0.json': manifest({}, { a: clip('mill', 'SE'), b: clip('mill', 'E') }),
     '/atlas/buildings-anim-1.json': manifest({}, { c: clip('mill', 'SE'), d: clip('tree', '*') }),
-    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('hut', 'NW') }),
+    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('reindeerherder', 'NW') }),
     '/atlas/wasted-buildings-anim-0.json': manifest({}, { g: clip('mill', 'SE') }),
   });
 
@@ -196,7 +196,7 @@ describe('animUnitPagesIn', () => {
     const units = animUnitPagesIn(index, 'buildings-anim');
     expect(units.get('mill/SE')).toEqual([0, 1]);
     expect(units.get('mill/E')).toEqual([0]);
-    expect(units.get('hut/NW')).toEqual([2]);
+    expect(units.get('reindeerherder/NW')).toEqual([2]);
     expect(units.has('mill/NW')).toBe(false);
   });
 

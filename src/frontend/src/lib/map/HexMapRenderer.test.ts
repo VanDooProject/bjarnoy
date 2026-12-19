@@ -325,7 +325,7 @@ describe('hoverSubjectFor', () => {
   });
 
   it('names the giant even over a building type, since a giant tile fully covers whatever is under it', () => {
-    const tile = { ...tileOf('grass'), giant, buildingType: 'hut' as const, buildingLevel: 3 };
+    const tile = { ...tileOf('grass'), giant, buildingType: 'reindeerherder' as const, buildingLevel: 3 };
     expect(hoverSubjectFor(tile, undefined)).toEqual({ kind: 'giant', family: 'giantmountain' });
   });
 
@@ -392,8 +392,8 @@ describe('hoverSubjectFor', () => {
   });
 
   it('falls back to building, then terrain, when there is no giant', () => {
-    const building = { ...tileOf('grass'), buildingType: 'hut' as const, buildingLevel: 2 };
-    expect(hoverSubjectFor(building, undefined)).toEqual({ kind: 'building', buildingType: 'hut', level: 2 });
+    const building = { ...tileOf('grass'), buildingType: 'reindeerherder' as const, buildingLevel: 2 };
+    expect(hoverSubjectFor(building, undefined)).toEqual({ kind: 'building', buildingType: 'reindeerherder', level: 2 });
     expect(hoverSubjectFor(tileOf('sand'), undefined)).toEqual({ kind: 'terrain', terrain: 'sand', isRiver: false, wasted: false });
     expect(hoverSubjectFor(tileOf('sand'), river)).toEqual({ kind: 'terrain', terrain: 'sand', isRiver: true, wasted: false });
   });

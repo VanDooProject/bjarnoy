@@ -400,7 +400,7 @@ function searchOrderIn(index: AtlasPageIndex, category: string): readonly string
 }
 
 export interface LoadedAtlas {
-  /** Every frame's live texture, keyed by frame name (e.g. `vikinghut_E_level002`). */
+  /** Every frame's live texture, keyed by frame name (e.g. `storagebuilding_E_level002`). */
   textures: Record<string, Texture>;
   /** Every frame's `family`/`layer`, keyed the same way — lost by `Spritesheet.parse()`, so kept alongside it. */
   frameMeta: Record<string, AtlasFrameMeta>;

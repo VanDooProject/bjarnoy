@@ -225,7 +225,6 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   forest_taiga: 'forest_taiga',
   forest_birch: 'forest_birch',
   forest_mixed: 'forest_mixed',
-  hut: 'vikinghut',
   longhouse: 'greathall',
   // Thor's shrine is animated (a lightning clip in the buildings-anim
   // atlas, played like any other family's — see `animTop`).
@@ -693,7 +692,7 @@ function orientationOf(name: string): TileOrientation {
 /**
  * A terrain-variant family (grass/forest top) has a plain, unsuffixed frame
  * as well as numbered `variantNNN` ones — the plain frame is index 0 and
- * `variantNNN` is index `NNN + 1`. A building-level family (tower, hut/
+ * `variantNNN` is index `NNN + 1`. A building-level family (tower, /
  * longhouse/farm top) has no plain frame at all — every rung is a numbered
  * `levelNNN`, which *is* its index directly, `000` included.
  */

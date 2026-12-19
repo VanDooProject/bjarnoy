@@ -83,7 +83,7 @@ type BuildingType = NonNullable<Tile['buildingType']>;
  */
 const VILLAGE_BUILDINGS: BuildingType[] = [
   'sawmill', 'cropmill',
-  'hut', 'hut', 'hut', 'hut', 'hut', 'farm', 'farm', 'pumpkinfarm', 'lumberjack', 'quarry', 'storagehouse', 'greatstorehouse',
+  'farm', 'farm', 'pumpkinfarm', 'lumberjack', 'quarry', 'storagehouse', 'greatstorehouse',
   'shrineofthor', 'barracks', 'smithy', 'meadery', 'townsquare',
   'archeryrange', 'druidhut', 'cartworkshop', 'reindeerherder', 'odinstatue',
 ];

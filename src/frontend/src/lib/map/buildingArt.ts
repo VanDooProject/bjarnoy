@@ -7,8 +7,7 @@
 // higher-res, pre-composited (base + props already merged) image per
 // family/orientation/level, always the `_SE` rotation — the fixed camera
 // angle these surfaces render at. Families showcase doesn't have a given
-// level for yet (e.g. `hut`/vikinghut isn't in showcase at all) fall back
-// to the older, lower-res per-level hextiles/ PNG.
+// level for yet fall back to the older, lower-res per-level hextiles/ PNG.
 import { findAtlasFrame, findAtlasClip, type AtlasClip, type AtlasFrameRect } from './atlas';
 import { lumberjackForestKind } from './lumberjackArt';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
@@ -18,7 +17,6 @@ import { TILE_ORIENTATIONS as TILE_DIRECTIONS, type TileOrientation } from './ty
 export type ArtRef = { kind: 'atlas'; frame: AtlasFrameRect } | { kind: 'png'; url: string };
 
 const BUILDING_ART_FAMILIES: Record<string, string> = {
-  hut: 'vikinghut',
   longhouse: 'greathall',
   shrineofthor: 'torshrine',
   shrineoffreyja: 'freyjashrine',
@@ -82,7 +80,7 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
 
 const LEVEL_RE = /_level(\d{3})\.png$/;
 const buildingArtModules = import.meta.glob(
-  '../../../vendor/bg_assets_hextile/hextiles/{vikinghut,greathall,farm_crop,stavetower,farm_pumpkin,freyjashrine,storagebuilding,archeryrange,dockyard,bigstoragehouse,fisherhut,sawmillriver,sawmillbend}_SE_level*.png',
+  '../../../vendor/bg_assets_hextile/hextiles/{greathall,farm_crop,stavetower,farm_pumpkin,freyjashrine,storagebuilding,archeryrange,dockyard,bigstoragehouse,fisherhut,sawmillriver,sawmillbend}_SE_level*.png',
   { eager: true, import: 'default' },
 ) as Record<string, string>;
 

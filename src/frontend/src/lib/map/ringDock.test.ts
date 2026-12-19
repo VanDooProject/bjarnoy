@@ -56,6 +56,6 @@ describe('tapArm', () => {
   });
 
   it('moves the arm to another bubble without committing either', () => {
-    expect(tapArm('farm', 'hut')).toEqual({ armed: 'hut', commit: false });
+    expect(tapArm('farm', 'reindeerherder')).toEqual({ armed: 'reindeerherder', commit: false });
   });
 });

@@ -79,10 +79,10 @@ describe('HexMapRenderer static building families', () => {
 
   it('asks the loader for the drawn families once, then only for the ones that are new', () => {
     const renderer = setup();
-    renderer.drawnFamilies = new Set(['farm', 'vikinghut']);
+    renderer.drawnFamilies = new Set(['farm', 'storagebuilding']);
     renderer.requestDrawnFamilies();
     expect(requestStaticFamilies).toHaveBeenCalledTimes(1);
-    expect(requestStaticFamilies.mock.calls[0][0]).toEqual(['farm', 'vikinghut']);
+    expect(requestStaticFamilies.mock.calls[0][0]).toEqual(['farm', 'storagebuilding']);
 
     renderer.requestDrawnFamilies();
     expect(requestStaticFamilies).toHaveBeenCalledTimes(1);
@@ -122,23 +122,23 @@ describe('HexMapRenderer static building families', () => {
     const sprite = { 'forest-top': true } as unknown;
     const textures = renderer.textures!;
     textures.top.farm = { E: [sprite as never] } as never;
-    textures.top.hut = { E: [sprite as never] } as never;
-    renderer.drawnFamilies = new Set(['vikinghut']);
-    renderer.familiesRequested = new Set(['farm', 'vikinghut']);
-    renderer.animUnitsRequested = new Set(['farm/E/3', 'vikinghut/SE/1', 'forest_taiga/SE/0']);
+    textures.top.reindeerherder = { E: [sprite as never] } as never;
+    renderer.drawnFamilies = new Set(['storagebuilding']);
+    renderer.familiesRequested = new Set(['farm', 'storagebuilding']);
+    renderer.animUnitsRequested = new Set(['farm/E/3', 'storagebuilding/SE/1', 'forest_taiga/SE/0']);
     releaseStaticFamilies.mockImplementation((keep: ReadonlySet<string>) => {
       // The renderer keeps the families its view draws; the loader frees the rest and the renderer strips them in the same step.
-      expect([...keep]).toEqual(['vikinghut']);
+      expect([...keep]).toEqual(['storagebuilding']);
       return ['farm'];
     });
 
     renderer.releaseUndrawnFamilies();
 
     expect(renderer.textures!.top.farm).toBeUndefined();
-    expect(renderer.textures!.top.hut).toBeDefined();
-    expect([...renderer.familiesRequested]).toEqual(['vikinghut']);
-    expect([...renderer.animUnitsRequested]).toEqual(['vikinghut/SE/1', 'forest_taiga/SE/0']);
-    expect(releaseAnimPagesNotFor).toHaveBeenCalledWith(['vikinghut/SE/1', 'forest_taiga/SE/0']);
+    expect(renderer.textures!.top.reindeerherder).toBeDefined();
+    expect([...renderer.familiesRequested]).toEqual(['storagebuilding']);
+    expect([...renderer.animUnitsRequested]).toEqual(['storagebuilding/SE/1', 'forest_taiga/SE/0']);
+    expect(releaseAnimPagesNotFor).toHaveBeenCalledWith(['storagebuilding/SE/1', 'forest_taiga/SE/0']);
   });
 
   it('marks a release for the next settled rebuild when the settlement id changes, not on panning', () => {

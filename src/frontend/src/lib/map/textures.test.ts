@@ -337,25 +337,25 @@ describe('riverBuildingArtFor', () => {
 
   it('is a no-op for every other building type', () => {
     const river = riverTile('straight', 'E', null);
-    expect(riverBuildingArtFor('hut', river)).toBeUndefined();
+    expect(riverBuildingArtFor('reindeerherder', river)).toBeUndefined();
   });
 });
 
 describe('classifyFamilyFrames', () => {
   it('splits a base/top family with a single, level-invariant base into plain base + indexed top', () => {
     const result = classifyFamilyFrames([
-      frame('vikinghut_SE_base', 'base'),
-      frame('vikinghut_SE_level000', 'top'),
-      frame('vikinghut_SE_level001', 'top'),
-      frame('vikinghut_NE_base', 'base'),
-      frame('vikinghut_NE_level000', 'top'),
-      frame('vikinghut_NE_level001', 'top'),
+      frame('storagebuilding_SE_base', 'base'),
+      frame('storagebuilding_SE_level000', 'top'),
+      frame('storagebuilding_SE_level001', 'top'),
+      frame('storagebuilding_NE_base', 'base'),
+      frame('storagebuilding_NE_level000', 'top'),
+      frame('storagebuilding_NE_level001', 'top'),
     ]);
 
-    expect(result.base?.SE).toBe('vikinghut_SE_base');
+    expect(result.base?.SE).toBe('storagebuilding_SE_base');
     expect(result.baseIndexed).toBeUndefined();
-    expect(result.top?.SE).toEqual(['vikinghut_SE_level000', 'vikinghut_SE_level001']);
-    expect(result.top?.NE).toEqual(['vikinghut_NE_level000', 'vikinghut_NE_level001']);
+    expect(result.top?.SE).toEqual(['storagebuilding_SE_level000', 'storagebuilding_SE_level001']);
+    expect(result.top?.NE).toEqual(['storagebuilding_NE_level000', 'storagebuilding_NE_level001']);
   });
 
   it('infers an indexed base (no per-family rule needed) once more than one level shows up for an orientation', () => {
@@ -419,8 +419,8 @@ describe('classifyFamilyFrames', () => {
   it('throws if an indexed sequence has a gap (e.g. level000 and level002 but no level001)', () => {
     expect(() =>
       classifyFamilyFrames([
-        frame('vikinghut_SE_level000', 'top'),
-        frame('vikinghut_SE_level002', 'top'),
+        frame('storagebuilding_SE_level000', 'top'),
+        frame('storagebuilding_SE_level002', 'top'),
       ]),
     ).toThrow(/missing index 1/);
   });
@@ -431,35 +431,35 @@ describe('classifyFamilyFrames', () => {
   // parameter), which is not the same thing as a broken render pass.
   describe('sparse mode', () => {
     it('does not throw when only a single, non-zero index is present (the buildings-level1-only case)', () => {
-      const result = classifyFamilyFrames([frame('vikinghut_SE_level001', 'top')], { sparse: true });
+      const result = classifyFamilyFrames([frame('storagebuilding_SE_level001', 'top')], { sparse: true });
 
-      expect(result.top?.SE).toEqual([undefined, 'vikinghut_SE_level001']);
+      expect(result.top?.SE).toEqual([undefined, 'storagebuilding_SE_level001']);
     });
 
     it('does not throw for a genuine middle gap either, leaving a hole instead (the buildings-static-only case, missing level1)', () => {
       const result = classifyFamilyFrames(
         [
-          frame('vikinghut_SE_level000', 'top'),
-          frame('vikinghut_SE_level002', 'top'),
-          frame('vikinghut_SE_level003', 'top'),
+          frame('storagebuilding_SE_level000', 'top'),
+          frame('storagebuilding_SE_level002', 'top'),
+          frame('storagebuilding_SE_level003', 'top'),
         ],
         { sparse: true },
       );
 
-      expect(result.top?.SE).toEqual(['vikinghut_SE_level000', undefined, 'vikinghut_SE_level002', 'vikinghut_SE_level003']);
+      expect(result.top?.SE).toEqual(['storagebuilding_SE_level000', undefined, 'storagebuilding_SE_level002', 'storagebuilding_SE_level003']);
     });
 
     it('defaults to strict (throwing) when the option is omitted, unchanged from before sparse mode existed', () => {
-      expect(() => classifyFamilyFrames([frame('vikinghut_SE_level001', 'top')])).toThrow(/missing index 0/);
+      expect(() => classifyFamilyFrames([frame('storagebuilding_SE_level001', 'top')])).toThrow(/missing index 0/);
     });
 
     it('still returns a fully dense array unchanged when the input has no gap at all', () => {
       const result = classifyFamilyFrames(
-        [frame('vikinghut_SE_level000', 'top'), frame('vikinghut_SE_level001', 'top')],
+        [frame('storagebuilding_SE_level000', 'top'), frame('storagebuilding_SE_level001', 'top')],
         { sparse: true },
       );
 
-      expect(result.top?.SE).toEqual(['vikinghut_SE_level000', 'vikinghut_SE_level001']);
+      expect(result.top?.SE).toEqual(['storagebuilding_SE_level000', 'storagebuilding_SE_level001']);
     });
   });
 
@@ -849,8 +849,8 @@ describe('textureKeyFor wasted-island mapping', () => {
   });
 
   it('a building on a tile still takes priority over the wasted mapping', () => {
-    const tile: Tile = { q: 0, r: 0, terrain: 'grass', wasted: true, buildingType: 'hut' };
-    expect(textureKeyFor(tile)).toBe('hut');
+    const tile: Tile = { q: 0, r: 0, terrain: 'grass', wasted: true, buildingType: 'reindeerherder' };
+    expect(textureKeyFor(tile)).toBe('reindeerherder');
   });
 });
 
@@ -1415,7 +1415,7 @@ describe('mergeTileTextures terrain ownership', () => {
     const b = {
       base: {},
       baseIndexed: {},
-      top: { wasteland: stale, hut: stale },
+      top: { wasteland: stale, reindeerherder: stale },
       animTop: {},
       wastedCoastalBase: emptyWastedCoastalBase,
       wastedCoastalTop: emptyWastedCoastalBase,
@@ -1428,7 +1428,7 @@ describe('mergeTileTextures terrain ownership', () => {
     const merged = mergeTileTextures(a, b);
 
     expect(merged.top.wasteland).toBe(full);
-    expect(merged.top.hut).toBe(stale);
+    expect(merged.top.reindeerherder).toBe(stale);
   });
 
   // With atlas packs, the wasted-only fields (wastedCoastalBase,
@@ -1519,7 +1519,7 @@ describe('level-1-first loading: sparse top/baseIndexed arrays', () => {
   }
 
   function huntTile(level: number): Tile {
-    return { q: 0, r: 0, terrain: 'grass', orientation: 'SE', buildingType: 'hut', buildingLevel: level };
+    return { q: 0, r: 0, terrain: 'grass', orientation: 'SE', buildingType: 'reindeerherder', buildingLevel: level };
   }
 
   it('resolves to level-1 art for every requested level while only level 1 is loaded', () => {
@@ -1527,7 +1527,7 @@ describe('level-1-first loading: sparse top/baseIndexed arrays', () => {
     // Only index 1 loaded — a hole at 0, nothing past 1 either (the shape
     // classifyFamilyFrames({sparse: true}) produces from a buildings-level1-
     // only atlas — see its own "sparse mode" tests above).
-    textures.top.hut = orientationMap([undefined, 'hut-level1-top'] as unknown as never);
+    textures.top.reindeerherder = orientationMap([undefined, 'hut-level1-top'] as unknown as never);
 
     expect(topTextureFor(textures, huntTile(0))).toBe('hut-level1-top');
     expect(topTextureFor(textures, huntTile(1))).toBe('hut-level1-top');
@@ -1536,7 +1536,7 @@ describe('level-1-first loading: sparse top/baseIndexed arrays', () => {
 
   it('resolves exact levels once buildings-static has merged in (dense array)', () => {
     const textures = emptyTileTextures();
-    textures.top.hut = orientationMap(['hut-level0', 'hut-level1', 'hut-level2', 'hut-level3'] as unknown as never);
+    textures.top.reindeerherder = orientationMap(['hut-level0', 'hut-level1', 'hut-level2', 'hut-level3'] as unknown as never);
 
     expect(topTextureFor(textures, huntTile(0))).toBe('hut-level0');
     expect(topTextureFor(textures, huntTile(1))).toBe('hut-level1');
@@ -1546,24 +1546,24 @@ describe('level-1-first loading: sparse top/baseIndexed arrays', () => {
 
   it('still walks down to the richest known rung for a level past the family\'s authored max', () => {
     const textures = emptyTileTextures();
-    textures.top.hut = orientationMap(['hut-level0', 'hut-level1', 'hut-level2', 'hut-level3'] as unknown as never);
+    textures.top.reindeerherder = orientationMap(['hut-level0', 'hut-level1', 'hut-level2', 'hut-level3'] as unknown as never);
 
     expect(topTextureFor(textures, huntTile(10))).toBe('hut-level3');
   });
 
   it('merging a level-1-only build with a static-only build fills the holes without losing level 1', () => {
     const level1Only = emptyTileTextures();
-    level1Only.top.hut = orientationMap([undefined, 'hut-level1'] as unknown as never);
+    level1Only.top.reindeerherder = orientationMap([undefined, 'hut-level1'] as unknown as never);
 
     const staticOnly = emptyTileTextures();
     // buildings-static alone is missing level 1 by design (it lives in
     // buildings-level1 instead) — a real gap in the middle, tolerated by
     // sparse mode, not the fully-dense shape a non-split atlas produces.
-    staticOnly.top.hut = orientationMap(['hut-level0', undefined, 'hut-level2', 'hut-level3'] as unknown as never);
+    staticOnly.top.reindeerherder = orientationMap(['hut-level0', undefined, 'hut-level2', 'hut-level3'] as unknown as never);
 
     const merged = mergeTileTextures(level1Only, staticOnly);
 
-    expect(merged.top.hut?.SE).toEqual(['hut-level0', 'hut-level1', 'hut-level2', 'hut-level3']);
+    expect(merged.top.reindeerherder?.SE).toEqual(['hut-level0', 'hut-level1', 'hut-level2', 'hut-level3']);
     // And the merged, now-dense array resolves every level exactly.
     expect(topTextureFor(merged, huntTile(0))).toBe('hut-level0');
     expect(topTextureFor(merged, huntTile(1))).toBe('hut-level1');
@@ -1573,13 +1573,13 @@ describe('level-1-first loading: sparse top/baseIndexed arrays', () => {
 
   it('merging the other way round (static loaded first) still keeps level 1', () => {
     const staticOnly = emptyTileTextures();
-    staticOnly.top.hut = orientationMap(['hut-level0', undefined, 'hut-level2'] as unknown as never);
+    staticOnly.top.reindeerherder = orientationMap(['hut-level0', undefined, 'hut-level2'] as unknown as never);
     const level1Only = emptyTileTextures();
-    level1Only.top.hut = orientationMap([undefined, 'hut-level1'] as unknown as never);
+    level1Only.top.reindeerherder = orientationMap([undefined, 'hut-level1'] as unknown as never);
 
     const merged = mergeTileTextures(staticOnly, level1Only);
 
-    expect(merged.top.hut?.SE).toEqual(['hut-level0', 'hut-level1', 'hut-level2']);
+    expect(merged.top.reindeerherder?.SE).toEqual(['hut-level0', 'hut-level1', 'hut-level2']);
   });
 
   it('baseIndexed resolves the same way (a leveled base, e.g. fishinghut)', () => {
@@ -1592,8 +1592,8 @@ describe('level-1-first loading: sparse top/baseIndexed arrays', () => {
 
   it('topAnimFor resolves the same rung topTextureFor picked, not a plain clamp', () => {
     const textures = emptyTileTextures();
-    textures.top.hut = orientationMap([undefined, 'hut-level1-top'] as unknown as never);
-    textures.animTop.hut = orientationMap([undefined, { textures: ['f0'], fps: 6, playback: 'loop' }] as unknown as never);
+    textures.top.reindeerherder = orientationMap([undefined, 'hut-level1-top'] as unknown as never);
+    textures.animTop.reindeerherder = orientationMap([undefined, { textures: ['f0'], fps: 6, playback: 'loop' }] as unknown as never);
 
     // Requesting level 0 (a hole) resolves to index 1's texture — topAnimFor
     // must read animTop's index 1 too, not animTop[0] (undefined) or throw.
@@ -1938,7 +1938,7 @@ describe('bog art', () => {
   it('draws a bog tile with the family of its kind, and a building on it with the building family', () => {
     const shore: Tile = { q: 0, r: 0, terrain: 'bog', orientation: 'SW', variant: 0, bog: bogTile('inlet', [], null, ['E']) };
     expect(textureKeyFor(shore)).toBe('lakeinlet');
-    expect(textureKeyFor({ ...shore, buildingType: 'hut' })).toBe('hut');
+    expect(textureKeyFor({ ...shore, buildingType: 'reindeerherder' })).toBe('reindeerherder');
     expect(textureKeyFor({ q: 0, r: 0, terrain: 'lake' })).toBe('lake');
     expect(textureKeyFor({ q: 0, r: 0, terrain: 'bog' })).toBe('bog');
   });
@@ -2979,8 +2979,8 @@ describe('removeFamiliesFromTextures', () => {
       ...base,
       base: { farm: orientations([]), grass: orientations([]) } as never,
       baseIndexed: { farm: orientations([sprite('b')]) } as never,
-      top: { farm: orientations([sprite('f1')]), vikinghut: orientations([sprite('h1')]), forest: orientations([sprite('t')]) } as never,
-      animTop: { farm: orientations([{ id: 'clip' }]), vikinghut: orientations([{ id: 'hut clip' }]) } as never,
+      top: { farm: orientations([sprite('f1')]), storagebuilding: orientations([sprite('h1')]), forest: orientations([sprite('t')]) } as never,
+      animTop: { farm: orientations([{ id: 'clip' }]), storagebuilding: orientations([{ id: 'hut clip' }]) } as never,
       giants: { giantmountain: { E: {} }, 'naglfar#1': { E: {} }, naglfar: { E: {} } } as never,
       giantAnims: { naglfar: { E: {} }, 'naglfar#1': { E: {} }, giantshrine: { E: {} } } as never,
     };
@@ -2989,11 +2989,11 @@ describe('removeFamiliesFromTextures', () => {
   it('drops the static art, the clips and the giants of the given families, and nothing else', () => {
     const before = textures();
     const after = removeFamiliesFromTextures(before, new Set(['farm', 'naglfar']));
-    expect(Object.keys(after.top)).toEqual(['vikinghut', 'forest']);
+    expect(Object.keys(after.top)).toEqual(['storagebuilding', 'forest']);
     expect(after.base.farm).toBeUndefined();
     expect(after.base.grass).toBeDefined();
     expect(after.baseIndexed.farm).toBeUndefined();
-    expect(Object.keys(after.animTop)).toEqual(['vikinghut']);
+    expect(Object.keys(after.animTop)).toEqual(['storagebuilding']);
     // Every art level of a giant goes with its family.
     expect(Object.keys(after.giants)).toEqual(['giantmountain']);
     expect(Object.keys(after.giantAnims)).toEqual(['giantshrine']);
