@@ -16,6 +16,12 @@
   until its own, larger number would be too small to read; from there the dial is empty: ring only, no number, no box.
 - Next to the dial a box shows the details. Near zoom: up to three rows (upgrade state, production or Town Square feast,
   garrison troop types, training queue). Mid zoom: two rows.
+- An army shows in the building HUD as one line: a dot in the owner's colour, one chip with the count for each unit type (the
+  three biggest, then "+n"), and for an own army on the march the time left in gold with the march bar under it. On a hex without
+  a building the line is a pill over the army, and on the march the pill moves with it. Armies standing on the same hex share
+  one pill. On a building's hex it is the last line of the building's box, and building rows that would make the box taller
+  than the dial are left out. At mid zoom the box is one compact row plus the army line. With levels only the pill is the dot
+  and the army's total, and an army on a building shows only in the hovered box. With building info off no pills show.
 - Bridges get a dial; wall pieces do not.
 - The Longhouse drops its production row while troops are garrisoned there.
 - Up to three missing prerequisites are listed; from four on, two are listed plus "+n more".
@@ -30,8 +36,9 @@
   marker: just the dial, placed, scaled, hovered, tapped and faded under the ring menu like every marker. With the info off
   every construction dial is a dial-only marker, and the dial-only markers do not depend on the switch. The countdown turns
   yellow in its last minute. Switching the info on or off hands each hex over marker by marker, so a hex always shows exactly
-  one dial. The map canvas draws no construction dial itself; the landing page's live settlement preview shows its dial-only
-  markers too (no building markers there).
+  one dial. A marker showing an order dial (queued, running, …) keeps its dial when the markers show or hide: the dial swaps
+  with the dial-only marker at once and only the box folds or unfolds. The map canvas draws no construction dial itself; the
+  landing page's live settlement preview shows its dial-only markers too (no building markers there).
 - Markers never block the map's wheel and drags. Hovering, clicking or tapping a marker's dial means the marker's own building
   hex (its outline, its ring menu, its quick upgrade), not the hex it is drawn over; while a route is plotted or the send
   picker is open, the pointer stays on the hex under it. The box takes no pointer: hovering, clicking or tapping it reaches

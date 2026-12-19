@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router';
+import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 import {
   closeWindow,
@@ -17,8 +17,17 @@ import {
   windowRequiresAuth,
 } from './modalRoute';
 
-// A history step (router.back/go) navigates asynchronously.
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+// A history step (router.back/go) navigates asynchronously (popstate). Run it and wait for the navigation it starts to
+// finish, instead of guessing a delay that a loaded CI runner can overrun.
+function afterNavigation(router: Router, step: () => void): Promise<void> {
+  return new Promise((resolve) => {
+    const stop = router.afterEach(() => {
+      stop();
+      resolve();
+    });
+    step();
+  });
+}
 
 function testRouter(history = createMemoryHistory()) {
   return createRouter({
@@ -156,8 +165,7 @@ describe('closeWindow', () => {
     // The map rewrote this entry's camera since.
     await router.replace({ ...(settingsLocation(router) as object), hash: '#q=9&r=9&z=0.40' });
 
-    closeWindow(router);
-    await settle();
+    await afterNavigation(router, () => closeWindow(router));
 
     expect(router.currentRoute.value.fullPath).toBe('/settlement#q=1&r=1&z=0.40');
     expect(router.options.history.state.forward).toBeTruthy();
@@ -170,8 +178,7 @@ describe('closeWindow', () => {
     await router.push(guildLocation(router));
 
     // The entry before holds another window, not the page: replace, never stack a window behind a window.
-    closeWindow(router);
-    await settle();
+    await afterNavigation(router, () => closeWindow(router));
 
     expect(router.currentRoute.value.fullPath).toBe('/settlement');
     expect(router.options.history.state.forward).toBeFalsy();
@@ -181,8 +188,7 @@ describe('closeWindow', () => {
     const router = webRouter();
     await router.push('/settlement?worldId=w1&reports#q=3&r=4&z=0.40');
 
-    closeWindow(router);
-    await settle();
+    await afterNavigation(router, () => closeWindow(router));
 
     expect(router.currentRoute.value.fullPath).toBe('/settlement?worldId=w1#q=3&r=4&z=0.40');
   });
@@ -192,13 +198,11 @@ describe('closeWindow', () => {
     await router.push('/docs');
     await router.push('/settlement?settings');
 
-    closeWindow(router);
-    await settle();
+    await afterNavigation(router, () => closeWindow(router));
 
     expect(router.currentRoute.value.fullPath).toBe('/settlement');
     // A replace, so one more step back is /docs.
-    router.back();
-    await settle();
+    await afterNavigation(router, () => router.back());
     expect(router.currentRoute.value.path).toBe('/docs');
   });
 });
@@ -209,16 +213,14 @@ describe('leaveWindowTo', () => {
     await router.push('/settlement');
     await router.push(messagesLocation(router, 'c-1'));
     await router.push({ path: '/settlement', query: { sharedReport: 'c-1~a' } });
-    leaveWindowTo(router, messagesLocation(router, 'c-1'));
-    await settle();
+    await afterNavigation(router, () => leaveWindowTo(router, messagesLocation(router, 'c-1')));
     expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=c-1');
     expect(router.options.history.state.forward).toBeTruthy();
 
     const other = webRouter();
     await other.push('/settlement');
     await other.push({ path: '/settlement', query: { sharedReport: 'c-1~a' } });
-    leaveWindowTo(other, messagesLocation(other, 'c-1'));
-    await settle();
+    await afterNavigation(other, () => leaveWindowTo(other, messagesLocation(other, 'c-1')));
     expect(other.currentRoute.value.fullPath).toBe('/settlement?messages=c-1');
     expect(other.options.history.state.forward).toBeFalsy();
   });

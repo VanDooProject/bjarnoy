@@ -400,7 +400,7 @@ function back() {
           </button>
         </div>
         <p v-if="scanError" class="error" data-testid="scan-error">{{ scanError }}</p>
-        <table v-else-if="scanResult" class="scan-table" data-testid="scan-results">
+        <table v-else-if="scanResult" class="admin-table compact scan-table" data-testid="scan-results">
           <thead>
             <tr>
               <th>{{ $t('adminWorldReview.colSeed') }}</th>
@@ -570,19 +570,8 @@ function back() {
   max-height: max(420px, calc(100dvh - 420px));
 }
 .scan-table {
+  width: auto;
   margin-top: 12px;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.scan-table th {
-  text-align: left;
-  font-weight: 500;
-  color: var(--muted);
-  padding: 4px 10px 4px 0;
-}
-.scan-table td {
-  padding: 4px 10px 4px 0;
-  border-top: 1px solid var(--panel-border);
   font-variant-numeric: tabular-nums;
 }
 .scan-table td.bad {

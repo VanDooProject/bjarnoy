@@ -586,7 +586,6 @@
   },
   "sendPicker": {
     "title": "{mission} → {target}",
-    "titleOwnRealm": "Armee entsenden → {target}",
     "close": "Schließen",
     "hex": "Feld ({q}, {r})",
     "units": "{count} Einheit | {count} Einheiten",

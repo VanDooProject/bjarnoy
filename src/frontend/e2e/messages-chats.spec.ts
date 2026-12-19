@@ -246,6 +246,17 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
   // The refused create is a real 400, which the browser logs as a failed resource load.
   test.use({ expectedConsoleErrors: /Failed to load resource: the server responded with a status of 400/ });
 
+  test('a dialog over the Messages window is opaque: the map and its labels (the realm badge) never read through it', async ({ page }) => {
+    await mockConversations(page);
+    await page.goto('/settlement?messages=direct-halla');
+    const dialog = page.getByTestId('messages-modal');
+    await dialog.getByRole('button', { name: 'Report', exact: true }).first().click();
+    const nested = page.getByRole('dialog', { name: 'Report message' });
+    await expect(nested).toBeVisible();
+    // A see-through colour computes to rgba(...); an opaque one to rgb(...).
+    expect(await nested.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  });
+
   test('words a refused group itself, naming the players the server refused', async ({ page }) => {
     const api = await mockConversations(page);
     api.state.refuse = ['olaf'];

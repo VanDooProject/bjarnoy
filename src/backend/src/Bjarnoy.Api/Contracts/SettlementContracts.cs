@@ -107,19 +107,24 @@ public sealed record ResourceLine(double Wood, double Stone, double Food, double
 /// (<see cref="OutsideRealmSince"/> plus <see cref="BuildingCatalogue.DecayInterval(BuildingType, double)"/> at the world speed, which the server advances by
 /// every level lost). Null while the building is inside, while the world's clock is frozen, and in a rival's fog-gated view.
 /// </param>
+/// <param name="SettlementId">
+/// The linked-realm member the building belongs to. Set in the settlement read, where the oldest member's list carries every
+/// member's buildings; per-member effects (Odin's Ravens) follow it. Null in a rival's fog-gated view.
+/// </param>
 public sealed record PlacedBuildingResponse(
     int Q, int R, string Type, int Level, string? Orientation = null,
-    DateTimeOffset? OutsideRealmSince = null, double? NextLevelLossInSeconds = null)
+    DateTimeOffset? OutsideRealmSince = null, double? NextLevelLossInSeconds = null, Guid? SettlementId = null)
 {
     /// <summary>The response for a stored building, with the realm decay fields filled from it.</summary>
     /// <param name="gameNow">The settlement's game time now, for <see cref="NextLevelLossInSeconds"/>; null leaves that out.</param>
     public static PlacedBuildingResponse From(
         PlacedBuilding b, string? orientation = null, DateTimeOffset? gameNow = null, bool freezesTime = false,
-        double speedFactor = 1.0) => new(
+        double speedFactor = 1.0, Guid? settlementId = null) => new(
         b.Coord.Q, b.Coord.R, b.Type.ToWireName(), b.Level, orientation, b.OutsideRealmSince,
         b.OutsideRealmSince is { } since && gameNow is { } now && !freezesTime
             ? Math.Max(0, (since + BuildingCatalogue.DecayInterval(b.Type, speedFactor) - now).TotalSeconds)
-            : null);
+            : null,
+        settlementId);
 }
 
 /// <param name="State">
@@ -382,7 +387,7 @@ public sealed record SettlementResponse(
                 domain.TowerLimit,
                 domain.TowersHeld(store.Realm)),
             [.. members.SelectMany(m => m.Domain.Buildings.Select(b =>
-                PlacedBuildingResponse.From(b, OrientationFor(m.Entity, b.Type, b.Coord), gameNow, clock.FreezesTime, speedFactor)))],
+                PlacedBuildingResponse.From(b, OrientationFor(m.Entity, b.Type, b.Coord), gameNow, clock.FreezesTime, speedFactor, m.Entity.Id)))],
             [.. queue.Select(o => new BuildOrderResponse(
                 o.Id,
                 o.Coord.Q,

@@ -65,7 +65,7 @@ const FILTERS: { value: SeverityFilter; labelKey: 'filterAll' | 'filterError' | 
 
     <p v-if="filtered.length === 0" class="empty" data-testid="review-empty">{{ $t('adminWorldReview.noFindings') }}</p>
     <div v-else class="table-wrap">
-      <table class="findings">
+      <table class="admin-table compact findings">
         <thead>
           <tr>
             <th>{{ $t('adminWorldReview.colSeverity') }}</th>
@@ -78,8 +78,8 @@ const FILTERS: { value: SeverityFilter; labelKey: 'filterAll' | 'filterError' | 
           <tr
             v-for="(f, i) in rows"
             :key="findingKey(f, i)"
-            class="finding"
-            :class="{ selected: selected === f }"
+            class="finding is-clickable"
+            :class="{ 'is-selected': selected === f }"
             data-testid="review-finding"
             tabindex="0"
             @click="emit('select', f)"
@@ -179,39 +179,25 @@ const FILTERS: { value: SeverityFilter; labelKey: 'filterAll' | 'filterError' | 
   flex: 1;
 }
 .findings {
-  width: 100%;
-  border-collapse: collapse;
+  margin-bottom: 0;
   font-size: 12px;
 }
-.findings th {
-  text-align: left;
-  color: var(--muted);
-  font-weight: 500;
-  position: sticky;
-  top: 0;
-  background: var(--panel-bg);
-  padding: 4px 6px;
-}
+.findings th,
 .findings td {
   padding: 4px 6px;
-  border-top: 1px solid var(--panel-border);
   vertical-align: top;
 }
-.finding {
-  cursor: pointer;
-}
-.finding:hover,
-.finding:focus-visible,
-.finding.selected {
-  background: rgba(255, 197, 92, 0.12);
-  outline: none;
+/* The list scrolls inside the panel: the header stays on top of it. */
+.findings thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-bg-solid);
+  /* A collapsed border doesn't stay with a sticky cell: the line under the header is a shadow instead. */
+  border-bottom: none;
+  box-shadow: inset 0 -1px 0 var(--panel-border);
 }
 .sev {
   font-weight: 600;
-}
-.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .hex {
   color: var(--muted);

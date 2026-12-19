@@ -6,6 +6,7 @@ using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Hosting;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Runes;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Domain.World.Review;
 using Bjarnoy.Infrastructure.Entities;
@@ -51,8 +52,16 @@ public static class AdminWorldEndpoints
 
         worlds.MapPatch("/{worldId:guid}/settings", UpdateSettings)
             .WithName("AdminUpdateWorldSettings")
-            .WithSummary("Updates a world's speed factor, start date, stop-join toggle, and endboss instant.")
+            .WithSummary(
+                "Updates a world's speed factor, start date, stop-join toggle, endboss instant, midgame instant and rune settings. " +
+                "Scheduling the midgame needs the rune copies, the wake interval and the lead time.")
             .WithConcurrencyRetry();
+
+        worlds.MapGet("/{worldId:guid}/rune-settings/suggestion", GetRuneSettingsSuggestion)
+            .WithName("AdminGetWorldRuneSettingsSuggestion")
+            .WithSummary(
+                "What the midgame wizard shows: the world's islands (free or settled), the rune copies by free islands, by the expected " +
+                "player count and recommended, and the default Bifröst pacing.");
 
         worlds.MapPost("/{worldId:guid}/run-state", SetRunState)
             .WithName("AdminSetWorldRunState")
@@ -204,12 +213,32 @@ public static class AdminWorldEndpoints
             return TypedResults.NotFound();
         }
 
+        if (request.RuneCopies is { } runeCopies && !RuneWorldSettings.IsValidCopies(runeCopies))
+        {
+            errors[nameof(request.RuneCopies)] = [$"Every rune needs at least {RuneWorldSettings.MinCopies} copies."];
+        }
+
+        var wakeInterval = HoursToTimeSpan(request.BifrostWakeIntervalHours, nameof(request.BifrostWakeIntervalHours), errors);
+        var leadTime = HoursToTimeSpan(request.BifrostLeadTimeHours, nameof(request.BifrostLeadTimeHours), errors);
+
+        if (world.MidgameStartedAt is not null
+            && (request.MidgameAt.HasValue || request.RuneCopies is not null
+                || request.BifrostWakeIntervalHours is not null || request.BifrostLeadTimeHours is not null))
+        {
+            errors[nameof(request.MidgameAt)] = ["The midgame has started; its instant and rune settings can no longer be changed."];
+        }
+
         var effectiveStartsAt = request.StartsAt.HasValue ? request.StartsAt.Value : world.StartsAt;
         var effectiveEndbossAt = request.EndbossAt.HasValue ? request.EndbossAt.Value : world.EndbossAt;
 
         if (effectiveEndbossAt is { } endbossAt && effectiveStartsAt is { } startsAt && endbossAt <= startsAt)
         {
             errors[nameof(request.EndbossAt)] = ["The endboss instant must be after the world's start date."];
+        }
+
+        if (request.MidgameAt is { HasValue: true, Value: not null } && world.MidgameStartedAt is null)
+        {
+            RequireRuneSettings(request, world, errors);
         }
 
         if (errors.Count > 0)
@@ -240,6 +269,11 @@ public static class AdminWorldEndpoints
                 request.Hidden,
                 request.RenownFollowsSpeed,
                 newMountainStyle,
+                request.RuneCopies,
+                wakeInterval,
+                leadTime,
+                request.MidgameAt.HasValue,
+                request.MidgameAt.Value,
                 cancellationToken);
         }
         catch (WorldCreationException ex)
@@ -260,6 +294,77 @@ public static class AdminWorldEndpoints
         var playerCount = await worlds.GetPlayerCountAsync(worldId, cancellationToken);
         var spawns = await worlds.GetSpawnCapacityAsync(worldId, cancellationToken);
         return TypedResults.Ok(AdminWorldResponse.From(updated, playerCount, spawns.GetValueOrDefault(worldId)));
+    }
+
+    /// <summary>Starting the midgame needs the copies, the wake interval and the lead time: each one sent in this request or already stored.</summary>
+    private static void RequireRuneSettings(UpdateWorldSettingsRequest request, WorldEntity world, Dictionary<string, string[]> errors)
+    {
+        const string Missing = "Set this before starting the midgame.";
+        if (request.RuneCopies is null && world.RuneCopies is null)
+        {
+            errors.TryAdd(nameof(request.RuneCopies), [Missing]);
+        }
+
+        if (request.BifrostWakeIntervalHours is null && world.BifrostWakeIntervalTicks is null)
+        {
+            errors.TryAdd(nameof(request.BifrostWakeIntervalHours), [Missing]);
+        }
+
+        if (request.BifrostLeadTimeHours is null && world.BifrostLeadTimeTicks is null)
+        {
+            errors.TryAdd(nameof(request.BifrostLeadTimeHours), [Missing]);
+        }
+    }
+
+    private static TimeSpan? HoursToTimeSpan(double? hours, string field, Dictionary<string, string[]> errors)
+    {
+        if (hours is not { } value)
+        {
+            return null;
+        }
+
+        if (!double.IsFinite(value) || value <= 0 || value > TimeSpan.MaxValue.TotalHours)
+        {
+            errors[field] = ["Must be greater than 0 hours."];
+            return null;
+        }
+
+        return TimeSpan.FromHours(value);
+    }
+
+    private static async Task<Results<Ok<RuneSettingsSuggestionResponse>, NotFound, ValidationProblem>> GetRuneSettingsSuggestion(
+        Guid worldId,
+        int? expectedPlayers,
+        WorldService worlds,
+        CancellationToken cancellationToken)
+    {
+        if (expectedPlayers is < 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(expectedPlayers)] = ["The expected player count cannot be negative."],
+            });
+        }
+
+        var world = await worlds.GetWorldAsync(worldId, cancellationToken);
+        if (world is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var islands = await worlds.GetIslandSettlementStatesAsync(worldId, cancellationToken);
+        var suggestion = RuneWorldSettings.Suggest(islands.Count(i => i.Free), expectedPlayers ?? world.MaxPlayers);
+        var pacing = RuneWorldSettings.DefaultPacing;
+        return TypedResults.Ok(new RuneSettingsSuggestionResponse(
+            suggestion.FreeIslands,
+            suggestion.ExpectedPlayers,
+            suggestion.ByIslands,
+            suggestion.ByPlayers,
+            suggestion.Recommended,
+            RuneWorldSettings.MinCopies,
+            pacing.WakeInterval.TotalHours,
+            pacing.LeadTime.TotalHours,
+            [.. islands.Select(i => new MidgameIslandResponse(i.Id, i.Index, i.Name, i.Q, i.R, i.Free, i.FreeLandShare))]));
     }
 
     /// <summary>

@@ -164,6 +164,18 @@ public sealed class ArmyDueTests
     }
 
     [Fact]
+    public void A_land_army_with_a_home_reaching_an_own_garrison_spot_is_due_on_arrival_and_one_reaching_other_ground_is_not()
+    {
+        var army = Marching(200);
+        Assert.True(army.HasHome);
+        var arrives = MovementOfArmy(army).ArrivesAt;
+
+        Assert.Equal(new ArmyDueAt(arrives, ArmyDueKinds.Arrive), ArmyDue.NextAt(army, new ArmyDueInputs { IsOwnSpot = hex => hex == Far }));
+        Assert.Equal(ArmyDueKinds.Turn, ArmyDue.NextAt(army, new ArmyDueInputs { IsOwnSpot = _ => false })!.Value.Kind);
+        Assert.Equal(ArmyDueKinds.Turn, ArmyDue.NextAt(army, None)!.Value.Kind);
+    }
+
+    [Fact]
     public void An_instant_the_settle_already_changed_nothing_at_is_skipped_and_the_next_later_one_comes_back()
     {
         var fleet = Marching(200) with { Stacks = [new UnitStack(UnitType.Karve, 5)] };

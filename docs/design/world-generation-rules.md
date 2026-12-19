@@ -18,6 +18,7 @@ the requirement list for the whole overhaul, delivered in several PRs; each sect
 | Mountain chains with passes, grove forests | Implemented (terrain chains PR) |
 | Generation version and mountain style per world | Implemented (version seam PR) |
 | Generation version 2: the peak rule, default for new worlds | Implemented (drawn with the `peak` art on new worlds) |
+| Generation version 3: rivers and bogs computed on demand, not stored | Implemented (opt-in; new worlds still get version 2) |
 
 ## World and islands
 
@@ -150,6 +151,7 @@ Every one of them keeps the 24-hex gap from green land and from each other.
 
 - Every world stores a **generation version** (`generationVersion`, a number): which rule decides which hexes of
   its green islands are mountain. Version 1 is the rule above. Version 2 is the peak rule (multi-hex peak pieces, below).
+  Version 3 is version 2's terrain with the V3 rivers and bogs (river-generation.md).
 - A world keeps its version for its whole life: terrain is recomputed from the seed, so a later release must still
   produce every hex of a version-1 world exactly as before. The version only changes through a reseed (the admin
   reseed/preview form, or the generation settings of a new world). Every world that existed before the version was

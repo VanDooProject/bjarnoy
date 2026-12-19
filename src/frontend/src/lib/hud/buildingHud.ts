@@ -522,7 +522,16 @@ function upgradeRow(vm: BuildingHudViewModel, tier: 'near' | 'mid', premium: boo
  * The rows a marker shows at `tier` (none without a box: far, level and dial). Near takes up to three rows, mid two. `quick` is set
  * on the hovered marker while quick upgrade applies (`premium`), or while a free account holds Shift (`locked`).
  */
-export function rowsFor(vm: BuildingHudViewModel, tier: HudTier, opts: { premium: boolean; quick?: 'premium' | 'locked'; shift?: boolean }): HudRow[] {
+/**
+ * The rows a marker's box shows at `tier`. `army`: an army stands on the hex, so its line takes the foot of the box (lib/hud/armyHud.ts):
+ * mid then keeps only the compact numbers row (and a quick upgrade's line); near keeps its rows and BuildingHudBox drops those that
+ * no longer fit the dial's height.
+ */
+export function rowsFor(
+  vm: BuildingHudViewModel,
+  tier: HudTier,
+  opts: { premium: boolean; quick?: 'premium' | 'locked'; shift?: boolean; army?: boolean },
+): HudRow[] {
   if (tier === 'far' || tier === 'level' || tier === 'dial') return [];
   const upgrade = upgradeRow(vm, tier, opts.premium, opts.quick, opts.shift ?? false);
   // The Longhouse with a garrison shows the garrison instead of its production.
@@ -538,6 +547,8 @@ export function rowsFor(vm: BuildingHudViewModel, tier: HudTier, opts: { premium
       queue: vm.training ? { slotsUsed: vm.training.slotsUsed, slotsMax: vm.training.slotsMax } : undefined,
     };
     const hasNumbers = compact.production || compact.storage !== undefined || compact.feastSecondsLeft !== undefined || compact.garrisonTotal !== undefined || compact.queue;
+    // The quick upgrade's line (the hovered marker) stays: it is what the player is about to click.
+    if (opts.army && !opts.quick) return hasNumbers ? [compact] : [];
     return hasNumbers ? [upgrade, compact] : [upgrade];
   }
 

@@ -25,6 +25,7 @@ import type {
   AdminUserLookupResponse,
   AdminUserResponse,
   AdminWorldResponse,
+  RuneSettingsSuggestionResponse,
   ApiKeyFeatureInfo,
   ApiKeyRequestResponse,
   ApiKeyResponse,
@@ -640,6 +641,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  adminGetRuneSettingsSuggestion: (worldId: string, expectedPlayers: number) =>
+    request<RuneSettingsSuggestionResponse>(
+      `/admin/worlds/${worldId}/rune-settings/suggestion?expectedPlayers=${encodeURIComponent(String(expectedPlayers))}`,
+    ),
   adminSetWorldRunState: (worldId: string, body: SetWorldRunStateRequest) =>
     request<AdminWorldResponse>(`/admin/worlds/${worldId}/run-state`, {
       method: 'POST',

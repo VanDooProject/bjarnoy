@@ -157,6 +157,7 @@ army-vs-army resolution and interception semantics of its own.
 
 - Any army on the move can be halted: on its way out, on its way home, or fleeing after a lost field battle. It walks on to the centre of the next hex on its route and stands there.
 - A halted army stands like an army that has reached its destination: it can be recalled or given a field order, and it turns home on its own when its food only just covers the way back from where it stands.
+- A land army halted on a garrison spot of one of your settlements folds in there, and that spot becomes its new home.
 - A halted attack, raid, hunt, support or founding march loses its target.
 - Halting an army fleeing after a lost field battle ends its protection.
 - An army in a gathering that has not left home yet leaves the gathering and stays home.

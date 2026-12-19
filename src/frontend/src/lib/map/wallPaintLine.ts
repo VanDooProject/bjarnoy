@@ -1,4 +1,4 @@
-// Wall painting (premium, docs/design/quick-build.md): the wall line a Ctrl+drag lays, as a pure model. `wallPaintPath` gives the
+// Wall painting (premium, docs/design/quick-build.md): the wall line a Ctrl+drag (or a Shift+drag after a Shift+click pick) lays, as a pure model. `wallPaintPath` gives the
 // hexes from the drag's start to the hex under the pointer, as one straight or two straights joined by one wide bend; `computeWallLine`
 // judges them in order: each hex's fit comes from the caller (the build ring's own verdict, told which earlier hexes of the line already
 // count as wall), the line's cost and queue room are added up here.

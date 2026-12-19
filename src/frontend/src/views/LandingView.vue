@@ -16,6 +16,7 @@ import FeatureList from '../intro/FeatureList.vue';
 import ImpressumLink from '../intro/ImpressumLink.vue';
 import type { IntroLocale } from '../intro/introText';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
+import { useMapLoadOverlay } from '../composables/useMapLoadOverlay';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 import { useIntroTilesSignal } from '../composables/useIntroTilesSignal';
 import { useLoadFlow } from '../composables/useLoadFlow';
@@ -312,7 +313,6 @@ const revealingMap = computed(
     world.fogMaskBitmap === null &&
     !world.fogMaskError,
 );
-const overlayStep = computed(() => loadStep.value ?? (revealingMap.value ? t('hud.mapStatus.revealingMap') : null));
 // The first fog mask fetch failing (nothing to show yet) is as fatal for the
 // view as the load failing; later poll failures keep the old bitmap and are
 // the connection banner's business instead.
@@ -325,10 +325,23 @@ const landingCanvasShown = computed(
 // What the overlay displays. While the login gate is up the map's own load
 // step/error stay hidden (they would cover the form, and the login's restore
 // re-bootstraps the world anyway); the restore's progress/error show instead.
-// `overlayStep`/`overlayError` themselves stay untouched for the intro signal.
+// `overlayError` itself stays untouched for the intro signal.
 // While a login restore runs only its own step/error show, never the map's.
+const canvasLoadState = computed(() => canvasRef.value?.loadState);
+// One loading screen: the load step, the fog, then the map art, with the intro's shared progress number.
+const { step: overlayStep, progress: overlayProgress } = useMapLoadOverlay({
+  loadStep,
+  revealing: revealingMap,
+  canvasShown: landingCanvasShown,
+  loadState: canvasLoadState,
+  mapError: () => canvasRef.value?.mountError,
+});
 const shownStep = computed(() =>
   loginOverlay.active.value ? loginOverlay.step.value : showReturningLoginGate.value ? null : overlayStep.value,
+);
+// The progress belongs to the map's own steps only, not to the login restore's or a hidden step.
+const shownProgress = computed(() =>
+  loginOverlay.active.value || showReturningLoginGate.value ? undefined : overlayProgress.value,
 );
 const shownError = computed<unknown>(() =>
   loginOverlay.active.value ? loginOverlay.error.value : showReturningLoginGate.value ? null : overlayError.value,
@@ -338,7 +351,7 @@ useIntroTilesSignal({
   settled: loadSettled,
   error: overlayError,
   canvasShown: landingCanvasShown,
-  loadState: computed(() => canvasRef.value?.loadState),
+  loadState: canvasLoadState,
   animLoad: computed(() => canvasRef.value?.animLoad),
 });
 function retryLoad() {
@@ -621,7 +634,7 @@ const showLandfallBanner = computed(
 // useMapAnchor; `mode: 'screen'` is the ring-open case, a fixed point since
 // opening the ring already locks camera drag.
 // The plot the pointer aims at isn't on screen until the terrain atlas has
-// loaded (MapLoadingIndicator's centred overlay covers that phase) — an arrow
+// loaded (the loading screen's "Loading map…" step covers that phase) — an arrow
 // and "Click this plot" over an empty canvas point at nothing.
 const mapDrawn = computed(() => (canvasRef.value?.loadState.phase ?? 'terrain') !== 'terrain');
 
@@ -980,10 +993,11 @@ watch(
   >
     <!-- Deliberately outside the SettlementCanvas v-if below: it has to show
          before the canvas exists (world/settlement/plot still loading). -->
-    <MapStatusOverlay :step="shownStep" :error="shownError" :error-title="shownErrorTitle" @retry="retryLoad" />
+    <MapStatusOverlay :step="shownStep" :progress="shownProgress" :error="shownError" :error-title="shownErrorTitle" @retry="retryLoad" />
     <SettlementCanvas
       v-if="landingCanvasShown"
       ref="canvasRef"
+      view-shows-load-step
       :world-model="world.model"
       :player-id="player.id"
       :settlement-id="player.hasFoundedSettlement ? (world.selectedSettlementId ?? undefined) : undefined"

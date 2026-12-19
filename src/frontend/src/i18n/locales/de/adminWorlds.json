@@ -29,7 +29,8 @@
     "generationVersion": "Generierungsversion",
     "renownFollowsSpeed": "Ruhm folgt Tempo",
     "hidden": "Ausgeblendet",
-    "seed": "Seed"
+    "seed": "Seed",
+    "midgame": "Midgame"
   },
   "statuses": {
     "active": "Aktiv",
@@ -92,5 +93,36 @@
   "runStateSince": "{state} seit {date} ({relative})",
   "applyRunState": "Übernehmen",
   "creatingNote": "Die Karte wird gerade erzeugt. Diese Seite aktualisiert sich, sobald sie fertig ist; danach kannst du die Welt einrichten.",
-  "failedNote": "Die Welt konnte nicht erstellt werden: {reason} Erstelle sie noch einmal unter demselben Namen."
+  "failedNote": "Die Welt konnte nicht erstellt werden: {reason} Erstelle sie noch einmal unter demselben Namen.",
+  "midgameStatus": {
+    "started": "Gestartet",
+    "scheduled": "Geplant",
+    "none": "—"
+  },
+  "startMidgame": "Midgame starten …",
+  "midgame": {
+    "title": "Midgame von {name} starten",
+    "expectedPlayers": "Erwartete Spieler",
+    "copies": "Exemplare je Rune",
+    "copiesHint": "Mindestens {min}: Eine Binderune braucht ein zusätzliches Exemplar ihrer Partnerrune.",
+    "wakeInterval": "Ein Kreis erwacht alle (Stunden)",
+    "leadTime": "Polarlicht zeigt sich vor dem Erwachen seines Kreises (Stunden)",
+    "startAt": "Midgame beginnt am",
+    "startAtHint": "Leer: sofort. Zu diesem Zeitpunkt zeigt sich das erste Polarlicht, der erste Kreis erwacht eine Vorlaufzeit später.",
+    "freeIslands": "Freie Inseln: {count}",
+    "byIslands": "Nach freien Inseln: {count} Exemplare",
+    "byPlayers": "Nach erwarteten Spielern: {count} Exemplare",
+    "recommended": "Empfohlen: {count} Exemplare",
+    "mapHeading": "Inseln",
+    "legendFree": "Frei (keine Siedlung)",
+    "legendSettled": "Besiedelt",
+    "freeLand": "{percent} % freies Land",
+    "invalidCopies": "Jede Rune braucht mindestens {min} Exemplare.",
+    "invalidHours": "Gib Stunden größer als 0 ein.",
+    "invalidStartAt": "Gib ein gültiges Datum mit Uhrzeit ein.",
+    "loadError": "Die Inseln der Welt konnten nicht geladen werden.",
+    "startError": "Das Midgame konnte nicht gestartet werden.",
+    "start": "Midgame starten",
+    "starting": "Startet …"
+  }
 }

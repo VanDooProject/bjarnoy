@@ -12,6 +12,7 @@ import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
+import { useMapLoadOverlay } from '../composables/useMapLoadOverlay';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 import { useIntroTilesSignal } from '../composables/useIntroTilesSignal';
 import { useLoadFlow } from '../composables/useLoadFlow';
@@ -355,17 +356,26 @@ const revealingMap = computed(
     world.fogMaskBitmap === null &&
     !world.fogMaskError,
 );
-const overlayStep = computed(() => loadStep.value ?? (revealingMap.value ? t('hud.mapStatus.revealingMap') : null));
 // A first fog mask fetch that fails leaves nothing to draw; later failures
 // keep the previous bitmap and only reach the connection banner.
 const overlayError = computed(
   () => loadError.value ?? (world.selectedSettlementId && world.fogMaskBitmap === null ? world.fogMaskError : null),
 );
+const canvasShown = computed(() => !!world.selectedSettlementId);
+const canvasLoadState = computed(() => canvasRef.value?.loadState);
+// One loading screen: the load step, the fog, then the map art, with the intro's shared progress number.
+const { step: overlayStep, progress: overlayProgress } = useMapLoadOverlay({
+  loadStep,
+  revealing: revealingMap,
+  canvasShown,
+  loadState: canvasLoadState,
+  mapError: () => canvasRef.value?.mountError,
+});
 useIntroTilesSignal({
   settled: loadSettled,
   error: overlayError,
-  canvasShown: computed(() => !!world.selectedSettlementId),
-  loadState: computed(() => canvasRef.value?.loadState),
+  canvasShown,
+  loadState: canvasLoadState,
   animLoad: computed(() => canvasRef.value?.animLoad),
 });
 function retryLoad() {
@@ -522,6 +532,7 @@ const armyOverlayData = computed<ArmyOverlayData>(() => {
     // the army, its land units are passengers), flag for a land army — the
     // same classification dispatch relies on.
     isFleet: isFleetArmy(a),
+    stacks: a.stacks,
     // The backend's own figure: best-sighted unit type plus the home settlement's Ravens.
     visionRadius: a.visionRadius,
     // An `atHome`/`supporting` army has no movement at all and keeps sitting on its authoritative hex.
@@ -1068,7 +1079,7 @@ const ringCategories = computed<RingCategory[]>(() =>
     ? []
     : buildCategories.value.map((c) => ({
         ...c,
-        // Ctrl+click on the Palisade's bubble puts it in hand for wall painting without ordering it (onRingPick).
+        // Ctrl+click or Shift+click on the Palisade's bubble puts it in hand for wall painting without ordering it (onRingPick).
         buildings: c.buildings.map((b) => ({ ...b, holdable: quickUpgrade.available, pickable: quickUpgrade.available && b.id === 'palisade' })),
       })),
 );
@@ -1088,9 +1099,10 @@ const isMineTile = computed(
 // the player's own realms, unclaimed ground, open water) reads "Send army here"
 // and opens the picker with the hex as a plain Move target. On a hex of one of
 // the player's own realms the picker sends that realm's troops there as a Move
-// and the troops of the player's other realms as a Support to that realm
-// (`targetRealmId`/`targetBuildingCoord`, see lib/units/sendSources.ts
-// `missionFor`). Always enabled, so opening a ring runs no route search: the
+// and the troops of the player's other realms as a Move to that realm's
+// garrison spot (`targetRealmId`/`targetBuildingCoord`, see
+// lib/units/sendSources.ts `missionFor`); they fold in there and it becomes
+// their home. Always enabled, so opening a ring runs no route search: the
 // send picker it opens lists which armies can go and why the others cannot.
 // Enabled on every viewport — on desktop, starting a draft this way just
 // pre-fills ArmyPanel's existing dispatch form, same as picking a mission tab
@@ -1109,7 +1121,7 @@ function ownRealmAt(tile: Tile): string | null {
 }
 /**
  * What the picker aims at on `tile`: an attack names the owning settlement; a hex of the player's own realm names that realm and
- * the garrison spot a support from another realm joins (the tapped hex when it is a spot, else the realm's centre).
+ * the garrison spot a support from another realm moves into (the tapped hex when it is a spot, else the realm's centre).
  */
 function sendPickerTargetAt(tile: Tile, coord: AxialCoord): SendPickerTarget {
   if (sendMissionAt(tile) === 'attack') return { mission: 'attack', targetSettlementId: tile.ownerId ?? undefined };
@@ -1528,7 +1540,7 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
   ringStartPath.value =
     mode.value === 'settlement' &&
     quickUpgrade.available &&
-    quickUpgrade.shiftHeld &&
+    quickUpgrade.shiftUpgrades &&
     rootActions.value.some((a) => a.id === 'build' && !a.disabled) &&
     buildCategories.value.length
       ? ['build']
@@ -1899,9 +1911,10 @@ function onRingHold(id: string) {
   closeRing();
 }
 
-// Ctrl+click (Cmd on a Mac) on the Palisade's bubble: the Palisade is in hand for wall painting, nothing is ordered, the ring closes.
-function onRingPick(id: string) {
-  quickUpgrade.pick(id as BuildableType);
+// Ctrl+click (Cmd on a Mac) or Shift+click on the Palisade's bubble: the Palisade is in hand for wall painting, nothing is ordered, the
+// ring closes. After a Shift+click, Shift works like Ctrl until it is let go.
+function onRingPick(id: string, viaShift: boolean) {
+  quickUpgrade.pick(id as BuildableType, viaShift);
   closeRing();
 }
 
@@ -2025,12 +2038,12 @@ function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
   return true;
 }
 
-// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held, a drag on the map lays a line of wall
+// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held (or Shift after a Shift+click pick), a drag on the map lays a line of wall
 // ghosts instead of panning (the renderer reports the hex under the pointer, `onPaintDrag`; the line runs from the start hex to it in straights); letting go asks for confirmation, and
 // a confirm orders every green hex through `orderBuild`, one after the other.
 
 
-/** The drag paints: premium, Ctrl held, the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
+/** The drag paints: premium, Ctrl held (or Shift after a Shift+click pick), the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
 const wallPaintArmed = computed(
   () =>
     mode.value === 'settlement' &&
@@ -2150,10 +2163,11 @@ useQuickUpgradeInput({
     }"
   >
     <!-- Outside the canvas v-if: shows while the settlement is still loading. -->
-    <MapStatusOverlay :step="overlayStep" :error="overlayError" @retry="retryLoad" />
+    <MapStatusOverlay :step="overlayStep" :progress="overlayProgress" :error="overlayError" @retry="retryLoad" />
     <SettlementCanvas
       v-if="world.selectedSettlementId"
       ref="canvasRef"
+      view-shows-load-step
       :mode="mode"
       :world-model="world.model"
       :player-id="player.id"
@@ -2208,8 +2222,8 @@ useQuickUpgradeInput({
       </template>
     </TopBar>
     <template v-if="mode === 'settlement'">
-      <!-- Over the map, under every panel: one marker per own building (dial + docked box) and the switch that hides them. -->
-      <BuildingHudLayer :renderer="canvasRef?.renderer" @update:hovering="hudHovering = $event">
+      <!-- Over the map, under every panel: one marker per own building (dial + docked box), the armies' lines and pills, and the switch that hides them. -->
+      <BuildingHudLayer :renderer="canvasRef?.renderer" :armies="armyOverlayData.armies" @update:hovering="hudHovering = $event">
         <template v-if="isMobile" #phone-corner>
           <ReportsChip v-if="showReportsChip" />
           <MessagesChip v-if="showMessagesChip" />

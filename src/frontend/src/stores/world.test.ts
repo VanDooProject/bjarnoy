@@ -4179,7 +4179,7 @@ describe('useWorldStore send picker', () => {
     store.ownArmies = [...store.armies, army('other-army', { settlementId: 'other-1' })] as never;
   }
 
-  it('another realm\'s home sends a support to the realm that owns the tapped hex, from its own settlement, without changing the open realm', async () => {
+  it('another realm\'s home sends a move to the garrison spot of the realm that owns the tapped hex, from its own settlement, without changing the open realm', async () => {
     const store = await loadStoreModule(true);
     store.selectedSettlementId = 'home-1';
     withOtherRealm(store);
@@ -4188,9 +4188,10 @@ describe('useWorldStore send picker', () => {
     store.selectSendSource('home:other-1');
 
     expect(store.dispatchDraft).toMatchObject({
-      mission: 'support',
-      targetSettlementId: 'home-1',
-      targetBuildingCoord: { q: 4, r: 2 },
+      mission: 'move',
+      route: [{ q: 4, r: 2 }],
+      targetSettlementId: null,
+      targetBuildingCoord: null,
       sourceRealmId: 'other-1',
     });
     expect(store.dispatchSource).toMatchObject({ realmId: 'other-1', availableFood: 123, garrison: [{ unit: 'spearman', count: 5 }] });
@@ -4208,7 +4209,7 @@ describe('useWorldStore send picker', () => {
     expect(store.dispatchDraft).toMatchObject({ mission: 'move', route: [{ q: 4, r: 2 }], sourceRealmId: null });
   });
 
-  it('another realm\'s field army gets a support field order at the garrison spot; the owning realm\'s army a move', async () => {
+  it('another realm\'s field army gets a move field order to the garrison spot; the owning realm\'s army a move to the tapped hex', async () => {
     const store = await loadStoreModule(true);
     store.selectedSettlementId = 'home-1';
     store.ownArmies = store.armies = [army('own-army')] as never;
@@ -4218,10 +4219,10 @@ describe('useWorldStore send picker', () => {
     store.selectSendSource('other-army');
     expect(store.fieldOrderDraft).toMatchObject({
       armyId: 'other-army',
-      mission: 'support',
-      targetSettlementId: 'home-1',
-      targetBuildingCoord: { q: 1, r: 1 },
-      route: [],
+      mission: 'move',
+      targetSettlementId: null,
+      targetBuildingCoord: null,
+      route: [{ q: 1, r: 1 }],
     });
 
     store.selectSendSource('own-army');

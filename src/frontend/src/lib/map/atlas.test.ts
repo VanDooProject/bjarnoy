@@ -5,18 +5,21 @@ import {
   pagesOfAnimUnit,
   categorySearchOrder,
   isPrefetchedCategory,
+  findAtlasFrame,
   findClipIn,
   findFrameIn,
   findFramesByPrefixIn,
   loadAtlasCategory,
   loadAtlasPackCategory,
   loadOptionalAtlasCategory,
+  pagesFor,
   pagesForIndex,
   unloadAtlasCategory,
   type AtlasClip,
   type AtlasManifest,
   type AtlasPageIndex,
 } from './atlas';
+import { registerAtlasManifestsForTests, unregisterAtlasManifestsForTests } from './atlasManifests';
 
 // Building a real LoadedAtlas needs Pixi's Assets.load/Spritesheet.parse,
 // which need a browser `document` this repo's node-environment vitest config
@@ -127,6 +130,52 @@ describe('pagesForIndex', () => {
     const index: AtlasPageIndex = { json: { '/atlas/terrain-0.json': manifest() }, webp: {} };
 
     expect(() => pagesForIndex(index, 'terrain')).toThrow(/no matching \.webp page/);
+  });
+});
+
+// The live index (the vendored manifests, registered by the vitest setup) is scanned once per manifest version rather than
+// once per lookup: a docs page looks up every frame of every clip it shows on each render.
+describe('lookups on the live atlas', () => {
+  it('reuses the page scan until another batch of manifests lands', () => {
+    const first = pagesFor('terrain');
+    expect(first.length).toBeGreaterThan(0);
+    expect(pagesFor('terrain')).toBe(first);
+
+    registerAtlasManifestsForTests({});
+
+    expect(pagesFor('terrain')).not.toBe(first);
+    expect(pagesFor('terrain')).toEqual(first);
+  });
+
+  it('reuses the showcase search order until another batch lands, and follows the showcase groups that are in', () => {
+    const first = categorySearchOrder('showcase');
+    expect(first).toContain('bog-showcase');
+    expect(categorySearchOrder('showcase')).toBe(first);
+
+    const removed = unregisterAtlasManifestsForTests('bog-showcase');
+    let withoutBog;
+    try {
+      withoutBog = categorySearchOrder('showcase');
+    } finally {
+      registerAtlasManifestsForTests(removed);
+    }
+
+    expect(withoutBog).not.toContain('bog-showcase');
+    expect(categorySearchOrder('showcase')).toEqual(first);
+  });
+
+  it('finds a frame whose manifest arrived after a lookup missed it', () => {
+    const removed = unregisterAtlasManifestsForTests('terrain');
+    const name = Object.keys(Object.values(removed)[0]!.frames)[0]!;
+    let beforeArrival;
+    try {
+      beforeArrival = findAtlasFrame('terrain', name);
+    } finally {
+      registerAtlasManifestsForTests(removed);
+    }
+
+    expect(beforeArrival).toBeUndefined();
+    expect(findAtlasFrame('terrain', name)).toBeDefined();
   });
 });
 

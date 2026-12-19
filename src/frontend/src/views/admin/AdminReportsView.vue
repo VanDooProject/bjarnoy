@@ -112,7 +112,7 @@ async function resolve(report: ReportResponse, outcome: string) {
     <p v-else-if="reports.length === 0" class="muted">{{ $t('adminReports.empty') }}</p>
 
     <template v-else>
-      <table class="table">
+      <table class="admin-table">
         <thead>
           <tr>
             <th>{{ $t('adminReports.columns.source') }}</th>
@@ -143,8 +143,8 @@ async function resolve(report: ReportResponse, outcome: string) {
               <span :class="['status', report.status]">{{ report.status }}</span>
             </td>
             <td>{{ d(new Date(report.createdAt), 'long') }}</td>
-            <td class="actions">
-              <template v-if="report.status === 'pending'">
+            <td>
+              <div v-if="report.status === 'pending'" class="cell-controls">
                 <button :disabled="rows[report.id]?.saving" @click="resolve(report, 'resolved')">
                   {{ $t('adminReports.actions.resolve') }}
                 </button>
@@ -154,7 +154,7 @@ async function resolve(report: ReportResponse, outcome: string) {
                 <button :disabled="rows[report.id]?.saving" @click="resolve(report, 'actioned')">
                   {{ $t('adminReports.actions.actioned') }}
                 </button>
-              </template>
+              </div>
               <span v-else class="muted">{{ $t('adminReports.noActions') }}</span>
             </td>
           </tr>
@@ -186,19 +186,6 @@ async function resolve(report: ReportResponse, outcome: string) {
   gap: 8px;
   margin-bottom: 16px;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 16px;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
-  vertical-align: middle;
-}
 .note,
 .snapshot {
   max-width: 260px;
@@ -212,11 +199,6 @@ async function resolve(report: ReportResponse, outcome: string) {
 }
 .status.actioned {
   color: var(--rival);
-}
-.actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 .pager {
   display: flex;

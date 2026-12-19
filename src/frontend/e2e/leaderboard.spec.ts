@@ -70,7 +70,7 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
 
     // The first board in the directory (user/score, live) is auto-selected
     // on mount — a real table with the mocked rows.
-    const board = new AdminTablePage(page);
+    const board = new AdminTablePage(page, 'table.table');
     await expect(board.table).toBeVisible();
     await expect(board.rows).toHaveCount(2);
     await expect(page.getByText('Player 1')).toBeVisible();
@@ -95,7 +95,7 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
     });
     await leaderboard.goto();
 
-    const board = new AdminTablePage(page);
+    const board = new AdminTablePage(page, 'table.table');
     await expect(board.rows).toHaveCount(2);
     const loadMore = page.getByRole('button', { name: 'Load more' });
     await expect(loadMore).toBeEnabled();
@@ -140,7 +140,7 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
     // jumpToMyRank() replaces `entries` outright with the /me window, so
     // the table should now show rank 7's neighbourhood, not the original
     // page-1 rows.
-    const board = new AdminTablePage(page);
+    const board = new AdminTablePage(page, 'table.table');
     await expect(page.getByText('Player 7')).toBeVisible();
     await expect(board.rows).toHaveCount(3);
     await expect(board.myRow).toContainText('Player 7 · yours');
@@ -152,8 +152,8 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
     await adminAuth.loginAsPlayer('e2e-player');
     await leaderboard.goto();
 
-    await expect(new AdminTablePage(page).myRow).toHaveCount(1);
-    await expect(new AdminTablePage(page).myRow).toContainText('Player 1 · yours');
+    await expect(new AdminTablePage(page, 'table.table').myRow).toHaveCount(1);
+    await expect(new AdminTablePage(page, 'table.table').myRow).toContainText('Player 1 · yours');
   });
 
   test('the week stepper is locked for a free player and steps through the weeks for a premium one', async ({ page, adminAuth }) => {

@@ -182,18 +182,7 @@ describe('SendArmyPicker', () => {
       expect(rows[3]!.get('.send-row-sub').text()).toBe('Home · 3 units');
     });
 
-    it('the title names no mission on a hex of the player\'s own realm, where the rows mix Move and Support', async () => {
-      const world = withOtherRealm();
-      const wrapper = mountPicker();
-      expect(wrapper.get('.send-picker-title-text').text()).toBe('Move → Hex (4, 0)');
-
-      world.openSendPicker({ q: 4, r: 0 }, { targetRealmId: 'home-1', targetBuildingCoord: { q: 4, r: 0 } });
-      await nextTick();
-
-      expect(wrapper.get('.send-picker-title-text').text()).toBe('Send army → Hex (4, 0)');
-    });
-
-    it('on a hex of the open realm the other realm supports and the open realm moves', async () => {
+    it('on a hex of the open realm both realms move, the other realm to its garrison spot', async () => {
       const world = withOtherRealm();
       world.openSendPicker({ q: 4, r: 0 }, { targetRealmId: 'home-1', targetBuildingCoord: { q: 4, r: 0 } });
 
@@ -203,9 +192,9 @@ describe('SendArmyPicker', () => {
       const missions = Object.fromEntries(wrapper.findAll('.send-row').map((r) => [r.attributes('data-source'), r.get('.send-row-mission')]));
       expect(missions['home:home-1']!.text()).toBe('Move');
       expect(missions['stand']!.text()).toBe('Move');
-      expect(missions['home:far-1']!.text()).toBe('Support');
-      expect(missions['home:far-1']!.attributes('data-mission')).toBe('support');
-      expect(missions['far-army']!.text()).toBe('Support');
+      expect(missions['home:far-1']!.text()).toBe('Move');
+      expect(missions['home:far-1']!.attributes('data-mission')).toBe('move');
+      expect(missions['far-army']!.text()).toBe('Move');
     });
 
     it("picking the other realm's home hands over to its dispatch form and leaves the open realm open", async () => {
@@ -217,7 +206,7 @@ describe('SendArmyPicker', () => {
       await wrapper.get('[data-source="home:far-1"] .send-row-head').trigger('click');
 
       expect(world.sendPicker).toBeNull();
-      expect(world.dispatchDraft).toMatchObject({ mission: 'support', targetSettlementId: 'home-1', sourceRealmId: 'far-1' });
+      expect(world.dispatchDraft).toMatchObject({ mission: 'move', targetSettlementId: null, sourceRealmId: 'far-1' });
       expect(world.selectedSettlementId).toBe('home-1');
     });
   });

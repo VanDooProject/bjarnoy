@@ -12,7 +12,7 @@ import { useWorldStore } from '../../stores/world';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { useAuthStore } from '../../stores/auth';
 import { useQuickUpgradeStore } from '../../stores/quickUpgrade';
-import type { PointerTarget } from '../../lib/map/HexMapRenderer';
+import type { ArmyOverlayMarker, PointerTarget } from '../../lib/map/HexMapRenderer';
 import { installFakeAnimate, type FakeAnimate } from '../../test/fakeAnimate';
 import { DIAL_REJECT_MS, constructionDialsFromQueue, rejectDialAt, type BlockedMarker, type ConstructionDial } from '../../lib/map/constructionDial';
 import { markerScale } from '../../lib/hud/buildingHud';
@@ -49,9 +49,13 @@ function runFrame() {
 }
 
 function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
+  let dials: ConstructionDial[] = [];
+  let blocked: BlockedMarker[] = [];
   const renderer = {
     // Screen x grows with q, so the stacking order is easy to predict.
     dialScreenPoint: (coord: { q: number; r: number }) => ({ x: 100 + coord.q * 80, y: 300 + coord.r * 10 }),
+    // The point an army is drawn at: a standing army's is its hex's dial point.
+    armyHudScreenPoint: (army: ArmyOverlayMarker): { x: number; y: number } => renderer.dialScreenPoint(army.position),
     // The progress dial's map scale: 1 is the size at the settlement's default zoom.
     dialMapScale: 1,
     keyDrivesMap: vi.fn(() => true),
@@ -79,10 +83,26 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     setSettlementBadgeCovered(covered: boolean) {
       this.badgeCovered = covered;
     },
-    // The renderer's construction dials; a test replaces the array to change them, like the renderer does.
-    constructionDialList: [] as ConstructionDial[],
-    // The markers playing the blocked-upgrade animation; a test replaces the array, like the renderer does.
-    blockedMarkerList: [] as BlockedMarker[],
+    // The renderer's construction dials; a test replaces the array to change them, and the layer is told, like the renderer does.
+    get constructionDialList(): ConstructionDial[] {
+      return dials;
+    },
+    set constructionDialList(next: ConstructionDial[]) {
+      dials = next;
+      this.hudListObserver?.();
+    },
+    // The markers playing the blocked-upgrade animation; replaced and told the same way.
+    get blockedMarkerList(): BlockedMarker[] {
+      return blocked;
+    },
+    set blockedMarkerList(next: BlockedMarker[]) {
+      blocked = next;
+      this.hudListObserver?.();
+    },
+    hudListObserver: null as (() => void) | null,
+    setHudListObserver(fn: (() => void) | null) {
+      this.hudListObserver = fn;
+    },
     ...overrides,
   };
   return renderer as BuildingHudRenderer & {
@@ -98,13 +118,14 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     badgeCovered: boolean;
     constructionDialList: ConstructionDial[];
     blockedMarkerList: BlockedMarker[];
+    hudListObserver: (() => void) | null;
   };
 }
 
-function mountLayer(renderer: BuildingHudRenderer) {
+function mountLayer(renderer: BuildingHudRenderer, armies: ArmyOverlayMarker[] = []) {
   mounted = renderer as unknown as { frameObserver: (() => void) | null };
   return mount(BuildingHudLayer, {
-    props: { renderer },
+    props: { renderer, armies },
     attachTo: document.body,
     global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] },
   });
@@ -205,18 +226,22 @@ describe('BuildingHudLayer', () => {
     expect(frames).toEqual([]);
   });
 
-  it('hands the frame observer to a renderer it is given later and lets go of the old one', async () => {
+  it('hands the frame and list observers to a renderer it is given later and lets go of the old one', async () => {
     seedBuildings();
     const first = fakeRenderer();
     wrapper = mountLayer(first);
     expect(first.frameObserver).toBeTypeOf('function');
+    expect(first.hudListObserver).toBeTypeOf('function');
     const second = fakeRenderer();
     await wrapper.setProps({ renderer: second });
     expect(first.frameObserver).toBeNull();
+    expect(first.hudListObserver).toBeNull();
     expect(second.frameObserver).toBeTypeOf('function');
+    expect(second.hudListObserver).toBeTypeOf('function');
     wrapper.unmount();
     wrapper = undefined;
     expect(second.frameObserver).toBeNull();
+    expect(second.hudListObserver).toBeNull();
   });
 
   it('tells the renderer to hide the settlement badges while building info is on, and to bring them back when it goes off', async () => {
@@ -425,6 +450,48 @@ describe('BuildingHudLayer', () => {
       vi.useRealTimers();
     }
     const scaleOf = () => wrapper!.get<HTMLElement>('[data-coord="1,0"]').element.style.transform;
+
+    it("grows a marching army's pill with the mouse on the pill, not on the hex it counts as standing on", async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      const now = Date.now();
+      const out: ArmyOverlayMarker = {
+        id: 'out',
+        position: { q: 6, r: 0 },
+        selected: false,
+        returning: false,
+        isFleet: false,
+        visionRadius: 0,
+        stacks: [{ unit: 'spearman', count: 5 }],
+        movement: {
+          path: [
+            { q: 6, r: 0 },
+            { q: 7, r: 0 },
+          ],
+          cumulativeHours: [0, 2],
+          edgeHours: [0, 1],
+          departedAtMs: now - 1.5 * 3_600_000,
+          arrivesAtMs: now + 0.5 * 3_600_000,
+        },
+      };
+      renderer.armyHudScreenPoint = () => ({ x: 500, y: 200 });
+      wrapper = mountLayer(renderer, [out]);
+      runFrame();
+      await flushPromises();
+      sizeBoxes();
+      runFrame();
+      const pillScale = () => wrapper!.get<HTMLElement>('[data-army="out"]').element.style.transform;
+      expect(pillScale()).toContain('scale(1.000)');
+      // On the hex the army counts as standing on, away from the pill: no hover.
+      renderer.hoveredHexKey = '7,0';
+      renderer.mousePoint = { x: 900, y: 600 };
+      advance();
+      expect(pillScale()).toContain('scale(1.000)');
+      // On the pill (100 x 40, centred on 500, 200).
+      renderer.mousePoint = { x: 520, y: 210 };
+      advance();
+      expect(pillScale()).not.toContain('scale(1.000)');
+    });
 
     it('grows a marker 1.3x when the mouse is on the dial, even zoomed in', async () => {
       const renderer = await mountAt(1.5);
@@ -865,6 +932,40 @@ describe('BuildingHudLayer', () => {
       expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(false);
     });
 
+    // Regression (quick-upgrade.spec.ts flake): the layer took the flash over only in the next map frame. With the loop paced
+    // (framePacing.ts) that frame came about a second later, so the 1.5 s refusal, timed from the click, played cut short or not
+    // at all. The renderer's list observer hands it over at once.
+    it('starts the refusal as soon as the renderer reports the hit, without waiting for a map frame', async () => {
+      premium(true);
+      const world = seedBuildings();
+      world.hud.available = { wood: 0, stone: 0, food: 0, iron: 0 };
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      useQuickUpgradeStore().start();
+      runFrame();
+      await flushPromises();
+      const dial = () => wrapper!.get('[data-coord="3,0"] .hud-dial');
+      expect(dial().attributes('data-refused')).toBeUndefined();
+
+      // The renderer replaces the list and tells the layer; no map frame runs.
+      renderer.blockedMarkerList = [{ key: '3,0', atMs: Date.now() }];
+      await flushPromises();
+      expect(dial().attributes('data-refused')).toBeDefined();
+    });
+
+    it('starts a refused order\'s animation as soon as the renderer reports it, without waiting for a map frame', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      runFrame();
+      await flushPromises();
+      expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(false);
+
+      renderer.constructionDialList = [{ coord: { q: 3, r: 0 }, startMs: null, endMs: null, state: 'pending', queuePosition: null, rejectedAtMs: Date.now() }];
+      await flushPromises();
+      expect(wrapper.find('[data-coord="3,0"] .hud-dial__burst').exists()).toBe(true);
+    });
+
     it('a free account keeps the levels: Shift and the mode change nothing', async () => {
       premium(false);
       seedBuildings();
@@ -875,6 +976,179 @@ describe('BuildingHudLayer', () => {
       await flushPromises();
       expect(wrapper.find('.hud-dial__glyph').exists()).toBe(false);
       expect(wrapper.get('[data-coord="3,0"] text').text()).toBe('2');
+    });
+  });
+
+  describe('armies', () => {
+    const HOUR = 3_600_000;
+    function army(id: string, q: number, overrides: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker {
+      return {
+        id,
+        position: { q, r: 0 },
+        selected: false,
+        returning: false,
+        isFleet: false,
+        visionRadius: 0,
+        stacks: [
+          { unit: 'spearman', count: 14 },
+          { unit: 'bowman', count: 6 },
+        ],
+        ...overrides,
+      };
+    }
+    /** An own army half way along a two-hour leg from q to q + 1: it counts as standing on q + 1 from the half on. */
+    function marching(id: string, q: number): ArmyOverlayMarker {
+      const now = Date.now();
+      return army(id, q, {
+        movement: {
+          path: [
+            { q, r: 0 },
+            { q: q + 1, r: 0 },
+          ],
+          cumulativeHours: [0, 2],
+          edgeHours: [],
+          departedAtMs: now - 1.5 * HOUR,
+          arrivesAtMs: now + 0.5 * HOUR,
+        },
+      });
+    }
+    async function settle() {
+      runFrame();
+      await flushPromises();
+      runFrame();
+      await flushPromises();
+    }
+
+    it('puts an army on a building hex at the foot of its box, and gives one elsewhere a chips pill on its own hex', async () => {
+      seedBuildings();
+      wrapper = mountLayer(fakeRenderer(), [army('home', 3), army('rival', 7, { foreign: true, color: 0x9b5cf0 })]);
+      await settle();
+      // The barracks' box ends with the army's line: the owner dot and a chip per unit type.
+      const line = wrapper.get('[data-coord="3,0"] .hud-marker__box [data-testid="hud-army-line"]');
+      expect(line.get<HTMLElement>('.hud-dot').element.style.background).toBe('rgb(63, 127, 232)');
+      expect(line.findAll('.hud-chip').map((c) => c.text())).toEqual(['14', '6']);
+      expect(wrapper.find('.hud-marker--army[data-coord="3,0"]').exists()).toBe(false);
+      // The rival army on open ground: a pill, placed where a dial on its hex would be.
+      const pill = wrapper.get<HTMLElement>('.hud-marker--army[data-coord="7,0"]');
+      expect(pill.element.style.transform).toBe('translate3d(660.0px, 300.0px, 0) scale(1.000)');
+      expect(pill.get<HTMLElement>('.hud-pill .hud-dot').element.style.background).toBe('rgb(155, 92, 240)');
+      // A foreign army shows no march time: its route is only the stretch we see.
+      expect(pill.find('.hud-eta').exists()).toBe(false);
+    });
+
+    it('gives an own army on the march its time left in gold and the bar under its line, on the hex it has nearly reached', async () => {
+      seedBuildings();
+      wrapper = mountLayer(fakeRenderer(), [marching('out', 6)]);
+      await settle();
+      const pill = wrapper.get('.hud-marker--army[data-coord="7,0"] .hud-pill');
+      expect(pill.get('.hud-eta').text()).toBe('30:00');
+      expect(pill.get<HTMLElement>('.hud-bar > b').element.style.width).toBe('75%');
+    });
+
+    it('places a pill at the point its army is drawn at: an army on the march between hexes, a standing one at its hex', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      renderer.armyHudScreenPoint = (a) => (a.id === 'out' ? { x: 123.4, y: 234.5 } : renderer.dialScreenPoint(a.position));
+      wrapper = mountLayer(renderer, [marching('out', 6), army('field', 9)]);
+      await settle();
+      expect(wrapper.get<HTMLElement>('[data-army="out"]').element.style.transform).toBe('translate3d(123.4px, 234.5px, 0) scale(1.000)');
+      expect(wrapper.get<HTMLElement>('[data-army="field"]').element.style.transform).toBe('translate3d(820.0px, 300.0px, 0) scale(1.000)');
+    });
+
+    it('keeps the marching army\'s pill when its step passes the half and its hex changes', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      const now = Date.now();
+      const leg = (doneHours: number) =>
+        army('out', 6, {
+          movement: {
+            path: [
+              { q: 6, r: 0 },
+              { q: 7, r: 0 },
+            ],
+            cumulativeHours: [0, 2],
+            edgeHours: [],
+            departedAtMs: now - doneHours * HOUR,
+            arrivesAtMs: now + (2 - doneHours) * HOUR,
+          },
+        });
+      wrapper = mountLayer(renderer, [leg(0.5)]);
+      await settle();
+      const pill = wrapper.get('[data-army="out"]');
+      expect(pill.attributes('data-coord')).toBe('6,0');
+      await wrapper.setProps({ armies: [leg(1.5)] });
+      await settle();
+      const after = wrapper.get('[data-army="out"]');
+      expect(after.attributes('data-coord')).toBe('7,0');
+      expect(after.element).toBe(pill.element);
+    });
+
+    it('lets standing armies on a hex share one pill and gives a marching army on that hex its own', async () => {
+      seedBuildings();
+      wrapper = mountLayer(fakeRenderer(), [army('one', 7), army('two', 7), marching('out', 6)]);
+      await settle();
+      const shared = wrapper.get('[data-army="one"]');
+      expect(shared.findAll('[data-testid="hud-army-line"]')).toHaveLength(2);
+      expect(wrapper.find('[data-army="two"]').exists()).toBe(false);
+      const own = wrapper.get('[data-army="out"]');
+      expect(own.attributes('data-coord')).toBe('7,0');
+      expect(own.findAll('[data-testid="hud-army-line"]')).toHaveLength(1);
+      expect(wrapper.findAll('.hud-marker--army')).toHaveLength(2);
+    });
+
+    it('keeps the shared pill when another army on its hex is selected and its line moves to the top', async () => {
+      seedBuildings();
+      wrapper = mountLayer(fakeRenderer(), [army('one', 7), army('two', 7)]);
+      await settle();
+      const pill = wrapper.get('.hud-marker--army[data-coord="7,0"]');
+      await wrapper.setProps({ armies: [army('one', 7), army('two', 7, { selected: true })] });
+      await settle();
+      const after = wrapper.get('.hud-marker--army[data-coord="7,0"]');
+      expect(after.element).toBe(pill.element);
+      expect(after.attributes('data-army')).toBe('one');
+    });
+
+    it('in levels only shows the pill as the owner dot and the total, and an army on a building only in its hovered box', async () => {
+      seedBuildings();
+      useHudPrefsStore().setBuildingHudMode('levels');
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer, [army('home', 3), army('field', 7)]);
+      await settle();
+      const pill = wrapper.get('.hud-marker--army[data-coord="7,0"] .hud-pill');
+      expect(pill.findAll('.hud-chip')).toHaveLength(0);
+      expect(pill.get('[data-testid="hud-army-line"]').text()).toBe('20');
+      expect(wrapper.find('[data-coord="3,0"] .hud-marker__box').exists()).toBe(false);
+      renderer.hoveredHexKey = '3,0';
+      await settle();
+      expect(wrapper.find('[data-coord="3,0"] [data-testid="hud-army-line"]').exists()).toBe(true);
+    });
+
+    it('hides the pills with building info off, also while the quick upgrade shows the building markers', async () => {
+      seedBuildings();
+      useHudPrefsStore().setBuildingHudMode('off');
+      wrapper = mountLayer(fakeRenderer(), [army('field', 7)]);
+      await settle();
+      expect(wrapper.find('.hud-marker--army[data-coord="7,0"]').exists()).toBe(false);
+      useQuickUpgradeStore().shiftHeld = true;
+      await settle();
+      expect(wrapper.find('.hud-marker--army[data-coord="7,0"]').exists()).toBe(false);
+    });
+
+    it('shows no pill below mid, where the box text would be too small', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer({ dialMapScale: 0.8 });
+      wrapper = mountLayer(renderer, [army('field', 7)]);
+      await settle();
+      expect(wrapper.get('.hud-marker--army[data-coord="7,0"]').attributes('data-tier')).toBe('dial');
+      expect(wrapper.find('.hud-marker--army[data-coord="7,0"] .hud-pill').exists()).toBe(false);
+    });
+
+    it('takes no tap and no click on a pill: the hex under it keeps them', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer, [army('field', 7)]);
+      await settle();
+      expect(renderer.pointerTarget?.({ x: 660, y: 300 })).toBeNull();
     });
   });
 
@@ -970,7 +1244,7 @@ describe('BuildingHudLayer', () => {
       id: `w${q}`, q, r: 0, building: 'barracks', kind: 'build' as const, targetLevel: 3, state: 'waiting' as const, slotCost: 1,
       completesAtGameTime: null, completesInSeconds: null, totalSeconds: 0, ...over,
     });
-    /** The renderer hands in a new dial list, the layer's next frame picks it up. */
+    /** The renderer hands in a new dial list (the layer is told at once), and the next frame places the markers. */
     async function setDials(renderer: ReturnType<typeof fakeRenderer>, dials: ConstructionDial[]) {
       renderer.constructionDialList = dials;
       runFrame();
@@ -1297,6 +1571,54 @@ describe('BuildingHudLayer', () => {
       expect(dialOnlyAt('3,0')).toBe(true);
       await vi.advanceTimersByTimeAsync(50);
       expect(dialOnlyAt('3,0')).toBe(false);
+      vi.useRealTimers();
+    });
+
+    it('swaps the dial of a marker on an order dial at once on a hide and a show: only its box folds, the dial never spins', async () => {
+      // Shift released with building info off: a queued building's marker must not spin its dial away and pop back as the
+      // dial-only marker; the dial stays put and only the box folds.
+      useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+      seedBuildings();
+      const prefs = useHudPrefsStore();
+      prefs.setBuildingHudMode('off');
+      fake = installFakeAnimate();
+      vi.useFakeTimers();
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      // The barracks (q 3) is queued; the longhouse (q 1) has no order.
+      renderer.constructionDialList = [{ coord: { q: 3, r: 0 }, startMs: null, endMs: null, state: 'queued', queuePosition: 2 }];
+      runFrame();
+      await vi.advanceTimersByTimeAsync(0);
+      const dialOnlyAt = (key: string) => wrapper!.find(`[data-dial-only="${key}"]`).exists();
+      const dialOf = (key: string) => wrapper!.get(`[data-coord="${key}"] .hud-marker__dial`);
+      const animated = (el: Element) => fake!.animations.some((a) => a.target === el);
+      expect(dialOnlyAt('3,0')).toBe(true);
+
+      const quick = useQuickUpgradeStore();
+      quick.setShift(true);
+      await vi.advanceTimersByTimeAsync(0);
+      runFrame();
+      await vi.advanceTimersByTimeAsync(0);
+      // Show: the barracks' marker takes its dial over at once, without a spin; the longhouse's dial spins in.
+      expect(dialOnlyAt('3,0')).toBe(false);
+      expect(dialOf('3,0').classes()).not.toContain('hud-marker__dial--handed-over');
+      expect(animated(dialOf('3,0').element)).toBe(false);
+      expect(animated(dialOf('1,0').element)).toBe(true);
+      fake.finishAll();
+      await vi.advanceTimersByTimeAsync(0);
+
+      quick.setShift(false);
+      await vi.advanceTimersByTimeAsync(0);
+      // Hide: the dial-only marker is back at once and the marker's own dial is hidden under it; the box still folds.
+      expect(dialOnlyAt('3,0')).toBe(true);
+      expect(dialOf('3,0').classes()).toContain('hud-marker__dial--handed-over');
+      const spun = fake.animations.filter((a) => a.target === dialOf('3,0').element);
+      expect(spun).toHaveLength(0);
+      expect(animated(wrapper.get('[data-coord="3,0"] .hud-marker__box').element)).toBe(true);
+      fake.finishAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wrapper.findAll('[data-coord]')).toHaveLength(0);
+      expect(dialOnlyAt('3,0')).toBe(true);
       vi.useRealTimers();
     });
 

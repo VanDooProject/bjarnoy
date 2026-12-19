@@ -507,7 +507,7 @@ const openRequests = computed(() =>
         />
 
         <p v-if="keys.length === 0" class="muted">{{ $t('adminApiKeys.keys.empty') }}</p>
-        <table v-else class="table">
+        <table v-else class="admin-table">
           <thead>
             <tr>
               <th>{{ $t('adminApiKeys.keys.columns.name') }}</th>
@@ -528,7 +528,7 @@ const openRequests = computed(() =>
             <tr
               v-for="key in keys"
               :key="key.id"
-              :class="{ highlight: isKeyHighlighted(key) }"
+              :class="{ 'is-selected': isKeyHighlighted(key) }"
               :data-highlighted="isKeyHighlighted(key) ? 'true' : 'false'"
               :data-testid="`key-${key.id}`"
             >
@@ -556,8 +556,8 @@ const openRequests = computed(() =>
               <td>{{ key.lastUsedAt ? d(new Date(key.lastUsedAt), 'long') : $t('adminApiKeys.keys.neverUsed') }}</td>
               <td class="summary">{{ featureSummary(key.features) }}</td>
               <td class="summary">{{ worldSummary(key) }}</td>
-              <td class="actions">
-                <template v-if="key.status !== 'Revoked'">
+              <td>
+                <div v-if="key.status !== 'Revoked'" class="cell-controls">
                   <button type="button" :data-testid="`edit-${key.id}`" @click="openEdit(key)">
                     {{ $t('adminApiKeys.keys.edit') }}
                   </button>
@@ -567,7 +567,7 @@ const openRequests = computed(() =>
                   <button type="button" class="danger" :data-testid="`revoke-${key.id}`" @click="revoke(key)">
                     {{ $t('adminApiKeys.keys.revoke') }}
                   </button>
-                </template>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -653,25 +653,10 @@ section {
   gap: 6px;
   font-size: 14px;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
-  vertical-align: middle;
-}
 .summary {
   max-width: 260px;
   overflow-wrap: anywhere;
   font-size: 12px;
-}
-.table tr.highlight td {
-  background: color-mix(in srgb, var(--gold) 18%, transparent);
 }
 .status.revoked,
 .status.expired {
