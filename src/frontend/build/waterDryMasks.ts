@@ -70,7 +70,8 @@ let baseCanvases: Promise<Map<string, { canvas: Uint8Array; trim: SourceRect }>>
 
 async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; trim: SourceRect }>> {
   const result = new Map<string, { canvas: Uint8Array; trim: SourceRect }>();
-  const pages = readdirSync(ATLAS_DIR).filter((f) => f.endsWith('.json') && !f.includes('showcase'));
+  // Page manifests only (`<category>-<N>.json`), not `atlas-index.json`.
+  const pages = readdirSync(ATLAS_DIR).filter((f) => /^.+-\d+\.json$/.test(f) && !f.includes('showcase'));
   for (const jsonName of pages) {
     const manifest = JSON.parse(readFileSync(join(ATLAS_DIR, jsonName), 'utf8')) as Manifest;
     const tile = manifest.meta?.bjarnoy?.tile;
