@@ -9,7 +9,9 @@
 //   a tree in front of the squad covers all of it, as it covers any other part of the hex behind it.
 import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { neighbors, type AxialCoord } from '../hex/coords';
-import { loadAtlasCategory } from './atlas';
+import { loadAtlasCategory, type LoadedAtlas } from './atlas';
+import type { ClipTiming } from './clipPlayback';
+import { createAnimLoader } from './textures';
 import { plainFrameName } from './unitFigures';
 import { isoGridPosition, isoTopPoints } from '../hex/geometry';
 import {
@@ -74,6 +76,47 @@ export async function loadUnitFigureAtlas(): Promise<UnitFigureAtlas> {
       return texture && box ? { texture, meta: unitFrameMeta(box) } : undefined;
     },
   };
+}
+
+/** One unit's walk clip: the standing squad's rest image (shadow on the catcher) and the figures-only frames drawn over it. */
+export interface UnitWalkClip {
+  rest: Texture;
+  frames: Texture[];
+  timing: ClipTiming;
+}
+
+/**
+ * The walk clips of the `units-anim` pages in `atlas`, keyed by their static sprite's name (the `units` frame `unitFrameName` builds).
+ * A clip that is not an overlay, or whose rest image or any frame is not in `atlas`, is left out: the army draws its static sprite.
+ */
+export function unitWalkClipsOf(atlas: LoadedAtlas): Map<string, UnitWalkClip> {
+  const out = new Map<string, UnitWalkClip>();
+  for (const [key, clip] of Object.entries(atlas.clips)) {
+    if (!clip.overlay || !clip.rest || clip.frames.length === 0) continue;
+    const rest = atlas.textures[clip.rest];
+    const frames = clip.frames.map((name) => atlas.textures[name]);
+    if (!rest || frames.some((frame) => !frame)) continue;
+    out.set(key, {
+      rest,
+      frames: frames as Texture[],
+      timing: { frameCount: frames.length, fps: clip.fps, playback: clip.playback, pause: clip.pause },
+    });
+  }
+  return out;
+}
+
+const unitWalkLoader = createAnimLoader<undefined, Map<string, UnitWalkClip>>(
+  'units-anim',
+  () => Promise.resolve(undefined),
+  (_statics, atlas) => unitWalkClipsOf(atlas),
+);
+
+/**
+ * Loads the `units-anim` pages of `units` (`animUnit(family, camera)`) and hands out every walk clip loaded so far. A unit with no
+ * clip there has none in the result: its army keeps drawing the static sprite.
+ */
+export function requestUnitWalkClips(units: Iterable<string>, onClips: (clips: ReadonlyMap<string, UnitWalkClip>) => void): Promise<void> {
+  return unitWalkLoader.request(units, onClips);
 }
 
 /** The sprites drawing one hex: its top, an animation's overlay sprites over the top (bottom to top), and its ground. */

@@ -392,7 +392,7 @@ export interface LoadedAtlas {
   textures: Record<string, Texture>;
   /** Every frame's `family`/`layer`, keyed the same way — lost by `Spritesheet.parse()`, so kept alongside it. */
   frameMeta: Record<string, AtlasFrameMeta>;
-  /** Every animated clip this category's pages carry, keyed by clip name. Empty outside `buildings-anim`. */
+  /** Every animated clip this category's pages carry, keyed by clip name. Empty outside the animation categories (`buildings-anim`, `units-anim`, ...). */
   clips: Record<string, AtlasClip>;
 }
 

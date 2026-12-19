@@ -73,9 +73,9 @@ import { buildingName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
 import { settlementBadgeSuffix } from './settlementBadge';
 import { loadMarkerIcons, type MarkerIconName, type MarkerIcons } from './markerIcons';
-import { armyFigures, figureCamera, partOffset, unitFrameName } from './unitFigures';
+import { SLOT_PHASE, armyFigures, figureCamera, partOffset, unitFrameName } from './unitFigures';
 import { groupMeta, legBlend, type UnitFigureMeta } from './troopGrey';
-import { TroopFigureLayer, loadUnitFigureAtlas, type TroopFigureDraw, type UnitFigureAtlas } from './troopFigureLayer';
+import { TroopFigureLayer, loadUnitFigureAtlas, requestUnitWalkClips, type TroopFigureDraw, type UnitFigureAtlas, type UnitWalkClip } from './troopFigureLayer';
 import { FogField } from './fog/FogField';
 import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type ArmyVisionSource } from './fog/FogMaskLayer';
 import { FOG_DESATURATE_DEFAULTS, FogDesaturateFilter, fogFilterArea } from './fog/FogDesaturateFilter';
@@ -153,6 +153,7 @@ import {
   actionStart,
   advanceActionFrame,
   advanceClipFrame,
+  clipFrameIndex,
   clipTimingOf,
   phasedStart,
   sharedClockPlayback,
@@ -2853,6 +2854,12 @@ export class HexMapRenderer {
   private simpleTroops = false;
   private unitAtlas: UnitFigureAtlas | null = null;
   private unitAtlasRequested = false;
+  /** The walk clips loaded so far (`units-anim`), keyed by their static sprite's name. A sprite with none stays standing. */
+  private unitWalkClips: ReadonlyMap<string, UnitWalkClip> = new Map();
+  /** The `animUnit`s whose walk clips were asked for already. */
+  private unitWalkRequested = new Set<string>();
+  /** The `animUnit`s a marching army drew static this frame for lack of a clip: requested once the army loop ends. */
+  private unitWalkWanted = new Set<string>();
   // Issue #93/#94: the SVG marker icon set (see markerIcons.ts), drawn as
   // pooled Sprites parented to markerLayer — `Graphics` is a `Container`, so
   // they pan/zoom and fade with the rest of the marker chrome for free.
@@ -8067,7 +8074,7 @@ export class HexMapRenderer {
    * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. A squad of its one land
    * unit type, or one figure of each of its three biggest stacks in a triangle (`armyFigures`), facing its direction of march; only the
    * selected army's biggest stack carries the banner bearer. A ring on the ground in the owner colour marks whose it is, dashed while
-   * it marches.
+   * it marches. A marching army plays its units' walk clip (`units-anim`), a standing one shows the standing sprite.
    * On a building hex the army stands at the front spot, on a building or forest hex that hex's top and ground go grey round it
    * (troopGrey.ts); on the march both blend from one end of the leg to the other.
    */
@@ -8078,12 +8085,37 @@ export class HexMapRenderer {
     const atlas = this.unitFigureAtlas();
     if (!atlas) return null;
     const camera = figureCamera(point.heading, TILE_W, TILE_H);
-    const figures: { texture: Texture; meta: UnitFigureMeta; dx: number; dy: number }[] = [];
+    const marching = point.heading !== null;
+    const statics: { texture: Texture; meta: UnitFigureMeta; dx: number; dy: number }[] = [];
+    const walking: (UnitWalkClip | null)[] = [];
     for (const part of parts) {
-      const frame = atlas.frame(unitFrameName(part.family, camera, part.tier, army.selected && part.leader));
+      const name = unitFrameName(part.family, camera, part.tier, army.selected && part.leader);
+      const frame = atlas.frame(name);
       if (!frame) return null;
-      figures.push({ ...frame, ...partOffset(frame.meta, part.slot) });
+      statics.push({ ...frame, ...partOffset(frame.meta, part.slot) });
+      const clip = marching ? this.unitWalkClips.get(name) : undefined;
+      walking.push(clip ?? null);
+      if (marching && !clip) {
+        const unit = animUnit(part.family, camera);
+        if (!this.unitWalkRequested.has(unit)) this.unitWalkWanted.add(unit);
+      }
     }
+    // Walking parts' rest images (the shadows) go under every figure, then each part's figure back to front.
+    const figures: { texture: Texture; dx: number; dy: number }[] = [];
+    parts.forEach((_part, i) => {
+      const clip = walking[i];
+      if (clip) figures.push({ texture: clip.rest, dx: statics[i]!.dx, dy: statics[i]!.dy });
+    });
+    parts.forEach((part, i) => {
+      const clip = walking[i];
+      if (!clip) {
+        figures.push({ texture: statics[i]!.texture, dx: statics[i]!.dx, dy: statics[i]!.dy });
+        return;
+      }
+      const phase = part.slot ? SLOT_PHASE[part.slot] : 0;
+      const index = (clipFrameIndex(clip.timing, this.animClockMs) + phase) % clip.timing.frameCount;
+      figures.push({ texture: clip.frames[index]!, dx: statics[i]!.dx, dy: statics[i]!.dy });
+    });
     const from = point.hexes[0]!;
     const to = point.hexes[point.hexes.length - 1]!;
     const blend = legBlend(this.troopGroundAt(from), this.troopGroundAt(to), point.t);
@@ -8092,11 +8124,11 @@ export class HexMapRenderer {
       x: point.x,
       y: point.y + (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W,
       figures,
-      meta: groupMeta(figures),
+      meta: groupMeta(statics),
       alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,
       grey: blend.grey,
       hex: point.t >= 0.5 ? to : from,
-      ring: { color: armyOwnerColor(army), dashed: point.heading !== null },
+      ring: { color: armyOwnerColor(army), dashed: marching },
     };
   }
 
@@ -8152,6 +8184,22 @@ export class HexMapRenderer {
       );
     }
     return this.unitAtlas;
+  }
+
+  /** Asks for the walk clips of the units `troopFigureOf` found none for this frame; a failed load is asked for again by a later frame. */
+  private requestWantedUnitWalkClips() {
+    if (this.unitWalkWanted.size === 0) return;
+    const units = [...this.unitWalkWanted];
+    this.unitWalkWanted.clear();
+    for (const unit of units) this.unitWalkRequested.add(unit);
+    requestUnitWalkClips(units, (clips) => {
+      if (this.destroyed) return;
+      this.unitWalkClips = clips;
+      this.renderRequested = true;
+    }).catch((err) => {
+      console.warn('HexMapRenderer: the unit walk clips failed to load', err);
+      for (const unit of units) this.unitWalkRequested.delete(unit);
+    });
   }
 
   /** "Simple troops" (Settings → Graphics, simpleTroopsPreference.ts): armies as the flag and ship markers instead of figures. */
@@ -8525,6 +8573,7 @@ export class HexMapRenderer {
         }
       }
     }
+    this.requestWantedUnitWalkClips();
 
     // The fade first: the grey copy of a hex's top under a squad takes that top's alpha.
     this.syncTroopTopFades(fadedTops);

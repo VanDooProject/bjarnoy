@@ -50,6 +50,12 @@ export const MIXED_SLOTS = {
 
 export type MixedSlot = keyof typeof MIXED_SLOTS;
 
+/**
+ * How many frames of the shared walk clock a mixed army's figure is ahead, so its three figures do not stride in step. A squad's
+ * own figures already differ in phase inside the clip, so a single-type army plays it as it is.
+ */
+export const SLOT_PHASE: Readonly<Record<MixedSlot, number>> = { centre: 0, left: 3, right: 5 };
+
 export interface ArmyFigurePart {
   /** The figure art (`UNIT_FIGURE_FAMILY` value). */
   family: string;
