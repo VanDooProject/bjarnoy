@@ -1,17 +1,30 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container, Sprite, Texture } from 'pixi.js';
 import { HexMapRenderer, type ArmyOverlayMarker } from './HexMapRenderer';
 import { WorldModel } from './WorldModel';
 import type { Tile } from './types';
 import { coordKey, type AxialCoord } from '../hex/coords';
-import type { TroopFigureDraw, UnitFigureAtlas } from './troopFigureLayer';
+import { requestUnitWalkClips, type TroopFigureDraw, type UnitFigureAtlas, type UnitWalkClip } from './troopFigureLayer';
 import { GUILD_REALM_COLOR, OWN_REALM_COLOR } from './realmColours';
+
+vi.mock('./troopFigureLayer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./troopFigureLayer')>()),
+  requestUnitWalkClips: vi.fn(),
+}));
+const requestWalk = vi.mocked(requestUnitWalkClips);
 
 /** The renderer's own path from an army to the figures it draws, and the top cache they are drawn in. */
 interface Internals {
   unitAtlas: UnitFigureAtlas | null;
   unitAtlasRequested: boolean;
+  unitWalkClips: ReadonlyMap<string, UnitWalkClip>;
+  unitWalkRequested: Set<string>;
+  unitWalkWanted: Set<string>;
+  troopsWalkingNow: boolean;
+  requestWantedUnitWalkClips(): void;
+  retryFailedUnitWalkClips(): void;
+  animClockMs: number;
   options: { mode: 'world' | 'settlement' };
   troops: { groundGrey: Container };
   bogEdgeLayer: Container;
@@ -69,7 +82,159 @@ const army = (stacks: { unit: string; count: number }[], extra: Partial<ArmyOver
 
 const standing = { x: 0, y: 0, interpolated: false, heading: null, hexes: [{ q: 0, r: 0 }], t: 0 };
 
+const marchingE = { ...standing, interpolated: true, heading: { x: 1, y: 0 }, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], t: 0 };
+
+/** Names of the walk clips' textures: what the walk tests compare, since two textures alike in every field are deep-equal. */
+const textureNames = new Map<Texture, string>();
+const named = (name: string) => {
+  const texture = new Texture();
+  textureNames.set(texture, name);
+  return texture;
+};
+/** What a draw's figures show: a walk texture's name, or `static` for the stub atlas's standing sprite. */
+const shown = (draw: TroopFigureDraw | null) =>
+  draw?.figures.map((f) => textureNames.get(f.texture) ?? (f.texture === Texture.EMPTY ? 'static' : '?'));
+
+/** A walk clip of 8 frames at the thrall's 6 fps loop, its textures named `<name>:rest` and `<name>:f<i>`. */
+function walkClip(name: string): UnitWalkClip {
+  return {
+    rest: named(`${name}:rest`),
+    frames: Array.from({ length: 8 }, (_, i) => named(`${name}:f${i}`)),
+    timing: { frameCount: 8, fps: 6, playback: 'loop', pause: 0 },
+  };
+}
+
 describe('HexMapRenderer troop figures', () => {
+  describe('walk clips', () => {
+    const squad = [{ unit: 'spearman', count: 60 }];
+    const squadName = 'spearman_E_level002_variant000';
+
+    beforeEach(() => {
+      requestWalk.mockReset();
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** One overlay frame's part of the walk: the army's figures, then the request for the clips it lacked. */
+    const frame = (renderer: Internals) => {
+      const draw = renderer.troopFigureOf(army(squad), marchingE);
+      renderer.requestWantedUnitWalkClips();
+      return draw;
+    };
+
+    it('draws a standing army as its static sprite only, even when a clip exists', () => {
+      const { renderer } = setup();
+      renderer.unitWalkClips = new Map([[squadName, walkClip('spearman')]]);
+      expect(shown(renderer.troopFigureOf(army(squad), standing))).toEqual(['static']);
+      expect(renderer.unitWalkWanted.size).toBe(0);
+    });
+
+    it('draws a marching army as the rest image and the frame its clock is on', () => {
+      const { renderer } = setup();
+      renderer.unitWalkClips = new Map([[squadName, walkClip('spearman')]]);
+      renderer.animClockMs = (1000 / 6) * 3;
+      const draw = renderer.troopFigureOf(army(squad), marchingE);
+      expect(shown(draw)).toEqual(['spearman:rest', 'spearman:f3']);
+      expect(renderer.troopsWalkingNow).toBe(true);
+      expect(draw?.meta).toEqual(renderer.troopFigureOf(army(squad), standing)?.meta);
+      expect(renderer.unitWalkWanted.size).toBe(0);
+    });
+
+    it('asks for a missing clip once over several frames, and walks once it is loaded', () => {
+      const { renderer } = setup();
+      let handOut: ((clips: ReadonlyMap<string, UnitWalkClip>) => void) | undefined;
+      requestWalk.mockImplementation((_units, onClips) => {
+        handOut = onClips;
+        return new Promise(() => {});
+      });
+      expect(shown(frame(renderer))).toEqual(['static']);
+      expect(renderer.troopsWalkingNow).toBe(false);
+      frame(renderer);
+      frame(renderer);
+      expect(requestWalk).toHaveBeenCalledTimes(1);
+      expect([...requestWalk.mock.calls[0]![0]]).toEqual(['spearman/E']);
+      handOut!(new Map([[squadName, walkClip('spearman')]]));
+      expect(shown(frame(renderer))).toEqual(['spearman:rest', 'spearman:f0']);
+      expect(requestWalk).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask again when the load hands out no clip for the unit (no units-anim pages yet)', async () => {
+      const { renderer } = setup();
+      requestWalk.mockResolvedValue(undefined);
+      frame(renderer);
+      await Promise.resolve();
+      frame(renderer);
+      expect(requestWalk).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns once when the load fails and asks again after the next terrain rebuild', async () => {
+      const { renderer } = setup();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      requestWalk.mockRejectedValue(new Error('page 404'));
+      frame(renderer);
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+      frame(renderer);
+      expect(requestWalk).toHaveBeenCalledTimes(1);
+      renderer.retryFailedUnitWalkClips();
+      frame(renderer);
+      expect(requestWalk).toHaveBeenCalledTimes(2);
+      expect([...requestWalk.mock.calls[1]![0]]).toEqual(['spearman/E']);
+    });
+
+    it('draws the static sprite of a marching army without a clip, and wants its unit once', () => {
+      const { renderer } = setup();
+      expect(shown(renderer.troopFigureOf(army(squad), marchingE))).toEqual(['static']);
+      expect([...renderer.unitWalkWanted]).toEqual(['spearman/E']);
+      renderer.unitWalkWanted.clear();
+      renderer.unitWalkRequested.add('spearman/E');
+      renderer.troopFigureOf(army(squad), marchingE);
+      expect(renderer.unitWalkWanted.size).toBe(0);
+    });
+
+    it('draws a mixed marching army with every rest under the figures and each slot out of step', () => {
+      const { renderer } = setup();
+      renderer.unitWalkClips = new Map([
+        ['catapult_E_level000_variant000', walkClip('catapult')],
+        ['spearman_E_level000_variant000', walkClip('spearman')],
+        ['bowman_E_level000_variant000', walkClip('bowman')],
+      ]);
+      renderer.animClockMs = (1000 / 6) * 4;
+      const draw = renderer.troopFigureOf(
+        army([
+          { unit: 'bowman', count: 20 },
+          { unit: 'spearman', count: 40 },
+          { unit: 'catapult', count: 3 },
+        ]),
+        marchingE,
+      );
+      // centre (catapult) on the clock's frame, left (spearman) 3 frames behind it, right (bowman) 5, all mod 8.
+      expect(shown(draw)).toEqual(['catapult:rest', 'spearman:rest', 'bowman:rest', 'catapult:f4', 'spearman:f1', 'bowman:f7']);
+      expect(draw?.figures.map((f) => [f.dx, f.dy])).toEqual([
+        [0, 0],
+        [-40, 6],
+        [40, 6],
+        [0, 0],
+        [-40, 6],
+        [40, 6],
+      ]);
+    });
+
+    it('walks the parts that have a clip and keeps the others standing', () => {
+      const { renderer } = setup();
+      renderer.unitWalkClips = new Map([['catapult_E_level000_variant000', walkClip('catapult')]]);
+      const draw = renderer.troopFigureOf(
+        army([
+          { unit: 'spearman', count: 40 },
+          { unit: 'catapult', count: 3 },
+        ]),
+        marchingE,
+      );
+      expect(shown(draw)).toEqual(['catapult:rest', 'catapult:f0', 'static']);
+      expect([...renderer.unitWalkWanted]).toEqual(['spearman/E']);
+    });
+  });
+
   it('shades the greyed grounds with the ground layer, right over the hex grounds', () => {
     const { renderer } = setup();
     expect(renderer.groundCache.nodes).toEqual([renderer.terrainBase.container, renderer.bogEdgeLayer, renderer.troops.groundGrey]);

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { TroopFigureLayer, type HexSprites, type TroopFigureDraw } from './troopFigureLayer';
+import { TroopFigureLayer, unitWalkClipsOf, type HexSprites, type TroopFigureDraw } from './troopFigureLayer';
+import type { AtlasClip, LoadedAtlas } from './atlas';
+import { createAnimLoader } from './textures';
 
 // jsdom has no 2D canvas; the grey circle's disc texture only needs one to be built.
 vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
@@ -148,5 +150,41 @@ describe('TroopFigureLayer', () => {
     layer.sync([], top, () => 0, hexSprites);
     expect(top.children).toHaveLength(0);
     expect(layer.groundGrey.children).toHaveLength(0);
+  });
+});
+
+describe('unitWalkClipsOf', () => {
+  const tex = (names: string[]) => Object.fromEntries(names.map((n) => [n, new Texture()]));
+  const clip = (over: Partial<AtlasClip> = {}) =>
+    ({ overlay: true, rest: 'a_rest', frames: ['a_f00', 'a_f01'], fps: 6, playback: 'loop', pause: 0, ...over }) as AtlasClip;
+  const atlas = (clips: Record<string, AtlasClip>, names: string[]): LoadedAtlas => ({ textures: tex(names), frameMeta: {}, clips });
+
+  it('keeps a complete overlay clip with its rest, frames and timing', () => {
+    const a = atlas({ a: clip() }, ['a_rest', 'a_f00', 'a_f01']);
+    const out = unitWalkClipsOf(a);
+    expect([...out.keys()]).toEqual(['a']);
+    const walk = out.get('a')!;
+    // By identity: two fresh textures are deep-equal.
+    expect(walk.rest).toBe(a.textures.a_rest);
+    expect(walk.frames).toHaveLength(2);
+    expect(walk.frames[0]).toBe(a.textures.a_f00);
+    expect(walk.frames[1]).toBe(a.textures.a_f01);
+    expect(walk.timing).toEqual({ frameCount: 2, fps: 6, playback: 'loop', pause: 0 });
+  });
+
+  it('leaves out a clip whose rest or a frame is missing, and one that is not an overlay', () => {
+    expect(unitWalkClipsOf(atlas({ a: clip() }, ['a_f00', 'a_f01'])).size).toBe(0);
+    expect(unitWalkClipsOf(atlas({ a: clip() }, ['a_rest', 'a_f00'])).size).toBe(0);
+    expect(unitWalkClipsOf(atlas({ a: clip({ overlay: false }) }, ['a_rest', 'a_f00', 'a_f01'])).size).toBe(0);
+    expect(unitWalkClipsOf(atlas({ a: clip({ frames: [] }) }, ['a_rest'])).size).toBe(0);
+  });
+});
+
+describe('walk clip loading', () => {
+  it('resolves without handing anything out when the category has no pages (art without walk clips yet)', async () => {
+    const onResult = vi.fn();
+    const loader = createAnimLoader('no-such-anim', () => Promise.resolve(undefined), (_statics, a) => unitWalkClipsOf(a));
+    await expect(loader.request(['thrall/E'], onResult)).resolves.toBeUndefined();
+    expect(onResult).not.toHaveBeenCalled();
   });
 });
