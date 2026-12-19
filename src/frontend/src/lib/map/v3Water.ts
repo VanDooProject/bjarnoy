@@ -48,7 +48,7 @@ export function generateV3Water(
   const springs = peakSprings(isl, beach, bog, planned, params);
   const rivers = graphRivers(isl, beach, bog, lakes, springs, params);
   const raw: V3Raw = { island: isl, bog: rivers.bog, lakes, rivers };
-  return { ...convertV3(raw, plan.springs), raw };
+  return { ...convertV3(raw, plan.springs, params), raw };
 }
 
 const opp = (d: number) => (d + 3) % 6;
@@ -64,7 +64,7 @@ function shapeOf(ins: number[], out: number): RiverTileShape {
 }
 
 /** Converts the generator's result into the river and bog tiles the renderers and the API know. */
-export function convertV3(raw: V3Raw, springSlots: readonly PeakSpring[]): Pick<V3Water, 'rivers' | 'bogs' | 'springLooks'> {
+export function convertV3(raw: V3Raw, springSlots: readonly PeakSpring[], params: V3Params = V3_PARAMS): Pick<V3Water, 'rivers' | 'bogs' | 'springLooks'> {
   const { island: isl, bog, rivers: net } = raw;
   const coord = (i: number): AxialCoord => ({ q: isl.tiles[i]!.q, r: isl.tiles[i]!.r });
   const nb = (i: number, d: number) => isl.nb[i * 6 + d]!;
@@ -130,6 +130,41 @@ export function convertV3(raw: V3Raw, springSlots: readonly PeakSpring[]): Pick<
     const shapeAt = (x: number) => shapeOf(ins.get(x) ?? [], outOf(x));
     const pick = chain.find((x) => x !== c && x !== chain[chain.length - 1] && shapeAt(x) === 'straight');
     widenAt.add(pick ?? c);
+  }
+
+  // a stream also widens by length: on the first Straight tile at or after `streamWidenShare` of its run's length (the run ends at a
+  // join, a creek, the sea or an earlier widening) that is no gorge, no mountain and not beside a mountain, and has no gorge below
+  // it on the run (gorge art is stream only); mountain flanks below the widening are fine
+  const mountainy = (t: number) => {
+    if (isl.gorges.has(t) || isl.terrain[t] === 'mountain') return true;
+    for (let d = 0; d < 6; d++) {
+      const j = nb(t, d);
+      if (j >= 0 && isl.terrain[j] === 'mountain') return true;
+    }
+    return false;
+  };
+  for (const spring of tilesOf) {
+    if ((ins.get(spring) ?? []).length !== 0) continue;
+    const run: number[] = [];
+    let t = spring;
+    for (let guard = 0; guard < isl.tiles.length; guard++) {
+      if (run.length > 0 && (widenAt.has(t) || bogIn.has(t) || (ins.get(t) ?? []).length >= 2)) break;
+      run.push(t);
+      const nx = net.riverNext.get(t);
+      if (nx === undefined || nx < 0 || !isRiverTile(nx)) break;
+      t = nx;
+    }
+    let lastGorge = -1;
+    run.forEach((x, k) => {
+      if (isl.gorges.has(x)) lastGorge = k;
+    });
+    const target = Math.ceil(params.streamWidenShare * run.length);
+    for (let k = Math.max(target, lastGorge + 1); k < run.length; k++) {
+      if (!mountainy(run[k]!) && shapeOf(ins.get(run[k]!) ?? [], outOf(run[k]!)) === 'straight') {
+        widenAt.add(run[k]!);
+        break;
+      }
+    }
   }
 
   // widths in flow order: a spring is a stream; two streams meeting widen at the Y; a stream joining a river is the river-stream Y

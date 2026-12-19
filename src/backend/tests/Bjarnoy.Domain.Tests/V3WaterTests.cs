@@ -27,7 +27,7 @@ public class V3WaterTests
         public Terrain TerrainAt(HexCoord c) => Land.GetValueOrDefault(c, Terrain.Sea);
     }
 
-    private static Run Generate(Scenario s)
+    private static Run Generate(Scenario s, V3Params? p = null)
     {
         var tiles = s.Tiles.Select(t => new HexCoord(t[0].GetInt32(), t[1].GetInt32())).ToList();
         var land = new Dictionary<HexCoord, Terrain>();
@@ -44,7 +44,7 @@ public class V3WaterTests
             r[6].GetInt32(),
             Enum.Parse<PeakSpringTier>(r[7].GetString()!, ignoreCase: true))).ToList();
         var gorges = s.Gorges.Select(g => new PeakGorge(new HexCoord(g[0], g[1]), g[2], g[3])).ToList();
-        var water = V3Water.Generate(tiles, c => land.GetValueOrDefault(c, Terrain.Sea), springs, gorges, s.Seed);
+        var water = V3Water.Generate(tiles, c => land.GetValueOrDefault(c, Terrain.Sea), springs, gorges, s.Seed, p ?? V3Params.Default);
         return new Run(s, water, land);
     }
 
@@ -222,6 +222,90 @@ public class V3WaterTests
             Assert.True(kind is not null, $"{scenario.Name}: confluence {t.Coord} is not drawable.");
             Assert.Equal(IsRiver(a) != IsRiver(b), t.Width == RiverWidth.RiverStream);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void A_stream_widens_on_a_qualifying_straight_tile_at_StreamWidenShare_of_its_run_unless_no_tile_qualifies(Scenario scenario)
+    {
+        var run = Generate(scenario);
+        var off = Generate(scenario, V3Params.Default with { StreamWidenShare = 2 });
+        var gorges = scenario.Gorges.Select(g => new HexCoord(g[0], g[1])).ToHashSet();
+        bool BesideMountain(HexCoord c)
+        {
+            if (run.TerrainAt(c) == Terrain.Mountain)
+            {
+                return true;
+            }
+
+            for (var d = 0; d < 6; d++)
+            {
+                if (run.TerrainAt(c + HexCoord.Directions[d]) == Terrain.Mountain)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        List<RiverTile> StreamRun(V3WaterResult water, RiverTile spring)
+        {
+            var rivers = water.Rivers.ToDictionary(t => t.Coord);
+            var tiles = new List<RiverTile>();
+            var cur = spring;
+            while (cur.Width == RiverWidth.Stream)
+            {
+                tiles.Add(cur);
+                if (cur.OutDirection is not { } o || !rivers.TryGetValue(cur.Coord + HexCoord.Directions[(int)o], out var next))
+                {
+                    break;
+                }
+
+                cur = next;
+            }
+
+            return tiles;
+        }
+
+        var springs = run.Water.Rivers.Where(t => t.Shape == RiverTileShape.Spring).ToList();
+        Assert.NotEmpty(springs);
+        foreach (var spring in springs)
+        {
+            // the run as it is without the share rule: where it ends is where the other widenings put it
+            var full = StreamRun(off.Water, off.Water.Rivers.Single(t => t.Coord == spring.Coord));
+            var target = (int)Math.Ceiling(V3Params.Default.StreamWidenShare * full.Count);
+            var lastGorge = -1;
+            for (var k = 0; k < full.Count; k++)
+            {
+                if (gorges.Contains(full[k].Coord))
+                {
+                    lastGorge = k;
+                }
+            }
+
+            var tiles = StreamRun(run.Water, spring);
+            for (var k = Math.Max(target, lastGorge + 1); k < tiles.Count; k++)
+            {
+                Assert.False(tiles[k].Shape == RiverTileShape.Straight && !BesideMountain(tiles[k].Coord),
+                    $"{scenario.Name}: stream tile #{k} {tiles[k].Coord} should have widened.");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void The_length_rule_never_makes_more_streams(Scenario scenario)
+    {
+        int Streams(V3Params p) => Generate(scenario, p).Water.Rivers.Count(t => t.Width == RiverWidth.Stream);
+        Assert.True(Streams(V3Params.Default) <= Streams(V3Params.Default with { StreamWidenShare = 2 }));
+    }
+
+    [Fact]
+    public void The_length_rule_turns_stream_tiles_into_river_width_on_the_fixture_islands()
+    {
+        int Streams(V3Params p) => Scenarios.Sum(s => Generate(s, p).Water.Rivers.Count(t => t.Width == RiverWidth.Stream));
+        Assert.True(Streams(V3Params.Default) < Streams(V3Params.Default with { StreamWidenShare = 2 }));
     }
 
     [Theory]

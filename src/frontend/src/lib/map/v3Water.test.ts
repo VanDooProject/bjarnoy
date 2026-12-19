@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { coordKey } from '../hex/coords';
 import { checkBogRules } from './bogRules';
 import { confluenceKindWithWidths, TILE_ORIENTATIONS, type RiverTile, type TileOrientation } from './types';
+import { V3_PARAMS } from './v3Island';
 import { generateV3Water } from './v3Water';
 import { v3Input, v3Scenarios, type V3Scenario } from './v3WaterFixture';
 
@@ -106,10 +107,69 @@ describe.each(v3Scenarios)('V3 water on $name', (scenario: V3Scenario) => {
     }
   });
 
+  /** A stream run of the island: the stream-width tiles from a spring on (the spring is tile 0). */
+  function streamRunsOf(water: ReturnType<typeof generateV3Water>) {
+    const byKey = new Map<string, RiverTile>(water.rivers.map((t) => [coordKey(t), t]));
+    return new Map(
+      water.rivers
+        .filter((t) => t.shape === 'spring')
+        .map((spring) => {
+          const tiles: RiverTile[] = [];
+          let cur: RiverTile | undefined = spring;
+          while (cur && cur.width === 'stream') {
+            tiles.push(cur);
+            cur = cur.outDirection ? byKey.get(coordKey(step(cur.q, cur.r, idx(cur.outDirection)))) : undefined;
+          }
+          return [coordKey(spring), tiles] as const;
+        }),
+    );
+  }
+
+  function generateWith(s: V3Scenario, streamWidenShare: number) {
+    const input = v3Input(s);
+    return { input, water: generateV3Water(input.tiles, input.terrainOf, input.plan, input.seed, { ...V3_PARAMS, streamWidenShare }) };
+  }
+
+  it('widens a stream on a qualifying straight tile at streamWidenShare of its run, with no gorge below it and not beside a mountain', () => {
+    const { input, water } = generateWith(scenario, V3_PARAMS.streamWidenShare);
+    const off = streamRunsOf(generateWith(scenario, 2).water);
+    const gorges = new Set(scenario.gorges.map((g) => `${g[0]},${g[1]}`));
+    const beside = (t: { q: number; r: number }) =>
+      input.terrainOf(t) === 'mountain' || [0, 1, 2, 3, 4, 5].some((d) => input.terrainOf(step(t.q, t.r, d)) === 'mountain');
+    const runs = streamRunsOf(water);
+    expect(runs.size).toBeGreaterThan(0);
+    for (const [spring, tiles] of runs) {
+      const full = off.get(spring)!;
+      const target = Math.ceil(V3_PARAMS.streamWidenShare * full.length);
+      const lastGorge = full.reduce((last, t, k) => (gorges.has(coordKey(t)) ? k : last), -1);
+      for (let k = Math.max(target, lastGorge + 1); k < tiles.length; k++) {
+        const t = tiles[k]!;
+        expect(t.shape === 'straight' && !beside(t), `stream tile #${k} (${t.q},${t.r}) should have widened`).toBe(false);
+      }
+    }
+  });
+
+  it('never makes more streams with the length rule than without it', () => {
+    const streams = (share: number) => generateWith(scenario, share).water.rivers.filter((t) => t.width === 'stream').length;
+    expect(streams(V3_PARAMS.streamWidenShare)).toBeLessThanOrEqual(streams(2));
+  });
+
   it('is deterministic', () => {
     const first = run(scenario).water;
     const second = run(scenario).water;
     expect(second.rivers).toEqual(first.rivers);
     expect(second.bogs).toEqual(first.bogs);
+  });
+});
+
+describe('V3 stream widening by length', () => {
+  it('turns stream tiles into river width on the fixture islands', () => {
+    const streams = (share: number) =>
+      v3Scenarios.reduce((sum, s) => {
+        const input = v3Input(s);
+        const water = generateV3Water(input.tiles, input.terrainOf, input.plan, input.seed, { ...V3_PARAMS, streamWidenShare: share });
+        return sum + water.rivers.filter((t) => t.width === 'stream').length;
+      }, 0);
+    expect(streams(V3_PARAMS.streamWidenShare)).toBeLessThan(streams(2));
   });
 });
