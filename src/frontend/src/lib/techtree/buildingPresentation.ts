@@ -23,7 +23,8 @@ const PREVIEW_LEVEL: Record<string, number> = {
   archeryrange: 2,
   harbour: 7,
   shipyard: 7,
-  greatstorehouse: 4,
+  // The stone-built store, the top of its ten art levels.
+  greatstorehouse: 9,
   barracks: 2,
   // Shares the fisherhut art family — see buildingArt.ts's
   // BUILDING_ART_FAMILIES.
