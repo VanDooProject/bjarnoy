@@ -3,6 +3,7 @@ import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { unitsInTrainingOrder } from '../lib/docs/unitGraph';
 import { useI18n } from 'vue-i18n';
+import type { UnitDefinitionResponse } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
 import DocsPageLink from '../components/docs/DocsPageLink.vue';
@@ -14,13 +15,20 @@ import { formatTrainingDuration } from '../lib/units/trainingEconomy';
 // The units page: one table of the land units, one of the ships, and how a fight is decided. Every figure is read from the
 // unit catalogue (`GET /api/v1/units`), in catalogue order; the fight rules are prose.
 
-const { n } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
+const { n, t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const units = useUnitCatalogueStore();
 onMounted(() => void units.load());
 
 const ordered = computed(() => unitsInTrainingOrder(units.definitions));
 const landUnits = computed(() => ordered.value.filter((u) => u.class !== 'ship'));
 const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
+
+// The volley column: the units that strike in it, the ones that lose a smaller share to it, and plain melee units.
+function volleyLabel(unit: UnitDefinitionResponse): string {
+  if (unit.ranged) return t('docs.units.land.volleyStrikes');
+  if (unit.volleyLossFactor < 1) return t('docs.units.land.volleyFactor', { factor: n(unit.volleyLossFactor) });
+  return t('docs.units.land.melee');
+}
 </script>
 
 <template>
@@ -40,7 +48,7 @@ const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
               <th scope="col">{{ $t('docs.units.land.cols.food') }}</th>
               <th scope="col">{{ $t('docs.units.land.cols.upkeep') }}</th>
               <th scope="col">{{ $t('docs.units.land.cols.slots') }}</th>
-              <th scope="col">{{ $t('docs.units.land.cols.ranged') }}</th>
+              <th scope="col">{{ $t('docs.units.land.cols.volley') }}</th>
               <th scope="col">{{ $t('docs.units.land.cols.cost') }}</th>
               <th scope="col">{{ $t('docs.units.land.cols.time') }}</th>
             </tr>
@@ -56,7 +64,7 @@ const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
               <td data-col="food" class="value">{{ n(unit.foodCarryCapacity) }}</td>
               <td data-col="upkeep" class="value">{{ n(unit.upkeepPerHour) }}</td>
               <td data-col="slots" class="value">{{ n(unit.cargoSlots) }}</td>
-              <td data-col="ranged" class="value">{{ unit.ranged ? $t('docs.units.land.ranged') : $t('docs.units.land.melee') }}</td>
+              <td data-col="volley" class="value">{{ volleyLabel(unit) }}</td>
               <td data-col="cost" class="cost"><ResourceCost :cost="unit.trainingCost" :size="13" /></td>
               <td data-col="time" class="value">{{ formatTrainingDuration(unit.trainingSeconds, 1) }}</td>
             </tr>

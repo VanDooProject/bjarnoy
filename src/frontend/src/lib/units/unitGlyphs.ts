@@ -14,6 +14,8 @@ const SPEAR: UnitGlyph = { stroke: '<path d="M2 10 9 3M9 3l1.5-1.5M7.5 2.5 9.5 4
 
 export const UNIT_GLYPHS: Record<string, UnitGlyph> = {
   spearman: SPEAR,
+  // A round shield with an upright spear beside it.
+  shieldman: { stroke: '<circle cx="5" cy="7" r="3.5"/><path d="M9.5 11V1.5M8.4 3 9.5 1.5 10.6 3"/>', fill: '<circle cx="5" cy="7" r=".9"/>' },
   axeman: { stroke: '<path d="M3 10.5 8 3"/>', fill: '<path d="M7 2.5c1.8-.6 3 .4 3.3 2.2L8 4.5z"/>' },
   berserker: { stroke: '<path d="M2.5 10.5 8 3"/><path d="M9.5 10.5 4 3"/>', fill: '<path d="M7 2.5c1.8-.6 3 .4 3.3 2.2L8 4.5z"/>' },
   bowman: { stroke: '<path d="M3 1.5c4 1.5 4 7.5 0 9M3 1.5v9M3 6h7M8.5 4.5 10 6 8.5 7.5"/>' },
