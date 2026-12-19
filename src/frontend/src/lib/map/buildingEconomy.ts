@@ -171,7 +171,6 @@ function boostSourceFor(type: BuildingKind): 'sawmill' | 'cropmill' | 'hammersch
  * Mirrors `BuildingCatalogue.MaxLevelFor` (docs/design/economy.md §4):
  * Longhouse 30; resource producers and Storage House 25; military/civic
  * buildings and the mills 20; Great Storehouse 10; Tower 25; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
- * `hut` is demo-only (no backend entry) and gets the small-building ceiling.
  */
 export function maxLevelFor(type: BuildingKind): number {
   switch (type) {
@@ -201,7 +200,6 @@ export function maxLevelFor(type: BuildingKind): number {
     case 'hammerschmiede':
       return 20;
     case 'greatstorehouse':
-    case 'hut':
       return 10;
     case 'tower':
       return 25;
@@ -373,8 +371,6 @@ function buildingStatsWithoutMillBoost(
       return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(8, level) } };
     case 'farm':
       return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(12, level, millFactor) } };
-    case 'hut':
-      return { output: { kind: 'populationCapacity', amount: level * 5 } };
     case 'tower':
       return {
         output: { kind: 'visionRing', amount: towerVisibleRadius(level), explored: towerExploredRadius(level) },
@@ -576,12 +572,9 @@ export function producerEarlyDiscount(type: string, level: number): number {
 const line = (wood: number, stone: number, food: number): ResourceLine => ({ wood, stone, food, iron: 0 });
 
 // Base (level-1) resource cost per type, mirroring BuildingCatalogue.cs's
-// per-type builders. Buildings cost no iron. "hut" has no backend
-// catalogue entry — it's demo-only, see SettlementView.vue's build() doc
-// comment — so it's approximated at the Reindeer Herder cost.
+// per-type builders. Buildings cost no iron.
 const SHRINE_COST = line(475000, 505000, 150000);
 const BASE_COST: Record<BuildingKind, ResourceLine> = {
-  hut: line(52, 36, 7),
   reindeerherder: line(52, 36, 7),
   farm: line(57, 29, 9),
   pumpkinfarm: line(55, 33, 8),

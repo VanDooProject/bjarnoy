@@ -1469,7 +1469,7 @@ describe('WorldModel.placeGiant / canPlaceGiant', () => {
     // placeBuilding requires ownership — claim the hex directly rather than
     // growing the settlement's border out to reach it.
     model.getTile(buildOn.q, buildOn.r).ownerId = settlement.id;
-    expect(model.placeBuilding(settlement.id, buildOn, 'hut')).toBe(true);
+    expect(model.placeBuilding(settlement.id, buildOn, 'reindeerherder')).toBe(true);
 
     expect(model.canPlaceGiant(anchor)).toBe(false);
     expect(model.placeGiant(anchor, 'giantmountain')).toBe(false);
@@ -2010,7 +2010,7 @@ describe('WorldModel wasted-island reveal', () => {
     const settlement = model.foundSettlement('owner-1', 'Owner', 'Home', landfall);
 
     // A claimed, non-giant, non-longhouse hex next to home to build a hut on.
-    const buildAt = neighbors(settlement).find((n) => model.placeBuilding(settlement.id, n, 'hut'))!;
+    const buildAt = neighbors(settlement).find((n) => model.placeBuilding(settlement.id, n, 'reindeerherder'))!;
     expect(buildAt).toBeDefined();
 
     const giantAnchor = findValidGiantAnchor(model, landfall, 3, 40, (a) =>
@@ -2026,7 +2026,7 @@ describe('WorldModel wasted-island reveal', () => {
 
     // Building + ownership survive.
     const built = model.getTile(buildAt.q, buildAt.r);
-    expect(built.buildingType).toBe('hut');
+    expect(built.buildingType).toBe('reindeerherder');
     expect(built.ownerId).toBe(settlement.id);
     const home = model.getTile(settlement.q, settlement.r);
     expect(home.buildingType).toBe('longhouse');
@@ -2771,10 +2771,10 @@ describe('WorldModel Utgard walls and Jötun watchtowers', () => {
     model.setUtgardWalls([wall(onWall.q, onWall.r, 2), wall(onRubble.q, onRubble.r, 0)]);
     model.setJotunTowers([{ coord: onTower, orientation: 'SE', level: 2 }]);
 
-    expect(model.placeBuilding(settlement.id, onWall, 'hut')).toBe(false);
-    expect(model.placeBuilding(settlement.id, onRubble, 'hut')).toBe(false);
-    expect(model.placeBuilding(settlement.id, onTower, 'hut')).toBe(false);
-    expect(model.placeBuilding(settlement.id, elsewhere, 'hut')).toBe(true);
+    expect(model.placeBuilding(settlement.id, onWall, 'reindeerherder')).toBe(false);
+    expect(model.placeBuilding(settlement.id, onRubble, 'reindeerherder')).toBe(false);
+    expect(model.placeBuilding(settlement.id, onTower, 'reindeerherder')).toBe(false);
+    expect(model.placeBuilding(settlement.id, elsewhere, 'reindeerherder')).toBe(true);
   });
 });
 

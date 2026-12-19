@@ -145,8 +145,7 @@ export function useBuildRing(
   // Cost, build time and the longhouse gate all come from the building
   // catalogue store, which serves the backend's own numbers (GET
   // /api/v1/buildings, or its bundled snapshot in demo mode) — so the card
-  // can't drift from BuildingCatalogue.cs. "hut" is demo-only and has no
-  // catalogue entry, hence the client-side cost fallback and no time/lock.
+  // can't drift from BuildingCatalogue.cs.
 
   // A soil-bound building (Farm, Crop Mill: wheat; PumpkinFarm: pumpkin) is only offered on its island soil — mirrors
   // WorldModel.placeBuilding's own check, same "filter out of the category
