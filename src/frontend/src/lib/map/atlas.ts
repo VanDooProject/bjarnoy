@@ -24,6 +24,7 @@ import {
   atlasManifestVersion,
   discoveredCategories,
   discoveredPages,
+  loadAtlasManifestPages,
   loadAtlasManifests,
 } from './atlasManifests';
 
@@ -288,11 +289,18 @@ function scanPages(index: AtlasPageIndex, category: string): PageInput[] {
 }
 
 /**
- * The load unit of the animation atlases: one family in one orientation (`forest_taiga/SE`). A billboard clip (one clip for every
- * camera rotation, `orientation: "*"`) is the unit `family/*`; its pages belong to every unit of that family.
+ * The load unit of the animation atlases: one family in one orientation, optionally at one art level (`forest_taiga/SE`,
+ * `lumberjack_birch/E/4`). A unit without a level stands for every level of its family and orientation. A billboard clip (one
+ * clip for every camera rotation, `orientation: "*"`) is the unit `family/*`; its pages belong to every unit of that family.
  */
-export function animUnit(family: string, orientation: string): string {
-  return `${family}/${orientation}`;
+export function animUnit(family: string, orientation: string, level?: number): string {
+  return level === undefined ? `${family}/${orientation}` : `${family}/${orientation}/${level}`;
+}
+
+/** The parts of an `animUnit` string. */
+export function parseAnimUnit(unit: string): { family: string; orientation: string; level?: number } {
+  const [family, orientation, level] = unit.split('/');
+  return level === undefined ? { family, orientation } : { family, orientation, level: Number(level) };
 }
 
 /**
@@ -318,9 +326,13 @@ export function animUnitPagesIn(index: AtlasPageIndex, category: string): Map<st
   return out;
 }
 
-/** The pages a unit needs: its own entry, else (a unit with no clip of its own) its family's `family/*` entry, else none. */
+/**
+ * The pages a unit needs, from a manifest scan (`animUnitPagesIn`, which does not know levels - the level part of the unit is ignored): its own
+ * `family/orientation` entry, else (a unit with no clip of its own) its family's `family/*` entry, else none.
+ */
 export function pagesOfAnimUnit(units: ReadonlyMap<string, number[]>, unit: string): number[] {
-  return units.get(unit) ?? units.get(animUnit(unit.slice(0, unit.lastIndexOf('/')), '*')) ?? [];
+  const { family, orientation } = parseAnimUnit(unit);
+  return units.get(animUnit(family, orientation)) ?? units.get(animUnit(family, '*')) ?? [];
 }
 
 const animUnitPagesCache = new Map<string, Map<string, number[]>>();
@@ -650,7 +662,7 @@ function parsePage({ manifest, webpUrl }: PageInput): Promise<ParsedPage> {
  * Copies each alias's target texture (from its own category, loading it if
  * need be) into `textures`/`frameMeta`. See `loadPages`.
  */
-async function resolveAliases(
+export async function resolveAliases(
   aliases: Record<string, AtlasAliasEntry>,
   textures: Record<string, Texture>,
   frameMeta: Record<string, AtlasFrameMeta>,
@@ -839,9 +851,28 @@ export function loadAtlasCategory(
  * reuses it and `unloadAtlasCategory` releases it. Pages the category doesn't have are skipped.
  */
 export async function loadAtlasPages(category: string, pages: readonly number[]): Promise<LoadedAtlas> {
-  await loadAtlasManifests(category);
+  await loadAtlasManifestPages(category, pages);
   const wanted = new Set(pages);
   return loadPages(pagesFor(category).filter((p) => wanted.has(p.page)));
+}
+
+/**
+ * Frees the decoded GPU textures of the given pages of `category` (loaded via `loadAtlasPages`) and forgets them, so a later
+ * `loadAtlasPages` loads them again. The caller drops its own references (and every sprite showing them) first. Pages that are not
+ * loaded are skipped; never throws.
+ */
+export async function unloadAtlasPages(category: string, pages: readonly number[]): Promise<void> {
+  const wanted = new Set(pages);
+  const loaded = pagesFor(category).filter((p) => wanted.has(p.page) && pageCache.has(p.webpUrl));
+  if (loaded.length === 0) return;
+  await Promise.allSettled(loaded.map((p) => pageCache.get(p.webpUrl)));
+  const urls = loaded.map((p) => p.webpUrl);
+  for (const url of urls) pageCache.delete(url);
+  try {
+    await Assets.unload(urls);
+  } catch (err) {
+    console.warn(`atlas.ts: failed to unload pages of atlas category "${category}"`, err);
+  }
 }
 
 /**
