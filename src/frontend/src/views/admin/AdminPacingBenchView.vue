@@ -466,8 +466,8 @@ const how = computed(() => {
         <section class="card">
           <h2>{{ $t('adminPacingBench.milestones.title') }}</h2>
           <p class="note">{{ $t('adminPacingBench.milestones.note') }}</p>
-          <div class="table-scroll">
-            <table class="table" data-testid="bench-milestones">
+          <div class="admin-table-scroll">
+            <table class="admin-table" data-testid="bench-milestones">
               <thead>
                 <tr>
                   <th>{{ $t('adminPacingBench.milestones.profile') }}</th>
@@ -720,32 +720,20 @@ input.changed {
   color: var(--muted);
   max-width: 90ch;
 }
-.table-scroll {
-  overflow-x: auto;
-  max-width: 100%;
-}
-.table {
-  width: 100%;
-  border-collapse: collapse;
+.admin-table {
+  margin-bottom: 0;
   font-variant-numeric: tabular-nums;
 }
-.table th,
-.table td {
+.admin-table th,
+.admin-table td {
   padding: 6px 10px;
   text-align: right;
   white-space: nowrap;
-  border-bottom: 1px solid var(--panel-border);
-  font-size: 14px;
 }
-.table th:first-child {
+.admin-table th:first-child {
   text-align: left;
 }
-.table thead th {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.table tbody th {
+.admin-table tbody th {
   font-weight: 500;
 }
 .never,

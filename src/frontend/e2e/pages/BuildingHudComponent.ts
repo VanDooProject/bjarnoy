@@ -36,7 +36,7 @@ export class BuildingHudComponent {
 
   /** The marker over the building on this hex. */
   marker(hex: HexCoord): Locator {
-    return this.page.locator(`.hud-marker[data-coord="${hex.q},${hex.r}"]`);
+    return this.page.locator(`.hud-marker:not(.hud-marker--army)[data-coord="${hex.q},${hex.r}"]`);
   }
 
   /** The dial-only marker of the construction dial on this hex (a zero-size anchor like every marker). */

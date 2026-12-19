@@ -20,6 +20,14 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
     /// <summary>Longer than two periods of the 4 s poll that used to run, so one that still ran would show.</summary>
     private static readonly TimeSpan QuietWindow = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long the page has to reach one <see cref="QuietWindow"/> without a formerly polled read. The load does not end at a fixed
+    /// point: a busy main thread runs the first <c>resync</c>'s refetch, and the fog window's rerun behind it, seconds late, and the
+    /// second founding above makes the server send a <c>camps</c> event once its 30 s throttle window ends. Each is a short burst,
+    /// once; a poll never leaves a window this long free.
+    /// </summary>
+    private static readonly TimeSpan QuietDeadline = TimeSpan.FromSeconds(60);
+
     /// <summary>The reads the old live poll repeated every few seconds; a quiet page makes none of them again.</summary>
     private static readonly string[] FormerlyPolled = ["/armies", "/camps", "/settlements", "/fog-chunks", "/fog-overview"];
 
@@ -103,15 +111,16 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             }
         }
 
-        // The stream's first event refetches everything shown: wait until that burst has started (a read after the stream's open:
-        // the map page opens it once the renderer has framed the view, which can be after the page's own first reads) and is over
-        // (nothing new for 3 s).
+        // The stream's first event refetches everything shown: wait until that burst has started (a settlements or armies read after
+        // the stream's open, which only the `resync` makes: the map page opens the stream once the renderer has framed the view, which
+        // can be after the page's own first reads, and the fog window that camera asks for can be read before the `resync` lands).
+        string[] resyncReads = ["/settlements", "/armies"];
         bool BurstStarted()
         {
             lock (requests)
             {
                 var opened = requests.FindLastIndex(url => url.Contains($"/api/v1/worlds/{world.Id}/events", StringComparison.Ordinal));
-                return opened >= 0 && requests.Skip(opened + 1).Any(url => url.Contains("/api/v1/", StringComparison.Ordinal) && FormerlyPolled.Any(path => url.Contains(path, StringComparison.Ordinal)));
+                return opened >= 0 && requests.Skip(opened + 1).Any(url => url.Contains("/api/v1/", StringComparison.Ordinal) && resyncReads.Any(path => url.Contains(path, StringComparison.Ordinal)));
             }
         }
 
@@ -122,18 +131,26 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             await Task.Delay(100, cancellationToken);
         }
 
-        var afterLoad = Polled().Count;
-        for (var stable = 0; stable < 6; stable++)
+        // From then on the page goes quiet: one QuietWindow passes without any formerly polled read. Reads that come late but once (the
+        // burst's tail, a pushed event) only move the window's start; a poll would keep asking until the deadline.
+        var burstStart = Polled().Count;
+        var seen = burstStart;
+        var quietSince = DateTime.UtcNow;
+        var quietDeadline = DateTime.UtcNow + QuietDeadline;
+        while (DateTime.UtcNow - quietSince < QuietWindow)
         {
-            await Task.Delay(500, cancellationToken);
+            var late = Polled().Skip(burstStart).TakeLast(10);
+            Assert.True(
+                DateTime.UtcNow < quietDeadline,
+                $"The idle page never went {QuietWindow.TotalSeconds:0} s without a formerly polled read; its last reads: {string.Join(", ", late)}.");
+            await Task.Delay(200, cancellationToken);
             var now = Polled().Count;
-            stable = now == afterLoad ? stable : -1;
-            afterLoad = now;
+            if (now != seen)
+            {
+                seen = now;
+                quietSince = DateTime.UtcNow;
+            }
         }
-
-        await Task.Delay(QuietWindow, cancellationToken);
-        var late = Polled().Skip(afterLoad).ToList();
-        Assert.True(late.Count == 0, $"The idle page asked for {string.Join(", ", late)}.");
 
         // --- The attack walks into the defender's sight; the defender only listens ---
         (await adminHttpClient.PatchAsJsonAsync(

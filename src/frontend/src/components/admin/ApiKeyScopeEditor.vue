@@ -348,7 +348,7 @@ function submit() {
 
     <fieldset class="features">
       <legend>{{ $t('adminApiKeys.editor.features') }}</legend>
-      <table class="grid">
+      <table class="admin-table compact grid">
         <thead>
           <tr>
             <th>{{ $t('adminApiKeys.editor.feature') }}</th>
@@ -466,15 +466,11 @@ fieldset {
   font-size: 14px;
 }
 .grid {
-  width: 100%;
-  border-collapse: collapse;
+  margin-bottom: 0;
 }
 .grid th,
 .grid td {
   padding: 6px 8px;
-  text-align: left;
-  font-size: 13px;
-  border-bottom: 1px solid var(--panel-border);
   vertical-align: top;
 }
 .grid th:not(:first-child),

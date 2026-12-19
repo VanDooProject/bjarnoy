@@ -145,6 +145,49 @@ public sealed class ArmyDueSource(
             : null;
         var risen = await armies.RisenLandAsync(world, cancellationToken).ConfigureAwait(false);
 
+        // A land army that moves onto a garrison spot of its owner folds in there on arrival: only the settlements with a spot on a destination hex are read, once.
+        var ownerSpots = new Dictionary<string, List<GarrisonRelocation.Candidate>>();
+        Func<HexCoord, bool>? OwnSpotCheck(ArmyEntity entity, Army army)
+        {
+            if (army.IsFleet || army.Mission != ArmyMission.Move)
+            {
+                return null;
+            }
+
+            return hex => ownerSpots.TryGetValue(entity.OwnerId, out var spots)
+                && spots.Any(c => c.Spot.Coord == hex && GarrisonRelocation.Fits(c.Spot, army.Stacks));
+        }
+
+        // Only an outbound, standing land move can fold in: its destination hexes narrow the settlements read to the ones with a spot there.
+        var folding = targets
+            .Where(a => domains[a.Id] is
+            {
+                IsFleet: false, Mission: ArmyMission.Move, GatheringId: null, Location: ArmyLocation.InTransit { Movement: { IsReturning: false, IsStranded: false } },
+            })
+            .ToList();
+        if (folding.Count > 0)
+        {
+            var relocation = new GarrisonRelocation(dbContext);
+            var hits = await relocation.SettlementsWithSpotNearAsync(
+                world.Id, folding.Select(a => a.OwnerId).ToList(), folding.Select(a => MovementOf(domains[a.Id]).Path[^1]).ToHashSet(), cancellationToken).ConfigureAwait(false);
+            if (hits.Count > 0)
+            {
+                var spotSampler = await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
+                var spots = await relocation.SpotsOfAsync(hits.Select(h => h.SettlementId).ToList(), spotSampler.TerrainAt, cancellationToken).ConfigureAwait(false);
+                var ownerOf = hits.ToDictionary(h => h.SettlementId, h => h.OwnerId);
+                foreach (var spot in spots)
+                {
+                    var spotOwner = ownerOf[spot.SettlementId];
+                    if (!ownerSpots.TryGetValue(spotOwner, out var list))
+                    {
+                        ownerSpots[spotOwner] = list = [];
+                    }
+
+                    list.Add(spot);
+                }
+            }
+        }
+
         foreach (var entity in targets)
         {
             var army = domains[entity.Id];
@@ -164,6 +207,7 @@ public sealed class ArmyDueSource(
                 SpeedFactor = world.SpeedFactor,
                 IsDock = docks is null ? null : hex => FleetDocking.Resolve(
                     docks, entity.SettlementId, hex, entity.OwnerId, s => GuildRelations.AreHostile(relationOf, entity.UserId, s.UserId)).Outcome != FleetDockOutcome.None,
+                IsOwnSpot = OwnSpotCheck(entity, army),
                 Siblings = siblings,
                 Hostile = hostile.Select(o => domains[o.Id]),
                 FieldBattleWith = other => FieldBattleOf(world.Id, entity, domains[entity.Id], byId[other.Id], other),

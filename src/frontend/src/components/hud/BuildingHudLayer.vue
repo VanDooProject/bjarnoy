@@ -8,8 +8,9 @@
 // like the Pixi progress dial: it scales with the map and grows on hover / tap (`markerScale`: at least 1.3x, at the smallest zoom to the size
 // where the compact box shows). Hover = the mouse on its dial, its hex or its box; a tap = on its dial or box.
 // The armies on the map (`armies`, lib/hud/armyHud.ts) join it: on a hex with a building marker (or a dial-only one) their lines sit at
-// the foot of its box, on any other hex they get a chips pill of their own, centred where a dial would be, so a hex never carries
-// two markers. The pills show with building info on (full: the lines; levels only: the owner dot and the total), from mid on.
+// the foot of its box. Elsewhere the armies standing on a hex share a chips pill centred where a dial would be, and an army on the
+// march has a pill of its own that rides on it (`armyHudScreenPoint`: where the renderer draws the army), so the pill does not jump
+// from hex to hex. The pills show with building info on (full: the lines; levels only: the owner dot and the total), from mid on.
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
@@ -33,7 +34,7 @@ import {
 import { prefersReducedMotion } from '../../lib/motion';
 import { parseKey, type AxialCoord } from '../../lib/hex/coords';
 import type { ArmyOverlayMarker, PointerTarget } from '../../lib/map/HexMapRenderer';
-import { armyHudLines, armyLinesSignature, type ArmyHudLine } from '../../lib/hud/armyHud';
+import { armyHudLines, armyLinesSignature, armyPills, type ArmyHudLine, type ArmyPillGroup } from '../../lib/hud/armyHud';
 import {
   ageViewModel,
   hudMarkerKeys,
@@ -74,6 +75,8 @@ import BuildingInfoToggle from './BuildingInfoToggle.vue';
 export interface BuildingHudRenderer {
   /** Screen point of the progress dial's centre over a building: lifted off the hex's centre. The marker's dial sits right there. */
   dialScreenPoint(coord: AxialCoord): { x: number; y: number };
+  /** Screen point of an army's pill, over the point the army is drawn at this frame. `army` is one of the overlay's markers. */
+  armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number };
   /** `camera.zoom / SETTLEMENT_DEFAULT_ZOOM`: what the markers size themselves by (`markerScale`). */
   readonly dialMapScale: number;
   /** The renderer's own "may this key drive the map" guard (no Ctrl/Meta/Alt, not typing, not covered or locked). */
@@ -322,21 +325,15 @@ const armyLines = computed<Map<string, ArmyHudLine[]>>(() => {
   return armyHudLines(props.armies, Date.now());
 });
 
-/** An army's chips pill: the armies on a hex that has no marker of its own. Key `a:q,r`. */
-interface ArmyPill {
-  key: string;
-  hexKey: string;
-  coord: AxialCoord;
-  lines: ArmyHudLine[];
-}
-const pills = computed<ArmyPill[]>(() => {
+/** The armies by id: a pill's army, to place the pill where the renderer draws it. */
+const armyById = computed(() => new Map(props.armies.map((a) => [a.id, a])));
+
+/** An army's chips pill (`armyPills`): the standing armies of a hex that has no marker share one, a marching army has its own. */
+const pills = computed<(ArmyPillGroup & { coord: AxialCoord; army: ArmyOverlayMarker })[]>(() => {
   if (!rendered.value || !props.buildingMarkers || !armyPillsOn.value) return [];
   const marked = new Set([...markers.value.map((m) => m.key), ...dialOnly.value.map((d) => d.hexKey)]);
-  const out: ArmyPill[] = [];
-  for (const [hexKey, lines] of armyLines.value) {
-    if (!marked.has(hexKey)) out.push({ key: `a:${hexKey}`, hexKey, coord: parseKey(hexKey), lines });
-  }
-  return out;
+  // Every line comes from one of `armies`, so its army is always there.
+  return armyPills(armyLines.value, marked).map((p) => ({ ...p, coord: parseKey(p.hexKey), army: armyById.value.get(p.armyId)! }));
 });
 
 /** What the placement loop places: the building markers, the dial-only ones, then the armies' pills (`pill`: no dial). */
@@ -346,11 +343,20 @@ interface Placeable {
   hexKey: string;
   coord: AxialCoord;
   pill?: boolean;
+  /** A pill's army: the pill is placed where it is drawn. */
+  army?: ArmyOverlayMarker;
+  /** A marching army's own pill: it hovers with the mouse on the pill itself, not on a hex it is passing. */
+  moving?: boolean;
+}
+
+/** Where a marker sits on screen: a pill at its army's drawn point, any other over its hex's dial point. */
+function anchorOf(renderer: BuildingHudRenderer, m: { coord: AxialCoord; army?: ArmyOverlayMarker }): { x: number; y: number } {
+  return m.army ? renderer.armyHudScreenPoint(m.army) : renderer.dialScreenPoint(m.coord);
 }
 const placeables = computed<Placeable[]>(() => [
   ...markers.value.map((m) => ({ key: m.key, hexKey: m.key, coord: m.coord })),
   ...dialOnly.value,
-  ...pills.value.map((p) => ({ key: p.key, hexKey: p.hexKey, coord: p.coord, pill: true })),
+  ...pills.value.map((p) => ({ key: p.key, hexKey: p.hexKey, coord: p.coord, pill: true, army: p.army, moving: p.moving })),
 ]);
 
 /** The marker the mouse or a tap is on right now (set by the placement loop only when it changes). */
@@ -392,7 +398,7 @@ const rowMemo = new Map<string, { vm: BuildingHudViewModel; tier: HudTier; premi
 const rowsByKey = computed<Record<string, HudRow[]>>(() => {
   const out: Record<string, HudRow[]> = {};
   const premium = auth.isPremium;
-  const shift = quick.shiftHeld;
+  const shift = quick.shiftUpgrades;
   for (const m of markers.value) {
     if (levelsOnly.value && hoveredKey.value !== m.key) {
       out[m.key] = [];
@@ -417,6 +423,11 @@ const rowsByKey = computed<Record<string, HudRow[]>>(() => {
 // ---- geometry (port of the design reference's dock8Html, drawn at zs = 1; the whole marker is scaled) ---------------------
 
 const DIAL_PAD = (6 * DIAL_RADIUS) / 27.5 / 2 + 1;
+
+/** A pill's footprint on screen: centred on its anchor, at scale `zs`. */
+function pillRect(x: number, y: number, size: { w: number; h: number }, zs: number) {
+  return { x: x - (size.w / 2) * zs, y: y - (size.h / 2) * zs, w: size.w * zs, h: size.h * zs };
+}
 const DIAL_HALF = DIAL_RADIUS + DIAL_PAD;
 
 /** The dial's centre is the marker's anchor point: the progress dial's centre. */
@@ -580,7 +591,11 @@ const settled = new Set<string>();
 // Each box's unscaled size, kept up to date by a ResizeObserver so the frame loop never reads the layout for it. A box that is
 // folding or morphing may report a size mid-animation; that is fine for hit testing and occlusion.
 /** The marker a DOM element of it belongs to. */
-const keyOf = (el: Element) => el.closest('.hud-marker')?.getAttribute('data-coord') ?? '';
+const keyOf = (el: Element) => {
+  const marker = el.closest('.hud-marker');
+  const army = marker?.getAttribute('data-army');
+  return army ? `a:${army}` : (marker?.getAttribute('data-coord') ?? '');
+};
 const boxSizes = new Map<string, { w: number; h: number }>();
 const observedBoxes = new Map<string, HTMLElement>();
 let boxObserver: ResizeObserver | null = null;
@@ -701,10 +716,12 @@ function tick() {
   const direct = directHit(
     mouse,
     placeables.value.flatMap((m) => {
-      // A pill has no dial to point at: it hovers with its hex.
+      // A pill has no dial to point at: it hovers with its hex, a marching army's own pill with the mouse on the pill.
       if (m.pill || !elements.has(m.key)) return [];
-      // While a hex is handed over, its dial-only marker sits on the building marker's dial: the building marker takes the hit.
-      if (m.key !== m.hexKey && elements.has(m.hexKey)) return [];
+      // While a hex is handed over, its dial-only marker sits on the building marker's dial: the one whose dial shows takes
+      // the hit (the building marker's is hidden while `notOwned` has its hex).
+      const handedOver = notOwned.value.has(m.hexKey);
+      if (m.key === m.hexKey ? handedOver : elements.has(m.hexKey) && !handedOver) return [];
       return [{ key: m.key, ...renderer.dialScreenPoint(m.coord), zs: markerScale(mapScale, hoverT.get(m.key) ?? 0) }];
     }),
   );
@@ -716,7 +733,7 @@ function tick() {
     if (!el) continue;
     if (placedOnce.has(marker.key)) settled.add(marker.key);
     else placedOnce.add(marker.key);
-    const { x, y } = renderer.dialScreenPoint(marker.coord);
+    const { x, y } = anchorOf(renderer, marker);
     // Beneath an open ring menu a marker fades out and stops reacting, like the progress dials.
     const vis0 = visibility.get(marker.key) ?? 1;
     let vis = vis0;
@@ -730,8 +747,7 @@ function tick() {
         circleIntersectsRect(
           circle,
           marker.pill
-            ? // A pill is centred on the anchor.
-              { x: x - (boxWidth / 2) * zsNow, y: y - ((boxSize?.h ?? 0) / 2) * zsNow, w: boxWidth * zsNow, h: (boxSize?.h ?? 0) * zsNow }
+            ? pillRect(x, y, boxSize ?? { w: 0, h: 0 }, zsNow)
             : {
                 x: x - DIAL_HALF * zsNow,
                 y: y - DIAL_HALF * zsNow,
@@ -749,7 +765,13 @@ function tick() {
       el.classList.toggle('hud-marker--occluded', occluded || vis < 1);
     }
     const boxSize = boxSizes.get(marker.key);
-    const byMouse = !occluded && (direct !== null ? direct === marker.key : renderer.hoveredHexKey === marker.hexKey);
+    const byMouse =
+      !occluded &&
+      (direct !== null
+        ? direct === marker.key
+        : marker.moving
+          ? mouse !== null && boxSize !== undefined && pointInRect(mouse, pillRect(x, y, boxSize, markerScale(mapScale, hoverT.get(marker.key) ?? 0)))
+          : renderer.hoveredHexKey === marker.hexKey);
     if (byMouse) mouseHovering = true;
     const hovered = byMouse || (!occluded && tapKey === marker.hexKey);
     if (hovered) hoveredNow = marker.key;
@@ -804,7 +826,7 @@ function markerParts(): MarkerParts[] {
   const renderer = props.renderer;
   // The armies' pills join the wave: a pill is all box.
   const all = [...markers.value, ...pills.value];
-  const points = all.map((m) => ({ key: m.key, ...(renderer ? renderer.dialScreenPoint(m.coord) : { x: 0, y: 0 }) }));
+  const points = all.map((m) => ({ key: m.key, ...(renderer ? anchorOf(renderer, m) : { x: 0, y: 0 }) }));
   const longhouse = markers.value.find((m) => m.type === 'longhouse');
   const origin = points.find((p) => p.key === longhouse?.key) ?? null;
   const delays = waveDelays(points, origin);
@@ -814,7 +836,9 @@ function markerParts(): MarkerParts[] {
     return [
       {
         key: m.key,
-        dial: el.querySelector<HTMLElement>('.hud-marker__dial'),
+        // A marker showing its hex's order dial (queued, running, ...) keeps the dial: the dial-only marker draws the same dial
+        // while it is hidden, so only its box folds and unfolds.
+        dial: 'vm' in m && m.vm.dial.kind !== 'state' && m.vm.dial.order ? null : el.querySelector<HTMLElement>('.hud-marker__dial'),
         box: el.querySelector<HTMLElement>('.hud-marker__box, .hud-pill'),
         delayMs: delays.get(m.key) ?? 0,
       },
@@ -825,7 +849,9 @@ function markerParts(): MarkerParts[] {
 // ---- hand-over of the construction dials ----------------------------------------------------------------------------------
 // While a building marker shows, its dial draws every order state of its hex, so there is no dial-only marker on that hex. Per
 // marker the hand-over follows the marker's own dial: the dial-only marker stays until the show animation begins to draw the
-// marker's dial, and comes back once a hide has taken it away. `notOwned` = markers whose hex a dial-only marker still shows.
+// marker's dial, and comes back once a hide has taken it away. A marker on an order dial does not animate its dial: the two
+// swap at once when the show / hide starts. `notOwned` = markers whose hex a dial-only marker still shows; their own dial is
+// hidden meanwhile.
 
 const notOwned = ref<Set<string>>(new Set());
 const handoverTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -871,7 +897,7 @@ watch(
       const reduced = prefersReducedMotion();
       clearHandovers();
       for (const part of parts) {
-        if (notOwned.value.has(part.key)) handOverAfter(part.key, dialShownAfterMs(part.delayMs, reduced), false);
+        if (notOwned.value.has(part.key)) handOverAfter(part.key, part.dial ? dialShownAfterMs(part.delayMs, reduced) : 0, false);
       }
       await motion.setShown(true, parts);
       allMarkersMoving = false;
@@ -879,7 +905,7 @@ watch(
       const parts = markerParts();
       const reduced = prefersReducedMotion();
       clearHandovers();
-      for (const part of parts) if (!notOwned.value.has(part.key)) handOverAfter(part.key, dialGoneAfterMs(part.delayMs, reduced), true);
+      for (const part of parts) if (!notOwned.value.has(part.key)) handOverAfter(part.key, part.dial ? dialGoneAfterMs(part.delayMs, reduced) : 0, true);
       allMarkersMoving = true;
       await motion.setShown(false, parts);
       allMarkersMoving = false;
@@ -1013,7 +1039,7 @@ onUnmounted(() => {
     <div class="building-hud__markers">
         <div v-for="m in markers" :key="m.key" :ref="(el) => setElement(m.key, el)" class="hud-marker" :data-coord="m.key" :data-tier="tierOf(m.key)">
           <div class="hud-marker__inner" :style="innerStyle" role="img" :aria-label="t('hud.buildingHud.markerLabel', { building: m.name, level: m.level })">
-            <span class="hud-marker__dial">
+            <span class="hud-marker__dial" :class="{ 'hud-marker__dial--handed-over': notOwned.has(m.key) }">
               <BuildingHudDial
                 :radius="DIAL_RADIUS"
                 :ring="m.vm.dial.ring"
@@ -1069,10 +1095,10 @@ onUnmounted(() => {
             </Transition>
           </div>
         </div>
-        <!-- The armies on a hex with no marker: a chips pill centred where a dial would be. One that comes or goes on its own (an
-             army moving to the next hex, arriving, leaving) unfolds and folds like a box. -->
+        <!-- The armies on a hex with no marker: the standing ones share a chips pill centred where a dial would be, a marching army has
+             its own that rides on it. One that comes or goes on its own (an army arriving, leaving, setting out) unfolds and folds like a box. -->
         <TransitionGroup :css="false" @enter="(el, done) => pillHook('in', el, done)" @leave="(el, done) => pillHook('out', el, done)">
-          <div v-for="p in pills" :key="p.key" :ref="(el) => setElement(p.key, el)" class="hud-marker hud-marker--army" :data-coord="p.key" :data-tier="tierOf(p.key)">
+          <div v-for="p in pills" :key="p.key" :ref="(el) => setElement(p.key, el)" class="hud-marker hud-marker--army" :data-coord="p.hexKey" :data-army="p.armyId" :data-tier="tierOf(p.key)">
             <Transition :css="false" @enter="(el, done) => boxHook('in', el, done)" @leave="(el, done) => boxHook('out', el, done)">
               <div v-if="pillShows(p.key)" :ref="(el) => setBox(p.key, el)" class="hud-pill" aria-hidden="true">
                 <BuildingHudBox :rows="[]" :tier="tierOf(p.key) === 'near' ? 'near' : 'mid'" :army="p.lines" :army-compact="levelsOnly && hoveredKey !== p.key" />
@@ -1135,6 +1161,10 @@ onUnmounted(() => {
   display: inline-block;
   line-height: 0;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
+}
+/* The dial-only marker shows this hex's dial (hand-over): the marker draws none on top of it. */
+.hud-marker__dial--handed-over {
+  visibility: hidden;
 }
 /* An army's chips pill: centred on the marker's anchor (the `translate` property, so a fold's transform keeps it there), styled
    like a box, with the lines of BuildingHudBox's army block. */

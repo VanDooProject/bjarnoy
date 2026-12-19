@@ -605,6 +605,33 @@ Cross-language parity: `src/shared/river-generation-v2-golden.json` (`RiverGener
 `riverGenerator.v2.golden.test.ts`), default preset (the compact preset switches the bog guarantee's `BogReach` off, which the
 frontend has no switch for).
 
+### Rivers and bogs on generation version 3 (green islands)
+
+Version 3 keeps version 2's terrain and peak mountains and replaces how rivers and bogs are made (`V3Water`, twin `v3Water.ts`). They are
+not stored: the server computes an island's water on its first request, keeps it in memory and sends it in the island payload. The
+TypeScript twin gives the same output and is used in demo mode.
+
+- **Bogs first, spread over the island**: bog sites are placed before any river, farthest from each other, at least 10 hexes apart and
+  at least 3 hexes from the beach. Each is a lake of 3–6 hexes in an irregular ring of moss.
+- **Springs**: one per 170 land hexes, only on the peak plan's spring slots, leaving by the slot edge, at least 6 hexes apart, the most
+  inland first.
+- **One pass, upstream first**: springs and lakes are taken in order of their distance from the sea, highest first. Each is routed once,
+  by path cost, to a free lake inlet, a join with an existing river, or a new mouth. A lake inlet counts cheaper and a new mouth dearer,
+  so rivers merge and pass through lakes.
+- **About one delta per 2–4 springs**: a river ends in the sea with at most 4 springs above it. Only the last way out of a basin closed
+  in by mountains may take more.
+- **Through lakes**: a lake that receives a river drains from its own outlet, which is held from its first inlet on. A river enters a
+  lake only while the lake can still drain. Inlets and outlets are straight creeks through the moss, padded with moss where the bog is
+  thin.
+- **No straight rivers**: each route is the cheapest path, then straight runs are bent one or two hexes sideways in alternating 60°
+  turns.
+- **Off the coast and the bog edge**: rivers keep off the beach, the bog edge and other rivers, unless they join one.
+- **Mountains**: closed to water except gorges, which a river crosses straight.
+- **Widths**: a spring starts as a stream. A stream widens on the straight tile before a bog creek, and a stream that reaches the sea on
+  its own widens on the straight tile nearest its mouth. Below a creek, water is river width.
+- **Lakes**: still lakes (no river), sinks (a river ends in the lake) and spring lakes (a river starts at the lake) are kept, so R8 of
+  the bog rules doesn't apply to them.
+
 ### Mountain ranges and forest patches (terrain)
 
 Green islands: `terrainAt`/`TerrainAt` ask `mountainAt`/`MountainAt`, which dispatches on the world's mountain generation

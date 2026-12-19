@@ -30,16 +30,16 @@ export interface SendTarget {
   campOnSand?: boolean;
   /** An attack's target settlement. */
   targetSettlementId?: string | null;
-  /** The player's realm that owns the tapped hex: a plain move for its own sources, a support for the player's other realms. */
+  /** The player's realm that owns the tapped hex: its own sources move to the tapped hex, the player's other realms to the garrison spot. */
   ownRealmId?: string | null;
-  /** With `ownRealmId`: the garrison spot of that realm a source of another realm joins (the tapped spot, else its centre). */
+  /** With `ownRealmId`: the garrison spot of that realm a source of another realm moves into (the tapped spot, else its centre). */
   supportSpot?: AxialCoord | null;
 }
 
-/** What one source does at the target: the same hex is a move for the realm that owns it and a support for the player's other realms. */
+/** What one source does at the target: a move to the tapped hex for the realm that owns it, a move to its garrison spot for the player's other realms (they fold in there). */
 export interface SourceMission {
   mission: SendMission;
-  /** The hex the army walks to: the support spot for a support, else the target hex. */
+  /** The hex the army walks to: the garrison spot for another own realm's troops, else the target hex. */
   coord: AxialCoord;
   targetSettlementId: string | null;
   targetBuildingCoord: AxialCoord | null;
@@ -47,7 +47,7 @@ export interface SourceMission {
 
 export function missionFor(target: SendTarget, realmId: string): SourceMission {
   if (target.mission === 'move' && target.ownRealmId && target.supportSpot && realmId !== target.ownRealmId) {
-    return { mission: 'support', coord: target.supportSpot, targetSettlementId: target.ownRealmId, targetBuildingCoord: target.supportSpot };
+    return { mission: 'move', coord: target.supportSpot, targetSettlementId: null, targetBuildingCoord: null };
   }
   return {
     mission: target.mission,
@@ -86,11 +86,11 @@ export interface SendSource {
   realmName: string;
   /** The realm is the one open in the client. */
   current: boolean;
-  /** What this source does at the target (a move for the owning realm, a support for the others). */
+  /** What this source does at the target. */
   mission: SendMission;
-  /** The target settlement of that mission (attack, support), null otherwise. */
+  /** The target settlement of that mission (attack), null otherwise. */
   targetSettlementId: string | null;
-  /** The garrison spot a support joins, null otherwise. */
+  /** Always null: a move names no building. */
   targetBuildingCoord: AxialCoord | null;
   /** The hex this source walks to. */
   targetCoord: AxialCoord;

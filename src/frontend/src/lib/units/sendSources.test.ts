@@ -233,27 +233,27 @@ describe('evaluateSendSources', () => {
       expect(rows[2]).toMatchObject({ block: 'noUnits' });
     });
 
-    it('the realm that owns the target hex moves there, the others support it at the named garrison spot', () => {
+    it('the realm that owns the target hex moves there, the others move to the named garrison spot and fold in', () => {
       const rows = many(own, [realm({ realmId: 'r1', current: true }), realm({ realmId: 'r2' }), realm({ realmId: 'r3' })]);
 
       expect(rows.find((r) => r.realmId === 'r1')).toMatchObject({ mission: 'move', targetSettlementId: null, targetBuildingCoord: null });
       for (const id of ['r2', 'r3']) {
         expect(rows.find((r) => r.realmId === id)).toMatchObject({
-          mission: 'support',
-          targetSettlementId: 'r1',
-          targetBuildingCoord: { q: 5, r: 5 },
+          mission: 'move',
+          targetSettlementId: null,
+          targetBuildingCoord: null,
           targetCoord: { q: 5, r: 5 },
         });
       }
     });
 
-    it('a field army supports the owning realm too: its route is planned to the garrison spot, not the tapped hex', () => {
+    it("a field army of another realm moves to the owning realm's garrison spot too: its route is planned to the garrison spot, not the tapped hex", () => {
       const routed: { to: { q: number; r: number } }[] = [];
       const spy: FeasibilityEnv = { ...env, route: (from, to) => (routed.push({ to }), { path: [from, to], cost: 1 }) };
 
       const rows = many(own, [realm({ realmId: 'r1', current: true }), realm({ realmId: 'r2', armies: [army({ id: 'a2' })] })], spy);
 
-      expect(rows.find((r) => r.id === 'a2')).toMatchObject({ ok: true, mission: 'support', realmId: 'r2' });
+      expect(rows.find((r) => r.id === 'a2')).toMatchObject({ ok: true, mission: 'move', realmId: 'r2' });
       expect(routed[0]!.to).toEqual({ q: 5, r: 5 });
     });
 
@@ -291,11 +291,11 @@ describe('evaluateSendSources', () => {
   });
 
   describe('missionFor', () => {
-    it('is a plain move without an owning realm, and a support from every other realm with one', () => {
+    it('is a plain move without an owning realm, and a move to the garrison spot from every other realm with one', () => {
       expect(missionFor(target, 'r2').mission).toBe('move');
       const own: SendTarget = { ...target, ownRealmId: 'r1', supportSpot: { q: 1, r: 1 } };
       expect(missionFor(own, 'r1').mission).toBe('move');
-      expect(missionFor(own, 'r2')).toMatchObject({ mission: 'support', targetSettlementId: 'r1', coord: { q: 1, r: 1 } });
+      expect(missionFor(own, 'r2')).toMatchObject({ mission: 'move', targetSettlementId: null, targetBuildingCoord: null, coord: { q: 1, r: 1 } });
     });
   });
 });

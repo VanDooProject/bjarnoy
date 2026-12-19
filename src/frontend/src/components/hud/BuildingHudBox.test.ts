@@ -25,6 +25,7 @@ const MARCHING: ArmyHudLine = {
   more: 0,
   total: 14,
   march: { secondsLeft: 252, progress: 0.4 },
+  moving: true,
 };
 
 /** Box px: a plain line 14, a line with its bar 21. */

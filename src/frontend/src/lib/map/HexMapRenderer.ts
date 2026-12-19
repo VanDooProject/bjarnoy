@@ -3121,9 +3121,6 @@ export class HexMapRenderer {
     bounds: { minX: number; maxX: number; minY: number; maxY: number };
     minZoom: number;
   } | null = null;
-  // zip 4: "world view is already on screen and moving when the page loads" —
-  // a gentle idle drift on the world map, cancelled on first user input.
-  private idleDrift: boolean;
 
   private options: HexMapRendererOptions;
 
@@ -3156,7 +3153,6 @@ export class HexMapRenderer {
       'linear',
       () => antialiasPreference.enabled,
     );
-    this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
     this.camera =
       options.mode === 'settlement'
@@ -3663,11 +3659,6 @@ export class HexMapRenderer {
     if (this.app!.ticker.started) animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
     // Every camera move of this tick comes before the markers: they are drawn in screen pixels from this.camera, so
     // drawing them first would leave them a frame behind the world (a pointer drag moves the camera before the tick).
-    if (this.idleDrift) {
-      this.camera = { ...this.camera, x: this.camera.x + 0.18, y: this.camera.y + 0.05 };
-      this.applyCameraTransform();
-      this.scheduleCull();
-    }
     this.tickKeyPan();
     this.tickCameraAnim();
     this.tickDoubleTapZoom();
@@ -4159,7 +4150,6 @@ export class HexMapRenderer {
       const grabbed = this.draftWaypointAt(screen, e.pointerType);
       if (grabbed !== null && screen) {
         this.dropPendingTap();
-        this.idleDrift = false;
         const startCoordKey = coordKey(this.armyOverlay!.draftWaypoints[grabbed]);
         this.waypointDrag = {
           index: grabbed,
@@ -4174,7 +4164,6 @@ export class HexMapRenderer {
       }
       if (this.paintDragEnabled && screen && e.pointerType === 'mouse' && e.button === 0) {
         this.dropPendingTap();
-        this.idleDrift = false;
         const origin = this.hexAtPointer(screen).coord;
         this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false, startScreen: screen };
         this.setHoveredCoord(null);
@@ -4191,7 +4180,6 @@ export class HexMapRenderer {
     // finger just landed — join it as (or add to) a pinch. See the pinch
     // branch of onPointerMove and zoomBy's own doc comment.
     this.longPress.cancel();
-    this.idleDrift = false;
     this.pinch.down(e.pointerId, { x: e.clientX, y: e.clientY });
     this.setHoveredCoord(null);
     this.pinched = true;
@@ -4270,7 +4258,6 @@ export class HexMapRenderer {
   }
 
   private startDrag(e: PointerEvent) {
-    this.idleDrift = false;
     this.dragging = true;
     this.dragMoved = 0;
     this.dragPointerId = e.pointerId;
@@ -4887,7 +4874,6 @@ export class HexMapRenderer {
     this.keyPanAt = now;
     const offset = advanceArrowKeyPan(this.heldArrowKeys, (KEY_PAN_SPEED * dt) / 1000);
     if (offset) {
-      this.idleDrift = false;
       this.cameraAnim = null;
       this.camera = this.clampCamera({
         ...this.camera,
@@ -5009,7 +4995,6 @@ export class HexMapRenderer {
 
   private zoomBy(screen: { x: number; y: number }, factor: number) {
     if (this.lockCamera) return;
-    this.idleDrift = false;
     const prevZoom = this.camera.zoom;
     const before = screenToWorld(this.camera, screen, this.viewport);
     // A confined preview floors the zoom here, before the zoom-around-the-cursor offset below, so the limit never shifts the view sideways.
@@ -7502,7 +7487,6 @@ export class HexMapRenderer {
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     this.camera = this.clampCamera({ ...this.camera, x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2, zoom });
     this.cameraTouched = true;
-    this.idleDrift = false;
     this.cameraAnim = null;
     this.applyCameraTransform();
     this.rebuildAll();
@@ -7592,11 +7576,8 @@ export class HexMapRenderer {
       bottomInset: opts.bottomInsetPx ?? 0,
       minZoom: Math.min(MIN_FRAME_ZOOM, this.camera.zoom),
     });
-    // Everything is on screen already: the camera stays where the player left it (and stops drifting off it).
-    if (!framed) {
-      this.idleDrift = false;
-      return true;
-    }
+    // Everything is on screen already: the camera stays where the player left it.
+    if (!framed) return true;
     const to = this.clampCamera({ ...this.camera, ...framed });
     // A move that would show more white mist (unexplored or not yet loaded ground) than the player sees now is not made at all.
     if (this.isFogActive()) {
@@ -7610,7 +7591,6 @@ export class HexMapRenderer {
       if (exploredShare(to, this.viewport, explored, inset) < exploredShare(this.camera, this.viewport, explored, inset)) return false;
     }
     this.cameraTouched = true;
-    this.idleDrift = false;
     if ((opts.durationMs ?? 0) > 0) {
       this.animateCameraTo(to, opts.durationMs!);
     } else {
@@ -7864,6 +7844,16 @@ export class HexMapRenderer {
   dialScreenPoint(coord: AxialCoord): { x: number; y: number } {
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     return this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_CENTER_Y_OFFSET - CONSTRUCTION_DIAL_LIFT });
+  }
+
+  /**
+   * Screen point of an army's HUD pill: lifted like a dial over the army's point this frame (`resolveArmyPoint`, where its marker is
+   * drawn; figures on a building hex stand a little in front of it). Worked out now, since the HUD is placed before this tick draws
+   * the armies. `army` is one of the overlay's own markers.
+   */
+  armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number } {
+    const point = this.resolveArmyPoint(army, Date.now());
+    return this.toScreen({ x: point.x, y: point.y - CONSTRUCTION_DIAL_LIFT });
   }
 
   /**
@@ -8716,7 +8706,6 @@ export class HexMapRenderer {
     this.drawRangeOverlay();
     this.drawAreaOverlay(true);
     this.drawMillSources(true);
-    this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.waterCache.invalidate();
     this.groundCache.invalidate();

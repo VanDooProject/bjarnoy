@@ -23,17 +23,27 @@ export interface ArmyHudLine {
   total: number;
   /** Own armies on the march: time left on the current leg and how far along it they are (0-1). Foreign armies show none. */
   march: { secondsLeft: number; progress: number } | null;
+  /** On the march, own or foreign: a leg not yet arrived. Its marker moves, and so does its pill. */
+  moving: boolean;
+}
+
+type RouteProgress = NonNullable<ReturnType<typeof routeProgressAt>>;
+
+/** How far along its leg an army on the march is (own or foreign), or null for one standing, arrived or without a movement. */
+function liveProgress(army: ArmyOverlayMarker, nowMs: number): RouteProgress | null {
+  const m = army.movement;
+  if (!m) return null;
+  const progress = routeProgressAt(m.path, m.cumulativeHours, m.edgeHours, m.departedAtMs, m.arrivesAtMs, nowMs);
+  return progress && !progress.arrived ? progress : null;
 }
 
 /**
  * The time left and the share of the leg behind an own army on the march, or null. A foreign army's `movement` is only the stretch
  * of its route we can see (`foreignArmyMarker`), so its end is not where the army is going: no time for it.
  */
-function marchOf(army: ArmyOverlayMarker, nowMs: number): ArmyHudLine['march'] {
+function marchOf(army: ArmyOverlayMarker, progress: RouteProgress | null, nowMs: number): ArmyHudLine['march'] {
   const m = army.movement;
-  if (!m || army.foreign) return null;
-  const progress = routeProgressAt(m.path, m.cumulativeHours, m.edgeHours, m.departedAtMs, m.arrivesAtMs, nowMs);
-  if (!progress || progress.arrived) return null;
+  if (!m || army.foreign || !progress) return null;
   return { secondsLeft: Math.max(0, (m.arrivesAtMs - nowMs) / 1000), progress: progress.overall };
 }
 
@@ -42,6 +52,7 @@ export function armyHudLine(army: ArmyOverlayMarker, nowMs: number): ArmyHudLine
   const stacks = (army.stacks ?? []).filter((s) => s.count > 0);
   if (stacks.length === 0) return null;
   const sorted = stacks.map((s, i) => ({ s, i })).sort((a, b) => b.s.count - a.s.count || a.i - b.i).map(({ s }) => ({ unit: s.unit, count: s.count }));
+  const progress = liveProgress(army, nowMs);
   const chips = sorted.slice(0, ARMY_HUD_CHIPS);
   const total = sorted.reduce((sum, s) => sum + s.count, 0);
   return {
@@ -50,7 +61,8 @@ export function armyHudLine(army: ArmyOverlayMarker, nowMs: number): ArmyHudLine
     chips,
     more: total - chips.reduce((sum, s) => sum + s.count, 0),
     total,
-    march: marchOf(army, nowMs),
+    march: marchOf(army, progress, nowMs),
+    moving: progress !== null,
   };
 }
 
@@ -78,6 +90,40 @@ export function armyHudLines(armies: readonly ArmyOverlayMarker[], nowMs: number
   }
   const out = new Map<string, ArmyHudLine[]>();
   for (const [key, list] of byHex) out.set(key, list.sort(lineOrder).map((x) => x.line));
+  return out;
+}
+
+export interface ArmyPillGroup {
+  /** `a:${armyId}`: stable while the army marches from hex to hex, and while the order of a hex's lines changes. */
+  key: string;
+  /** The hex (`q,r`) the lines count as standing on right now. */
+  hexKey: string;
+  /** The army the pill is keyed by and placed at: the marching army, or of the standing ones the one with the smallest id. */
+  armyId: string;
+  /** A marching army's own pill (it rides on the army), not the standing armies' shared one. */
+  moving: boolean;
+  lines: ArmyHudLine[];
+}
+
+/**
+ * The chips pills of the hexes without a building marker (`marked` holds the hexes with one). Armies standing on a hex share one
+ * pill there; an army on the march has a pill of its own that the layer places at the army's drawn point, so the pill keeps its key
+ * from hex to hex.
+ */
+export function armyPills(lines: ReadonlyMap<string, readonly ArmyHudLine[]>, marked: ReadonlySet<string>): ArmyPillGroup[] {
+  const out: ArmyPillGroup[] = [];
+  for (const [hexKey, hexLines] of lines) {
+    if (marked.has(hexKey)) continue;
+    const standing = hexLines.filter((l) => !l.moving);
+    if (standing.length > 0) {
+      // Not the first line: the selected army comes first, so selecting another one on the hex would re-make the pill.
+      const lead = standing.reduce((a, l) => (l.id < a.id ? l : a)).id;
+      out.push({ key: `a:${lead}`, hexKey, armyId: lead, moving: false, lines: standing });
+    }
+    for (const line of hexLines) {
+      if (line.moving) out.push({ key: `a:${line.id}`, hexKey, armyId: line.id, moving: true, lines: [line] });
+    }
+  }
   return out;
 }
 

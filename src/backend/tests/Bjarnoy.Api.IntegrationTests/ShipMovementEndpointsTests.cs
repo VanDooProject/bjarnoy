@@ -303,11 +303,10 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_land_army_does_not_fold_into_a_different_owned_Harbour_settlement()
+    public async Task A_land_army_folds_into_the_longhouse_of_a_different_owned_Harbour_settlement()
     {
-        // docs/design/ship-movement.md §2 is deliberately fleet-only — a land
-        // army reaching another settlement it owns keeps standing there
-        // (today's behaviour) rather than being auto-absorbed.
+        // docs/design/garrison.md: a land army that reaches a garrison spot of any of its owner's settlements folds in there
+        // (here the destination's longhouse; the Harbour is a ship spot and does not matter to it).
         using var client = Client();
         var ownerId = $"owner-{Guid.CreateVersion7():N}";
         Guid armyId;
@@ -331,10 +330,8 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromHours(1.1));
 
         client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
-        var army = await client.GetFromJsonAsync<ArmyResponse>(
-            $"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct);
-        Assert.NotNull(army);
-        Assert.False(army!.AtHome);
+        var response = await client.GetAsync($"/api/v1/armies/{armyId}", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]

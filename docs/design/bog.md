@@ -64,7 +64,7 @@ grass at a hex edge, like the wasteland does.
 2. **Through-river sites.** After tracing, before the width pass, sites are placed on scratch state: a lake with
    its shore tiles, and a creek from the lake's mouth to a river tile. Each site is validated with a trial
    `AssignWidths` (R11: the feeding river must have widened before the creek meets it) and committed only when
-   valid. Exactly one river runs through each lake (one outflow mouth, at least one inflow).
+   valid. Exactly one river runs through each lake (one outflow mouth, at least one inflow). On generation version 3 a lake may also be still, a sink or a spring lake (river-generation.md, version 3).
    An island gets `clamp(floor(land / BogTilesPerSite), 1, BogMaxSites)` sites (1500 and 16), tried in at most `BogSiteAttempts` (200)
    attempts. An anchor may lie `BogCoastSlack` (3) hexes closer to the coast than its disc strictly needs. Once a site is placed, the
    anchors not yet tried are re-ordered by their distance from the placed sites plus half their score, so the sites spread over the
