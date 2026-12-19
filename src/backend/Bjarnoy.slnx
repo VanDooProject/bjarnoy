@@ -15,6 +15,7 @@
     <Project Path="tests/Bjarnoy.TestSupport/Bjarnoy.TestSupport.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/Bjarnoy.WorldGenBench/Bjarnoy.WorldGenBench.csproj" />
     <Project Path="tools/Bjarnoy.WorldReviewCli/Bjarnoy.WorldReviewCli.csproj" />
   </Folder>
 </Solution>
