@@ -2960,6 +2960,11 @@ export class HexMapRenderer {
   /** The art families the last settlement `rebuildTerrain` (and the build ghosts) need: `requestDrawnFamilies` asks the static family loader for the ones not asked yet. */
   private drawnFamilies = new Set<string>();
   /** Families asked of the static family loader since the last release, and those of them whose pages are not all in yet (the art of those is partial: no animation is asked for it). */
+  /**
+   * Families released by `releaseUndrawnFamilies` and not asked for again: a result built before the release (an animation request
+   * carries the static result its clips were resolved against) can arrive after it, and must not bring their destroyed textures back.
+   */
+  private familiesReleased = new Set<string>();
   private familiesRequested = new Set<string>();
   private familiesPending = new Set<string>();
   /** The settlement id changed and the new view has not been drawn yet: the first rebuild once the camera has settled releases the families it does not draw. */
@@ -5509,12 +5514,13 @@ export class HexMapRenderer {
     for (const family of families) {
       this.familiesRequested.add(family);
       this.familiesPending.add(family);
+      this.familiesReleased.delete(family);
     }
     return requestStaticFamilies(
       families,
       (partial) => {
         if (this.destroyed || !this.textures) return;
-        this.textures = mergeTileTextures(this.textures, partial);
+        this.textures = mergeTileTextures(this.textures, removeFamiliesFromTextures(partial, this.familiesReleased));
         this.redrawChangedArt();
         // A build ghost whose family just arrived has its art now.
         if (this.buildGhostStates.length > 0) this.applyBuildGhosts();
@@ -5549,10 +5555,13 @@ export class HexMapRenderer {
     const released = releaseStaticFamilies(keep);
     if (released.length === 0) return;
     const gone = new Set(released);
+    // A transition ghost still fading out may show a texture of those pages.
+    this.finishPendingTransitionFades();
     this.textures = removeFamiliesFromTextures(this.textures, gone);
     for (const family of gone) {
       this.familiesRequested.delete(family);
       this.familiesPending.delete(family);
+      this.familiesReleased.add(family);
     }
     // The clips of those families: out of `animTop` with the static art above, their requests forgotten and their pages freed (a unit of a family that stays keeps its pages).
     for (const unit of [...this.animUnitsRequested]) if (gone.has(parseAnimUnit(unit).family)) this.animUnitsRequested.delete(unit);
@@ -5588,7 +5597,7 @@ export class HexMapRenderer {
       units,
       (partial) => {
         if (!live()) return;
-        this.textures = mergeTileTextures(this.textures!, partial);
+        this.textures = mergeTileTextures(this.textures!, removeFamiliesFromTextures(partial, this.familiesReleased));
         this.rebuildAll();
       },
       progress ? (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }) : undefined,
