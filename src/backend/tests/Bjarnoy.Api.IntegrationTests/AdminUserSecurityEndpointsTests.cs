@@ -159,4 +159,24 @@ public sealed class AdminUserSecurityEndpointsTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.OK, (await sysadmin.PostJsonAsync($"/api/v1/admin/users/{otherModeratorId}/status", new SetUserStatusRequest("locked"), Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await sysadmin.PostAsync($"/api/v1/admin/users/{otherModeratorId}/sessions/revoke", null, Ct)).StatusCode);
     }
+
+    [Fact]
+    public async Task A_custom_role_with_admin_sysadmin_may_lock_an_admin_account_and_the_list_marks_admin_accounts()
+    {
+        var role = await _kit.CreateRoleAsync(
+            (ApiKeyFeature.AdminSysadmin, ApiKeyAccess.ReadWrite),
+            (ApiKeyFeature.AdminUsers, ApiKeyAccess.Read),
+            (ApiKeyFeature.AdminUsersModeration, ApiKeyAccess.ReadWrite));
+        var (actor, _) = await _kit.CreateHolderAsync(role);
+        var (_, moderatorId) = await _kit.CreateHolderAsync(SystemRoleIds.Moderator);
+        var (_, playerId, _, _) = await _kit.CreateUserAsync("plain");
+
+        Assert.Equal(HttpStatusCode.OK, (await actor.PostJsonAsync($"/api/v1/admin/users/{moderatorId}/status", new SetUserStatusRequest("locked"), Ct)).StatusCode);
+
+        var moderator = await (await actor.GetAsync($"/api/v1/admin/users/{moderatorId}", Ct)).ReadStrictAsync<AdminUserDetailResponse>(Ct);
+        var player = await (await actor.GetAsync($"/api/v1/admin/users/{playerId}", Ct)).ReadStrictAsync<AdminUserDetailResponse>(Ct);
+        Assert.True(moderator.HasAdminPermissions);
+        Assert.False(moderator.IsSysadmin);
+        Assert.False(player.HasAdminPermissions);
+    }
 }

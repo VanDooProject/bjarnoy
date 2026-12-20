@@ -21,6 +21,7 @@ keys. Each is held at `Read` (GET, HEAD, OPTIONS) or `ReadWrite` (everything els
 | `admin.activity` | no | activity summaries and sessions |
 | `admin.apikeys` | no | API keys and key requests (closed to keys) |
 | `admin.roles` | no | roles, groups, assignments (closed to keys) |
+| `admin.sysadmin` | no | acting on accounts that hold admin permissions (see below); only `ReadWrite` counts (closed to keys) |
 
 An endpoint names its permission with `RequireAdminPermission(...)` (group or endpoint level; the endpoint's own wins, which is
 how `status` needs `admin.users.moderation` inside the `admin.users` group). `EndpointAccessPolicyTests` fails for an
@@ -59,7 +60,8 @@ every node.
 
 ## Sysadmin invariant
 
-At least one account that can log in (not banned, not a system account) must hold Sysadmin for all worlds, directly or through a
+At least one account that can log in (not banned, not a system account) must hold `admin.sysadmin` at `ReadWrite` for all worlds
+(the Sysadmin role, or any role carrying it), directly or through a
 group. Every change that could remove the last one (deleting or narrowing an assignment, removing a group member, deleting a
 group) runs in a transaction under an advisory lock and is rolled back with `409 "At least one sysadmin must remain."`.
 `ADMIN_BOOTSTRAP_USERNAME`/`ADMIN_BOOTSTRAP_PASSWORD` create or elevate the bootstrap account to Sysadmin when nobody holds the role.
@@ -67,13 +69,13 @@ group) runs in a transaction under an advisory lock and is rolled back with `409
 ## Acting on admin accounts
 
 Locking, unlocking, banning, 2FA reset, removing a sign-in link and ending sessions of an account that holds any admin permission
-(directly or through a group) need Sysadmin; anyone else gets `403 "Only a sysadmin can act on an account with admin permissions."`
+(directly or through a group) need `admin.sysadmin` at `ReadWrite` in all worlds; anyone else gets `403 "Only a sysadmin can act on an account with admin permissions."`
 (`SysadminForAdminTargetEndpointFilter`). An account acting on itself is not affected by this rule.
 
 ## API keys
 
 A key's `admin.*` features are only as wide as the acting account's permissions: the same filter runs for key requests. Creating
-or approving a key checks that the owner holds each requested admin feature. `admin.apikeys` and `admin.roles` cannot be given
+or approving a key checks that the owner holds each requested admin feature. `admin.apikeys`, `admin.roles` and `admin.sysadmin` cannot be given
 to a key. See `docs/tech/api-keys.md`.
 
 ## HTTP

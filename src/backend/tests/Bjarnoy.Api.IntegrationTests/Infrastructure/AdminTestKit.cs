@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
@@ -128,12 +129,19 @@ internal sealed class AdminTestKit(BjarnoyApiFactory factory)
         return world.Id;
     }
 
-    /// <summary>Removes every direct Sysadmin assignment except those of <paramref name="keep"/> (group-held ones stay), so a test can reach "the last sysadmin".</summary>
+    /// <summary>
+    /// Removes every direct assignment of a role carrying <c>admin.sysadmin</c> (the Sysadmin role or a test role) except those
+    /// of <paramref name="keep"/> (group-held ones stay), so a test can reach "the last sysadmin".
+    /// </summary>
     public Task IsolateAsOnlySysadminAsync(Guid keep) =>
         WithDbAsync(async db =>
         {
+            var sysadminRoles = (await db.Roles.AsNoTracking().Select(r => new { r.Id, r.IsSystem, r.Permissions }).ToListAsync(Ct))
+                .Where(r => r.IsSystem || r.Permissions.GetValueOrDefault(ApiKeyFeature.AdminSysadmin) == ApiKeyAccess.ReadWrite)
+                .Select(r => r.Id)
+                .ToList();
             await db.RoleAssignments
-                .Where(a => a.RoleId == SystemRoleIds.Sysadmin && a.UserId != null && a.UserId != keep)
+                .Where(a => sysadminRoles.Contains(a.RoleId) && a.UserId != null && a.UserId != keep)
                 .ExecuteDeleteAsync(Ct);
         });
 }

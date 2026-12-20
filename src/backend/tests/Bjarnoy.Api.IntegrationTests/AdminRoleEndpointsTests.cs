@@ -55,7 +55,7 @@ public sealed class AdminRoleEndpointsTests : IClassFixture<ApiFixture>
         Assert.Equal(
             [
                 "admin.activity", "admin.apikeys", "admin.armies", "admin.reports", "admin.roles", "admin.settlements",
-                "admin.users", "admin.users.entitlements", "admin.users.moderation", "admin.users.security", "admin.worlds",
+                "admin.sysadmin", "admin.users", "admin.users.entitlements", "admin.users.moderation", "admin.users.security", "admin.worlds",
             ],
             permissions.Select(p => p.Id).Order(StringComparer.Ordinal));
         Assert.Equal(
@@ -74,13 +74,14 @@ public sealed class AdminRoleEndpointsTests : IClassFixture<ApiFixture>
 
         var sys = roles.Single(r => r.Id == SystemRoleIds.Sysadmin);
         Assert.True(sys.IsSystem);
-        Assert.Equal(11, sys.Permissions.Count);
+        Assert.Equal(12, sys.Permissions.Count);
         Assert.All(sys.Permissions.Values, level => Assert.Equal(ApiKeyAccess.ReadWrite, level));
         Assert.Equal(["Admin", "Chat moderator", "Moderator", "Sysadmin"], roles.Where(r => r.Id != Guid.Empty && SeededIds.Contains(r.Id)).Select(r => r.Name).Order());
         var admin = roles.Single(r => r.Id == SystemRoleIds.Admin);
         Assert.False(admin.IsSystem);
         Assert.False(admin.Permissions.ContainsKey("admin.apikeys"));
         Assert.False(admin.Permissions.ContainsKey("admin.roles"));
+        Assert.False(admin.Permissions.ContainsKey("admin.sysadmin"));
     }
 
     private static readonly HashSet<Guid> SeededIds =
@@ -339,6 +340,40 @@ public sealed class AdminRoleEndpointsTests : IClassFixture<ApiFixture>
         var (_, otherId) = await _kit.CreateSysadminAsync();
         Assert.Equal(HttpStatusCode.NoContent, (await sysadmin.DeleteAsync($"/api/v1/admin/role-assignments/{own.Id}", Ct)).StatusCode);
         await _kit.IsolateAsOnlySysadminAsync(otherId);
+    }
+
+    [Fact]
+    public async Task A_custom_role_carrying_admin_sysadmin_counts_as_a_sysadmin()
+    {
+        var (sysadmin, sysadminId) = await _kit.CreateSysadminAsync();
+        await _kit.IsolateAsOnlySysadminAsync(sysadminId);
+        var role = await _kit.CreateRoleAsync(
+            (ApiKeyFeature.AdminSysadmin, ApiKeyAccess.ReadWrite), (ApiKeyFeature.AdminRoles, ApiKeyAccess.ReadWrite));
+        var (holder, holderId) = await _kit.CreateHolderAsync(role);
+
+        var me = await (await holder.GetAsync("/api/v1/auth/me", Ct)).ReadStrictAsync<UserResponse>(Ct);
+        Assert.Equal(ApiKeyAccess.ReadWrite, me.Permissions[ApiKeyFeature.AdminSysadmin]);
+
+        // The holder keeps the invariant alive, so the Sysadmin role's last assignment may go…
+        var own = (await (await sysadmin.GetAsync($"/api/v1/admin/role-assignments?userId={sysadminId}", Ct))
+            .ReadStrictAsync<List<RoleAssignmentResponse>>(Ct)).Single();
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/admin/role-assignments/{own.Id}", Ct)).StatusCode);
+
+        // …but now the holder's own assignment is the last one.
+        var held = (await (await holder.GetAsync($"/api/v1/admin/role-assignments?userId={holderId}", Ct))
+            .ReadStrictAsync<List<RoleAssignmentResponse>>(Ct)).Single();
+        Assert.Equal(HttpStatusCode.Conflict, (await holder.DeleteAsync($"/api/v1/admin/role-assignments/{held.Id}", Ct)).StatusCode);
+
+        // Taking admin.sysadmin out of the role, or deleting the role, would leave no sysadmin either.
+        var strip = await holder.PutJsonAsync(
+            $"/api/v1/admin/roles/{role}",
+            new RoleRequest(AdminTestKit.Unique("role"), null, new() { [ApiKeyFeature.AdminRoles] = ApiKeyAccess.ReadWrite }),
+            Ct);
+        Assert.Equal(HttpStatusCode.Conflict, strip.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await holder.DeleteAsync($"/api/v1/admin/roles/{role}", Ct)).StatusCode);
+
+        var (_, nextId) = await _kit.CreateSysadminAsync();
+        await _kit.IsolateAsOnlySysadminAsync(nextId);
     }
 
     [Fact]

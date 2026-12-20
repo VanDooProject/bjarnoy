@@ -49,9 +49,9 @@ public sealed record AssignmentView(
     IReadOnlyList<Guid> MatchedWorldIds);
 
 /// <summary>What the admin user list shows about one account's roles.</summary>
-public sealed record UserRoleSummary(bool IsSysadmin, IReadOnlyList<string> Roles)
+public sealed record UserRoleSummary(bool IsSysadmin, bool HasAdminPermissions, IReadOnlyList<string> Roles)
 {
-    public static readonly UserRoleSummary None = new(false, []);
+    public static readonly UserRoleSummary None = new(false, false, []);
 }
 
 /// <summary>
@@ -134,14 +134,17 @@ public sealed class AdminRoleService(GameDbContext db, TimeProvider timeProvider
             return failure;
         }
 
-        role.Name = checkedInput.Name!;
-        role.Description = checkedInput.Description;
-        role.Permissions = checkedInput.Permissions!;
-        role.UpdatedAt = timeProvider.GetUtcNow();
-        await db.SaveChangesAsync(ct);
-        permissions.Forget();
-        return AdminRoleResult<RoleWithCount>.Ok(
-            new RoleWithCount(role, await db.RoleAssignments.CountAsync(a => a.RoleId == id, ct)));
+        // A role can carry admin.sysadmin, so taking it away can remove the last sysadmin.
+        return await GuardSysadminAsync(async () =>
+        {
+            role.Name = checkedInput.Name!;
+            role.Description = checkedInput.Description;
+            role.Permissions = checkedInput.Permissions!;
+            role.UpdatedAt = timeProvider.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+            return AdminRoleResult<RoleWithCount>.Ok(
+                new RoleWithCount(role, await db.RoleAssignments.CountAsync(a => a.RoleId == id, ct)));
+        }, ct);
     }
 
     public async Task<AdminRoleResult<bool>> DeleteRoleAsync(Guid id, CancellationToken ct)
@@ -157,11 +160,13 @@ public sealed class AdminRoleService(GameDbContext db, TimeProvider timeProvider
             return AdminRoleResult<bool>.Conflict("The Sysadmin role is locked.");
         }
 
-        // Its assignments go with it (cascade); none of them can be a sysadmin one, so the invariant is untouched.
-        db.Roles.Remove(role);
-        await db.SaveChangesAsync(ct);
-        permissions.Forget();
-        return AdminRoleResult<bool>.Ok(true);
+        // Its assignments go with it (cascade); the role may carry admin.sysadmin, so the invariant is checked.
+        return await GuardSysadminAsync(async () =>
+        {
+            db.Roles.Remove(role);
+            await db.SaveChangesAsync(ct);
+            return AdminRoleResult<bool>.Ok(true);
+        }, ct);
     }
 
     private sealed record CheckedRole(
@@ -563,11 +568,11 @@ public sealed class AdminRoleService(GameDbContext db, TimeProvider timeProvider
 
         var direct = await db.RoleAssignments.AsNoTracking()
             .Where(a => a.UserId != null && userIds.Contains(a.UserId.Value))
-            .Select(a => new { UserId = a.UserId!.Value, a.Role!.Name, a.Role.IsSystem, a.WorldPatterns })
+            .Select(a => new { UserId = a.UserId!.Value, a.Role!.Name, a.Role.IsSystem, a.Role.Permissions, a.WorldPatterns })
             .ToListAsync(ct);
         var viaGroup = await db.GroupMembers.AsNoTracking()
             .Where(m => userIds.Contains(m.UserId))
-            .Join(db.RoleAssignments, m => m.GroupId, a => a.GroupId, (m, a) => new { m.UserId, a.Role!.Name, a.Role.IsSystem, a.WorldPatterns })
+            .Join(db.RoleAssignments, m => m.GroupId, a => a.GroupId, (m, a) => new { m.UserId, a.Role!.Name, a.Role.IsSystem, a.Role.Permissions, a.WorldPatterns })
             .ToListAsync(ct);
 
         return userIds.ToDictionary(
@@ -576,7 +581,8 @@ public sealed class AdminRoleService(GameDbContext db, TimeProvider timeProvider
             {
                 var held = direct.Where(d => d.UserId == id).Concat(viaGroup.Where(v => v.UserId == id)).ToList();
                 return new UserRoleSummary(
-                    held.Any(h => h.IsSystem && h.WorldPatterns.Any(WorldPattern.IsAllWorlds)),
+                    held.Any(h => CarriesSysadmin(h.IsSystem, h.Permissions) && h.WorldPatterns.Any(WorldPattern.IsAllWorlds)),
+                    held.Any(h => GrantsAny(h.IsSystem, h.Permissions, h.WorldPatterns.Any(WorldPattern.IsAllWorlds))),
                     [.. held.Select(h => h.Name).Distinct().Order(StringComparer.OrdinalIgnoreCase)]);
             });
     }
@@ -619,11 +625,21 @@ public sealed class AdminRoleService(GameDbContext db, TimeProvider timeProvider
         return result;
     }
 
-    /// <summary>True when some account that can log in holds the Sysadmin role for all worlds, directly or through a group.</summary>
+    /// <summary>
+    /// True when some account that can log in holds <c>admin.sysadmin</c> at read+write for all worlds (the Sysadmin role or
+    /// any role carrying it), directly or through a group.
+    /// </summary>
     public async Task<bool> SysadminRemainsAsync(CancellationToken ct)
     {
+        // Permissions are a converted column, so the roles carrying admin.sysadmin are picked in memory (the table is small).
+        var sysadminRoleIds = (await db.Roles.AsNoTracking()
+                .Select(r => new { r.Id, r.IsSystem, r.Permissions })
+                .ToListAsync(ct))
+            .Where(r => CarriesSysadmin(r.IsSystem, r.Permissions))
+            .Select(r => r.Id)
+            .ToList();
         var assignments = await db.RoleAssignments.AsNoTracking()
-            .Where(a => a.RoleId == SystemRoleIds.Sysadmin)
+            .Where(a => sysadminRoleIds.Contains(a.RoleId))
             .Select(a => new { a.UserId, a.GroupId, a.WorldPatterns })
             .ToListAsync(ct);
         var everywhere = assignments.Where(a => a.WorldPatterns.Any(WorldPattern.IsAllWorlds)).ToList();
@@ -639,4 +655,17 @@ public sealed class AdminRoleService(GameDbContext db, TimeProvider timeProvider
                 && (userIds.Contains(u.Id) || db.GroupMembers.Any(m => m.UserId == u.Id && groupIds.Contains(m.GroupId))),
             ct);
     }
+
+    /// <summary>Whether a role (the locked Sysadmin role, or one whose permissions list it) carries <c>admin.sysadmin</c> at read+write.</summary>
+    private static bool CarriesSysadmin(bool isSystem, IReadOnlyDictionary<string, ApiKeyAccess> permissions) =>
+        isSystem || permissions.GetValueOrDefault(ApiKeyFeature.AdminSysadmin) >= ApiKeyAccess.ReadWrite;
+
+    /// <summary>
+    /// Whether an assignment of a role gives any admin permission: the same rule as <see cref="AdminPermissionService.Fold"/>
+    /// (permissions that are not world-scoped only count from a <c>*</c> assignment).
+    /// </summary>
+    private static bool GrantsAny(bool isSystem, IReadOnlyDictionary<string, ApiKeyAccess> permissions, bool everywhere) =>
+        isSystem || permissions.Any(p => p.Value != ApiKeyAccess.None
+            && ApiKeyFeature.Find(p.Key) is { Admin: true } info
+            && (everywhere || info.WorldScoped));
 }

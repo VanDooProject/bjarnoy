@@ -41,6 +41,7 @@ public static class ApiKeyFeature
     public const string AdminActivity = "admin.activity";
     public const string AdminApiKeys = "admin.apikeys";
     public const string AdminRoles = "admin.roles";
+    public const string AdminSysadmin = "admin.sysadmin";
 
     /// <summary>Every feature, in the order the admin UI shows them.</summary>
     public static IReadOnlyList<ApiKeyFeatureInfo> Catalogue { get; } =
@@ -65,6 +66,7 @@ public static class ApiKeyFeature
         new(AdminActivity, false, true, "Admin: user activity summaries and sessions."),
         new(AdminApiKeys, false, true, "Admin: create, approve, deny and revoke API keys and key requests.", KeyGrantable: false),
         new(AdminRoles, false, true, "Admin: manage roles, groups and role assignments.", KeyGrantable: false),
+        new(AdminSysadmin, false, true, "Sysadmin: lock, ban, reset two-factor, remove sign-in links and end sessions of accounts that hold admin permissions themselves.", KeyGrantable: false),
     ];
 
     private static readonly Dictionary<string, ApiKeyFeatureInfo> ById =

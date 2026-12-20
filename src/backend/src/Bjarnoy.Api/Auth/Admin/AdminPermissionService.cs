@@ -16,23 +16,21 @@ namespace Bjarnoy.Api.Auth.Admin;
 /// </remarks>
 public sealed class EffectivePermissions
 {
-    public static readonly EffectivePermissions None = new(false, [], []);
+    public static readonly EffectivePermissions None = new([], []);
 
     private readonly Dictionary<string, ApiKeyAccess> _allWorlds;
     private readonly Dictionary<string, Dictionary<Guid, ApiKeyAccess>> _perWorld;
 
     internal EffectivePermissions(
-        bool isSysadmin,
         Dictionary<string, ApiKeyAccess> allWorlds,
         Dictionary<string, Dictionary<Guid, ApiKeyAccess>> perWorld)
     {
-        IsSysadmin = isSysadmin;
         _allWorlds = allWorlds;
         _perWorld = perWorld;
     }
 
-    /// <summary>The user holds the system role in all worlds.</summary>
-    public bool IsSysadmin { get; }
+    /// <summary>The user holds <c>admin.sysadmin</c> at read+write in all worlds (the Sysadmin role, or any role that carries it).</summary>
+    public bool IsSysadmin => AllWorldsLevel(ApiKeyFeature.AdminSysadmin) >= ApiKeyAccess.ReadWrite;
 
     /// <summary>Whether the user holds any admin permission at all (the admin area is theirs to open).</summary>
     public bool HasAny => _allWorlds.Count > 0 || _perWorld.Count > 0;
@@ -151,18 +149,12 @@ public sealed class AdminPermissionService(GameDbContext db)
     {
         var allWorlds = new Dictionary<string, ApiKeyAccess>(StringComparer.Ordinal);
         var perWorld = new Dictionary<string, Dictionary<Guid, ApiKeyAccess>>(StringComparer.Ordinal);
-        var isSysadmin = false;
-
         foreach (var row in rows)
         {
             var grants = row.IsSystemRole
                 ? ApiKeyFeature.Catalogue.Where(f => f.Admin).ToDictionary(f => f.Id, _ => ApiKeyAccess.ReadWrite)
                 : row.Permissions;
             var everywhere = row.WorldPatterns.Any(WorldPattern.IsAllWorlds);
-            if (everywhere && row.IsSystemRole)
-            {
-                isSysadmin = true;
-            }
 
             HashSet<Guid>? scope = null;
             foreach (var (permission, level) in grants)
@@ -210,7 +202,7 @@ public sealed class AdminPermissionService(GameDbContext db)
             }
         }
 
-        return new EffectivePermissions(isSysadmin, allWorlds, perWorld);
+        return new EffectivePermissions(allWorlds, perWorld);
     }
 
     private static HashSet<Guid> ScopeOf(AssignmentRow row, IReadOnlyList<(Guid Id, string Name)>? worlds)

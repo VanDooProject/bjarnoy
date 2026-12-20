@@ -4,13 +4,15 @@ using Bjarnoy.Infrastructure.Services;
 
 namespace Bjarnoy.Api.Contracts;
 
-/// <param name="IsSysadmin">The account holds the Sysadmin role in all worlds.</param>
+/// <param name="IsSysadmin">The account holds <c>admin.sysadmin</c> in all worlds.</param>
+/// <param name="HasAdminPermissions">The account holds any admin permission (then only a sysadmin may lock it out).</param>
 /// <param name="Roles">Names of the roles the account holds, directly or through a group.</param>
 public sealed record AdminUserResponse(
     Guid Id,
     string UserName,
     string? DisplayName,
     bool IsSysadmin,
+    bool HasAdminPermissions,
     IReadOnlyList<string> Roles,
     string Status,
     string? StatusReason,
@@ -32,6 +34,7 @@ public sealed record AdminUserResponse(
             user.UserName,
             user.DisplayName,
             roles.IsSysadmin,
+            roles.HasAdminPermissions,
             roles.Roles,
             user.Status.ToString().ToLowerInvariant(),
             user.StatusReason,
@@ -61,6 +64,7 @@ public sealed record AdminUserDetailResponse(
     string UserName,
     string? DisplayName,
     bool IsSysadmin,
+    bool HasAdminPermissions,
     IReadOnlyList<string> Roles,
     string Status,
     string? StatusReason,
@@ -80,6 +84,7 @@ public sealed record AdminUserDetailResponse(
             user.UserName,
             user.DisplayName,
             roles.IsSysadmin,
+            roles.HasAdminPermissions,
             roles.Roles,
             user.Status.ToString().ToLowerInvariant(),
             user.StatusReason,
