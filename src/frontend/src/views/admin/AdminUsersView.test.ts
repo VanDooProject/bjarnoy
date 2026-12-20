@@ -50,6 +50,7 @@ function user(overrides: Partial<AdminUserResponse> = {}): AdminUserResponse {
     userName: 'ragnar',
     displayName: null,
     isSysadmin: false,
+    hasAdminPermissions: false,
     roles: ['Moderator'],
     status: 'active',
     statusReason: null,
@@ -203,6 +204,29 @@ describe('AdminUsersView permissions', () => {
     expect(wrapper.find('input.cell-input').exists()).toBe(false);
     // Not allowed to read renown either: the list is not even requested.
     expect(adminListWorldRenown).not.toHaveBeenCalled();
+  });
+
+  it('hides the lock-out actions on an account with admin permissions unless the viewer is a sysadmin', async () => {
+    const lockOut = /^(Lock|Ban|Reset 2FA)$/;
+    actAs({ ...ALL_USER_PERMISSIONS });
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'mod', twoFactorEnabled: true, hasAdminPermissions: true, roles: ['Moderator'] })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+    let wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+    expect(wrapper.findAll('button').map((b) => b.text()).some((b) => lockOut.test(b))).toBe(false);
+    wrapper.unmount();
+
+    actAs({ ...ALL_USER_PERMISSIONS, 'admin.sysadmin': 'ReadWrite' });
+    wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+    const buttons = wrapper.findAll('button').map((b) => b.text());
+    expect(buttons).toContain('Lock');
+    expect(buttons).toContain('Ban');
+    expect(buttons).toContain('Reset 2FA');
   });
 
   it('shows each control to the viewer who holds its permission', async () => {

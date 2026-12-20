@@ -392,14 +392,14 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
               <div class="cell-controls">
                 <button v-if="canEditName" :disabled="drafts[user.id]?.saving" @click="saveEdit(user)">{{ $t('adminUsers.actions.save') }}</button>
                 <button
-                  v-if="canModerate && user.status !== 'active'"
+                  v-if="canModerate && auth.canLockOut(user) && user.status !== 'active'"
                   :disabled="drafts[user.id]?.saving || isSelf(user)"
                   @click="setStatus(user, 'active')"
                 >
                   {{ $t('adminUsers.actions.unlockUnban') }}
                 </button>
                 <button
-                  v-if="canModerate && user.status !== 'locked'"
+                  v-if="canModerate && auth.canLockOut(user) && user.status !== 'locked'"
                   :disabled="drafts[user.id]?.saving || isSelf(user)"
                   :title="isSelf(user) ? $t('adminUsers.cannotLockSelf') : undefined"
                   @click="setStatus(user, 'locked')"
@@ -407,7 +407,7 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
                   {{ $t('adminUsers.actions.lock') }}
                 </button>
                 <button
-                  v-if="canSecure && user.twoFactorEnabled"
+                  v-if="canSecure && auth.canLockOut(user) && user.twoFactorEnabled"
                   :disabled="drafts[user.id]?.saving"
                   data-testid="admin-reset-two-factor"
                   @click="resetTwoFactor(user)"
@@ -415,7 +415,7 @@ function saveExtraQueueSlots(user: AdminUserResponse) {
                   {{ $t('adminUsers.actions.resetTwoFactor') }}
                 </button>
                 <button
-                  v-if="canModerate && user.status !== 'banned'"
+                  v-if="canModerate && auth.canLockOut(user) && user.status !== 'banned'"
                   :disabled="drafts[user.id]?.saving || isSelf(user)"
                   :title="isSelf(user) ? $t('adminUsers.cannotBanSelf') : undefined"
                   @click="setStatus(user, 'banned')"

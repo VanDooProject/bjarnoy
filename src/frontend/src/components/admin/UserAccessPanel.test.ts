@@ -40,6 +40,7 @@ beforeEach(() => {
   });
   mocks.adminGetUserPermissions.mockResolvedValue({
     isSysadmin: false,
+    hasAdminPermissions: false,
     permissions: [
       { id: 'admin.reports', allWorlds: 'ReadWrite', worlds: [] },
       { id: 'admin.settlements', allWorlds: null, worlds: [{ worldId: 'w1', access: 'Read' }] },

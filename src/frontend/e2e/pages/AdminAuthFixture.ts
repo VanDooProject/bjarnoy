@@ -30,6 +30,7 @@ const ALL_ADMIN_PERMISSIONS = [
   'admin.activity',
   'admin.apikeys',
   'admin.roles',
+  'admin.sysadmin',
 ];
 
 /** The session the auth store reads as an admin (`hasAdminAccess`), and the `/admin` route guards let through. */

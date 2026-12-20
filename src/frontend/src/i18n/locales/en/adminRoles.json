@@ -53,6 +53,10 @@
     "admin_roles": {
       "name": "Roles",
       "hint": "Edit roles, groups and assignments"
+    },
+    "admin_sysadmin": {
+      "name": "Sysadmin",
+      "hint": "Lock, ban, reset two-factor, unlink sign-ins and end sessions of accounts that hold admin permissions"
     }
   },
   "roles": {

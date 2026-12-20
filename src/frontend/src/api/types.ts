@@ -1205,8 +1205,10 @@ export interface AdminUserResponse {
   id: string;
   userName: string;
   displayName: string | null;
-  /** The account holds the Sysadmin role in all worlds. */
+  /** The account holds `admin.sysadmin` in all worlds. */
   isSysadmin: boolean;
+  /** The account holds any admin permission: then only a sysadmin may lock it out. */
+  hasAdminPermissions: boolean;
   /** Names of the roles the account holds, directly or through a group. */
   roles: string[];
   status: string;
@@ -1233,6 +1235,7 @@ export interface AdminUserDetailResponse {
   userName: string;
   displayName: string | null;
   isSysadmin: boolean;
+  hasAdminPermissions: boolean;
   roles: string[];
   status: string;
   statusReason: string | null;

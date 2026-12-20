@@ -115,7 +115,7 @@ async function endSessions() {
         <li v-for="login in logins" :key="login.provider">
           <strong>{{ login.provider }}</strong> {{ login.displayName }}
           <button
-            v-if="auth.can('admin.users.security', 'ReadWrite')"
+            v-if="auth.can('admin.users.security', 'ReadWrite') && auth.canLockOut(user)"
             type="button"
             :disabled="busy"
             :data-testid="`access-unlink-${login.provider}`"
@@ -126,7 +126,7 @@ async function endSessions() {
         </li>
       </ul>
       <button
-        v-if="auth.can('admin.users.security', 'ReadWrite')"
+        v-if="auth.can('admin.users.security', 'ReadWrite') && auth.canLockOut(user)"
         type="button"
         :disabled="busy"
         data-testid="access-end-sessions"

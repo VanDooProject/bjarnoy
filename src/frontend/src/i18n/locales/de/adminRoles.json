@@ -53,6 +53,10 @@
     "admin_roles": {
       "name": "Rollen",
       "hint": "Rollen, Gruppen und Zuweisungen bearbeiten"
+    },
+    "admin_sysadmin": {
+      "name": "Sysadmin",
+      "hint": "Konten mit Admin-Berechtigungen sperren, bannen, Zwei-Faktor zurücksetzen, Anmeldekonten trennen und Sitzungen beenden"
     }
   },
   "roles": {

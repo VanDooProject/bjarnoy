@@ -119,6 +119,13 @@ export const useAuthStore = defineStore('auth', {
         const worlds = state.user?.adminWorldIds?.[permission];
         return worlds === undefined || worlds === null || worlds.includes(worldId);
       },
+    /**
+     * Whether the account may lock out `target` (lock, ban, 2FA reset, remove sign-in links, end sessions): an account that
+     * holds admin permissions itself needs `admin.sysadmin`, the same rule the server enforces.
+     */
+    canLockOut(): (target: { id: string; hasAdminPermissions: boolean }) => boolean {
+      return (target) => target.id === this.user?.id || !target.hasAdminPermissions || this.can('admin.sysadmin', 'ReadWrite');
+    },
     isPremium: (state) => state.user?.isPremium ?? false,
   },
   actions: {

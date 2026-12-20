@@ -17,6 +17,7 @@ function adminUser(id: string, userName: string, extraQueueSlots: number, settle
     userName,
     displayName: null,
     isSysadmin: false,
+    hasAdminPermissions: false,
     roles: [],
     status: 'active',
     statusReason: null,
