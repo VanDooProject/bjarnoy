@@ -346,7 +346,7 @@ public sealed class AdminRoleEndpointsTests : IClassFixture<ApiFixture>
     public async Task A_custom_role_carrying_admin_sysadmin_counts_as_a_sysadmin()
     {
         var (sysadmin, sysadminId) = await _kit.CreateSysadminAsync();
-        await _kit.IsolateAsOnlySysadminAsync(sysadminId);
+        await _kit.IsolateAsOnlySysadminAsync(sysadminId, includeGroups: true);
         var role = await _kit.CreateRoleAsync(
             (ApiKeyFeature.AdminSysadmin, ApiKeyAccess.ReadWrite), (ApiKeyFeature.AdminRoles, ApiKeyAccess.ReadWrite));
         var (holder, holderId) = await _kit.CreateHolderAsync(role);

@@ -131,9 +131,10 @@ internal sealed class AdminTestKit(BjarnoyApiFactory factory)
 
     /// <summary>
     /// Removes every direct assignment of a role carrying <c>admin.sysadmin</c> (the Sysadmin role or a test role) except those
-    /// of <paramref name="keep"/> (group-held ones stay), so a test can reach "the last sysadmin".
+    /// of <paramref name="keep"/>, so a test can reach "the last sysadmin". Group-held ones stay unless
+    /// <paramref name="includeGroups"/> (an earlier test may have left a group carrying the role).
     /// </summary>
-    public Task IsolateAsOnlySysadminAsync(Guid keep) =>
+    public Task IsolateAsOnlySysadminAsync(Guid keep, bool includeGroups = false) =>
         WithDbAsync(async db =>
         {
             var sysadminRoles = (await db.Roles.AsNoTracking().Select(r => new { r.Id, r.IsSystem, r.Permissions }).ToListAsync(Ct))
@@ -141,7 +142,8 @@ internal sealed class AdminTestKit(BjarnoyApiFactory factory)
                 .Select(r => r.Id)
                 .ToList();
             await db.RoleAssignments
-                .Where(a => sysadminRoles.Contains(a.RoleId) && a.UserId != null && a.UserId != keep)
+                .Where(a => sysadminRoles.Contains(a.RoleId)
+                    && ((a.UserId != null && a.UserId != keep) || (includeGroups && a.GroupId != null)))
                 .ExecuteDeleteAsync(Ct);
         });
 }
