@@ -409,7 +409,7 @@ export interface LoadedAtlas {
 }
 
 /**
- * One frame's raw pixel rect on its atlas page, for CSS-sprite rendering
+ * One frame's pixel rect on its atlas page, for CSS-sprite rendering
  * outside Pixi (HTML overlays: docs, tooltips, build previews).
  * `spriteSourceSize`/`sourceSize` are the same trim-offset fields Pixi's
  * `Spritesheet` uses to place a trimmed texture back onto its full canvas —
@@ -417,6 +417,8 @@ export interface LoadedAtlas {
  * (e.g. a building's static base plus an animated top layer — see
  * `AnimatedBuildingSprite.vue`) can position each within a shared
  * `sourceSize`-sized box instead of assuming every frame fills its own box.
+ * Every size and offset is in 1x px (a tile canvas is 200x300), whatever
+ * resolution the page was packed at — see `frameRectOf`.
  */
 export interface AtlasFrameRect {
   webpUrl: string;
@@ -426,6 +428,24 @@ export interface AtlasFrameRect {
   sourceSize: { w: number; h: number };
   /** Where the (trimmed) `frame` rect sits inside `sourceSize` — a trimmed frame's opaque pixels don't start at the source's own origin. */
   spriteSourceSize: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * A page's frame as an `AtlasFrameRect`. A page packed from a higher-resolution render tree (3D_assets README
+ * "Higher-resolution trees": `meta.scale` "2", a 400x600 tile canvas) keeps its rects in page px; like Pixi's
+ * `Spritesheet`, this divides them by `meta.scale`, so an HTML consumer places art in the same 1x px at any pack scale.
+ */
+function frameRectOf(webpUrl: string, manifest: AtlasManifest, frame: AtlasManifest['frames'][string]): AtlasFrameRect {
+  const scale = Number(manifest.meta.scale);
+  const size = ({ w, h }: { w: number; h: number }) => ({ w: w / scale, h: h / scale });
+  const rect = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({ x: x / scale, y: y / scale, ...size({ w, h }) });
+  return {
+    webpUrl,
+    frame: rect(frame.frame),
+    pageSize: size(manifest.meta.size),
+    spriteSourceSize: rect(frame.spriteSourceSize),
+    sourceSize: size(frame.sourceSize),
+  };
 }
 
 // Manifests are fetched lazily (see atlasManifests.ts) and webp URLs are
@@ -441,15 +461,7 @@ export function findFrameIn(index: AtlasPageIndex, category: string, name: strin
   for (const cat of categorySearchOrder(category, index)) {
     for (const { manifest, webpUrl } of pagesForIndex(index, cat)) {
       const frame = manifest.frames[name];
-      if (frame) {
-        return {
-          webpUrl,
-          frame: frame.frame,
-          pageSize: manifest.meta.size,
-          spriteSourceSize: frame.spriteSourceSize,
-          sourceSize: frame.sourceSize,
-        };
-      }
+      if (frame) return frameRectOf(webpUrl, manifest, frame);
       // Not a real frame on this page — but this page's own manifest may
       // declare it as an alias of a frame packed elsewhere (see
       // `AtlasAliasEntry`). Resolved by a fresh `findFrameIn` against the
@@ -489,17 +501,7 @@ export function findFramesByPrefixIn(index: AtlasPageIndex, category: string, pr
       for (const [name, frame] of Object.entries(manifest.frames)) {
         if (!name.startsWith(prefix) || seen.has(name)) continue;
         seen.add(name);
-        out.push({
-          name,
-          meta: frame.bjarnoy,
-          rect: {
-            webpUrl,
-            frame: frame.frame,
-            pageSize: manifest.meta.size,
-            spriteSourceSize: frame.spriteSourceSize,
-            sourceSize: frame.sourceSize,
-          },
-        });
+        out.push({ name, meta: frame.bjarnoy, rect: frameRectOf(webpUrl, manifest, frame) });
       }
     }
   }

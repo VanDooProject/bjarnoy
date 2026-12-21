@@ -257,6 +257,40 @@ describe('findFramesByPrefixIn', () => {
   });
 });
 
+describe('pages packed at 2x', () => {
+  // A tile top as the 3D_assets packer writes it from a 1x tree and from a 2x (`_r100`) tree of the same render.
+  const top1x = {
+    frame: { x: 12, y: 30, w: 101, h: 87 },
+    spriteSourceSize: { x: 47, y: 91, w: 101, h: 87 },
+    sourceSize: { w: 200, h: 300 },
+  };
+  const top2x = {
+    frame: { x: 24, y: 60, w: 202, h: 174 },
+    spriteSourceSize: { x: 94, y: 182, w: 202, h: 174 },
+    sourceSize: { w: 400, h: 600 },
+  };
+  const page2x = (frames: Parameters<typeof manifest>[0]): AtlasManifest => {
+    const m = manifest(frames);
+    return { ...m, meta: { ...m.meta, size: { w: 200, h: 200 }, scale: '2' } };
+  };
+
+  it('gives a frame on a 2x page in the same 1x px as its 1x twin, page size included', () => {
+    const at1x = findFrameIn(indexOf({ '/atlas/terrain-0.json': manifest({ hut_SE: top1x }) }), 'terrain', 'hut_SE');
+    const at2x = findFrameIn(indexOf({ '/atlas/terrain-0.json': page2x({ hut_SE: top2x }) }), 'terrain', 'hut_SE');
+
+    expect(at2x).toEqual({ ...at1x, pageSize: { w: 100, h: 100 } });
+  });
+
+  it('lists frames by prefix on a 2x page in 1x px too', () => {
+    const index = indexOf({ '/atlas/terrain-0.json': page2x({ hut_SE: top2x }) });
+
+    const [found] = findFramesByPrefixIn(index, 'terrain', 'hut_');
+
+    expect(found!.rect.spriteSourceSize).toEqual(top1x.spriteSourceSize);
+    expect(found!.rect.sourceSize).toEqual(top1x.sourceSize);
+  });
+});
+
 describe('findFrameIn', () => {
   it('resolves a frame from the core category without touching any pack', () => {
     const index = indexOf({
