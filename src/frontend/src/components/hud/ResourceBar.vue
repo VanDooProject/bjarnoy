@@ -319,9 +319,12 @@ async function updateFit(): Promise<void> {
   // The clone carries the reserved hints; measured with them first, then
   // without, so a hint gives way before any number gets shortened.
   reservedFits.value = measure.scrollWidth <= bar.clientWidth;
-  measure.classList.add('resource-bar--no-reserved');
-  const needsShort = measure.scrollWidth > bar.clientWidth;
-  measure.classList.remove('resource-bar--no-reserved');
+  let needsShort = !reservedFits.value;
+  if (needsShort && measure.querySelector('.reserved-hint')) {
+    measure.classList.add('resource-bar--no-reserved');
+    needsShort = measure.scrollWidth > bar.clientWidth;
+    measure.classList.remove('resource-bar--no-reserved');
+  }
   useShortNotation.value = needsShort;
   useTightFont.value = false;
   if (!needsShort) return;

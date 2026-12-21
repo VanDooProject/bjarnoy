@@ -149,7 +149,7 @@ onBeforeUnmount(() => { isHudDrawerPending.value = false; });
   margin-left: 8px;
   margin-right: 8px;
 }
-.drawer-account :deep(.worlds .row) {
+.drawer-account :deep(.worlds .rows.compact .row) {
   padding-left: 0;
   padding-right: 0;
 }

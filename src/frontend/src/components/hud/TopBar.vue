@@ -892,7 +892,7 @@ const backdropStyle = computed(() => {
 }
 .hud-bar--drag-enabled.hud-bar--bottom:has(.resource-bar.expanded) {
   padding-top: 20px;
-  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 12px;
 }
 /* Android-notification-shade style grabber: a short rounded bar centred on
    the reserved strip above, not a chevron — the owner's annotated screenshot
