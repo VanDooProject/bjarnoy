@@ -55,38 +55,11 @@ interface ManifestFrame {
 }
 interface Manifest {
   frames: Record<string, ManifestFrame>;
-  meta?: { scale?: string | number; bjarnoy?: { tile?: { w: number; h: number; topFaceY: number; topFaceH: number } } };
-}
-
-/** `canvas` (RGBA8, `w * scale` x `h * scale`) averaged down to `w` x `h`, each output pixel the mean of its `scale` x `scale` block. */
-export function downsampleCanvas(canvas: Uint8Array, w: number, h: number, scale: number): Uint8Array {
-  if (scale === 1) return canvas;
-  const out = new Uint8Array(w * h * 4);
-  const sw = w * scale;
-  const n = scale * scale;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const sum = [0, 0, 0, 0];
-      for (let dy = 0; dy < scale; dy++) {
-        let i = ((y * scale + dy) * sw + x * scale) * 4;
-        for (let dx = 0; dx < scale; dx++, i += 4) {
-          sum[0]! += canvas[i]!;
-          sum[1]! += canvas[i + 1]!;
-          sum[2]! += canvas[i + 2]!;
-          sum[3]! += canvas[i + 3]!;
-        }
-      }
-      const o = (y * w + x) * 4;
-      for (let c = 0; c < 4; c++) out[o + c] = Math.round(sum[c]! / n);
-    }
-  }
-  return out;
+  meta?: { bjarnoy?: { tile?: { w: number; h: number; topFaceY: number; topFaceH: number } } };
 }
 
 /**
- * Every non-showcase page's `_base` frames (the ones drawn under the water mesh), as full 200x300 RGBA canvases. A page packed
- * at a higher render scale (`meta.scale`, e.g. 400x600 frames at 2) is averaged down to that canvas and its trims divided by the
- * scale: the masks are made at the tile's own size, which is what the game's textures report too. Decoded once
+ * Every non-showcase page's `_base` frames (the ones drawn under the water mesh), as full 200x300 RGBA canvases. Decoded once
  * and shared by both virtual modules (and the river tests' fixtures).
  */
 export function loadBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; trim: SourceRect }>> {
@@ -101,7 +74,6 @@ async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; tri
   const pages = readdirSync(ATLAS_DIR).filter((f) => /^.+-\d+\.json$/.test(f) && !f.includes('showcase'));
   for (const jsonName of pages) {
     const manifest = JSON.parse(readFileSync(join(ATLAS_DIR, jsonName), 'utf8')) as Manifest;
-    const scale = Number(manifest.meta?.scale ?? 1);
     const tile = manifest.meta?.bjarnoy?.tile;
     if (tile && (tile.w !== SOURCE_W || tile.h !== SOURCE_H || tile.topFaceY !== TOP_FACE_Y || tile.topFaceH !== TOP_FACE_H)) {
       throw new Error(`waterDryMasks: ${jsonName} has tile geometry ${JSON.stringify(tile)}, dryMaskCore assumes ${SOURCE_W}x${SOURCE_H} with the top face at ${TOP_FACE_Y}+${TOP_FACE_H}`);
@@ -111,29 +83,25 @@ async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; tri
       ([name, f]) =>
         ((name.endsWith('_base') && f.bjarnoy?.layer === 'base') || (LAKE_TOP_FRAME_RE.test(name) && f.bjarnoy?.layer === 'top')) &&
         !f.rotated &&
-        f.sourceSize.w === SOURCE_W * scale &&
-        f.sourceSize.h === SOURCE_H * scale,
+        f.sourceSize.w === SOURCE_W &&
+        f.sourceSize.h === SOURCE_H,
     );
     if (names.length === 0) continue;
     const { data, info } = await sharp(join(ATLAS_DIR, jsonName.replace(/\.json$/, '.webp')))
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
-    const cw = SOURCE_W * scale;
-    const ch = SOURCE_H * scale;
     for (const [name, f] of names) {
-      const full = new Uint8Array(cw * ch * 4);
-      const { frame: src, spriteSourceSize: px } = f;
+      const canvas = new Uint8Array(SOURCE_W * SOURCE_H * 4);
+      const { frame: src, spriteSourceSize: trim } = f;
       // A base cell's edge bleed can reach past the canvas (negative offsets, or past the right/bottom): copy only what lies on it.
-      const x0 = Math.max(0, -px.x);
-      const x1 = Math.min(src.w, cw - px.x);
-      for (let y = Math.max(0, -px.y); y < Math.min(src.h, ch - px.y); y++) {
+      const x0 = Math.max(0, -trim.x);
+      const x1 = Math.min(src.w, SOURCE_W - trim.x);
+      for (let y = Math.max(0, -trim.y); y < Math.min(src.h, SOURCE_H - trim.y); y++) {
         if (x1 <= x0) break;
         const from = ((src.y + y) * info.width + src.x + x0) * 4;
-        full.set(data.subarray(from, from + (x1 - x0) * 4), ((px.y + y) * cw + px.x + x0) * 4);
+        canvas.set(data.subarray(from, from + (x1 - x0) * 4), ((trim.y + y) * SOURCE_W + trim.x + x0) * 4);
       }
-      const canvas = downsampleCanvas(full, SOURCE_W, SOURCE_H, scale);
-      const trim = { x: px.x / scale, y: px.y / scale, w: px.w / scale, h: px.h / scale };
       // The masks are cut to the tile's own pixels: the bleed only repeats its edge and must not change the cell the river flow solves over.
       result.set(name, { canvas, trim: f.bjarnoy?.layer === 'base' ? unbledBaseTrim(trim) : trim });
     }
