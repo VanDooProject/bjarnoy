@@ -493,6 +493,11 @@ export function giantArtFamilyFor(family: string, wasted: boolean): string {
   return (wasted && WASTED_GIANT_FAMILY[family]) || family;
 }
 
+/** The `TileTextures.giants` key a giant of `family` draws with at art level `level`: `giantArtFamilyFor`'s family under its `giantStageKey`. */
+export function giantArtKeyFor(family: string, wasted: boolean, level: number): string {
+  return giantStageKey(giantArtFamilyFor(family, wasted), level);
+}
+
 /** The source's river shapes — `RiverTileShape.Mouth` (see `types.ts`) has no art of its own and renders with `straight`/`bend`, same as before. Spring is split into its two spring-capable mountain landforms (`springcorrie`/`springsaddleback`), and Confluence into its two junctions (`confluencenarrow`/`confluencewide`) rather than one fixed family each — see `riverArtFor`'s own comment. The five `..._meander`/`..._island`/`..._loop` entries are `straight`/`bend`/`bend60`'s own `RiverVariant` dressings (see `riverTexturesFor`'s `variant` parameter) — built on the same edge-crossing contract as their base shape, so they render at that same shape's orientation, just a different family lookup. */
 type RiverArtShape =
   | 'straight'
@@ -2388,7 +2393,7 @@ export function giantOrientationFor(
   wasted: boolean,
   level: number,
 ): TileOrientation {
-  const key = giantStageKey(giantArtFamilyFor(giant.family, wasted), level);
+  const key = giantArtKeyFor(giant.family, wasted, level);
   const kept = TILE_ORIENTATIONS.filter((o) => textures.giants[key]?.[o]?.C !== undefined);
   return keptOrientation(giant.orientation, kept);
 }

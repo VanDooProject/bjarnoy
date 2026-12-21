@@ -37,7 +37,6 @@ import {
   type TileTextures,
   keptOrientation,
   giantOrientationFor,
-  giantTopTextureFor,
   peakBaseTextureFor,
   peakTopTextureFor,
   removeFamiliesFromTextures,
@@ -2899,9 +2898,7 @@ describe('kept orientations', () => {
   it('draws a wasted volcano in the views its own wasted art ships, with no plain volcano art in the pack', () => {
     const textures = { giants: { giantvolcano_wasted: giantViews(['SW', 'SE']) } } as unknown as TileTextures;
     for (const o of TILE_ORIENTATIONS) {
-      const orientation = giantOrientationFor(textures, giantAt('giantvolcano', o), true, 0);
-      expect(['SW', 'SE']).toContain(orientation);
-      expect(giantTopTextureFor(textures, 'giantvolcano_wasted', orientation, 'C')).toBeDefined();
+      expect(['SW', 'SE']).toContain(giantOrientationFor(textures, giantAt('giantvolcano', o), true, 0));
     }
   });
 

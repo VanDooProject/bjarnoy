@@ -108,6 +108,7 @@ import {
   drawnCampOf,
   endgameDrawTile,
   giantArtFamilyFor,
+  giantArtKeyFor,
   giantTopAnimFor,
   giantOrientationFor,
   giantTopTextureFor,
@@ -6273,7 +6274,7 @@ export class HexMapRenderer {
         // has for a family with no art at all.
         // A giant that stands for a camp (Naglfar) draws the art level its camp state decides: crewed level001, beaten level000.
         const giantLevel = worldModel.giantArtLevelAt(tile);
-        const giantFamily = giantStageKey(giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false), giantLevel);
+        const giantFamily = giantArtKeyFor(tile.giant!.family, tile.wasted ?? false, giantLevel);
         const plainFamily = giantStageKey(tile.giant!.family, giantLevel);
         // The drawn art's pack decides which camera views a giant has (Naglfar ships only NE and SE, the wasted volcano SW and SE); every placement lands on one.
         const giantOrientation = giantOrientationFor(textures, tile.giant!, tile.wasted ?? false, giantLevel);
