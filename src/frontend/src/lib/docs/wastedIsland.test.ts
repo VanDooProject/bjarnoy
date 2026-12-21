@@ -275,8 +275,8 @@ describe('giant top-part clips', () => {
     clip.frameRects.forEach((rect, i) => {
       const box = boxes.frames[i]!;
       // Drawn at the part's 2x scale without stretching...
-      expect(box.width).toBe(2 * rect.frame.w);
-      expect(box.height).toBe(2 * rect.frame.h);
+      expect(box.width).toBe(2 * rect.spriteSourceSize.w);
+      expect(box.height).toBe(2 * rect.spriteSourceSize.h);
       // ...at the spot its own trim puts it on the part's canvas, which
       // shares its bottom edge with the static frame's canvas.
       const canvasTop = staticBox.top - 2 * staticRect.spriteSourceSize.y;

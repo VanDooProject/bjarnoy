@@ -32,8 +32,8 @@ function boxOf(rect: AtlasFrameRect, k: number): Box {
   return {
     left: k * rect.spriteSourceSize.x,
     top: k * rect.spriteSourceSize.y,
-    width: k * rect.frame.w,
-    height: k * rect.frame.h,
+    width: k * rect.spriteSourceSize.w,
+    height: k * rect.spriteSourceSize.h,
   };
 }
 

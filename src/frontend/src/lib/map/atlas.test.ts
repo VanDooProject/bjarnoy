@@ -508,3 +508,22 @@ describe('loadAtlasCategory failure caching', () => {
     await expect(a).rejects.toThrow();
   });
 });
+
+describe('AtlasFrameRect units', () => {
+  const twoX = manifest({
+    a: { frame: { x: 16, y: 8, w: 80, h: 60 }, spriteSourceSize: { x: 20, y: 270, w: 80, h: 60 }, sourceSize: { w: 400, h: 600 } },
+  });
+  twoX.meta.scale = '2';
+  const index = indexOf({ '/atlas@2x/terrain-0.json': twoX });
+  const expected = {
+    frame: { x: 16, y: 8, w: 80, h: 60 },
+    pageSize: { w: 100, h: 100 },
+    spriteSourceSize: { x: 10, y: 135, w: 40, h: 30 },
+    sourceSize: { w: 200, h: 300 },
+  };
+
+  it('gives a 2x page\'s source rects in logical px and keeps the frame in page px', () => {
+    expect(findFrameIn(index, 'terrain', 'a')).toMatchObject(expected);
+    expect(findFramesByPrefixIn(index, 'terrain', 'a')[0]!.rect).toMatchObject(expected);
+  });
+});

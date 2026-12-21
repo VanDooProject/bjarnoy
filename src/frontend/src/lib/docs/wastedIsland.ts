@@ -782,8 +782,8 @@ export function tileSpriteBox(origin: { x: number; y: number }, rect: AtlasFrame
   return {
     left: origin.x + rect.spriteSourceSize.x,
     top: origin.y + rect.spriteSourceSize.y,
-    width: rect.frame.w,
-    height: rect.frame.h,
+    width: rect.spriteSourceSize.w,
+    height: rect.spriteSourceSize.h,
   };
 }
 
@@ -808,8 +808,8 @@ export function giantTopPartBox(origin: { x: number; y: number }, rect: AtlasFra
   return {
     left: origin.x + scale * rect.spriteSourceSize.x,
     top,
-    width: scale * rect.frame.w,
-    height: scale * rect.frame.h,
+    width: scale * rect.spriteSourceSize.w,
+    height: scale * rect.spriteSourceSize.h,
   };
 }
 

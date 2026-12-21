@@ -27,6 +27,7 @@ import {
   loadAtlasManifestPages,
   loadAtlasManifests,
 } from './atlasManifests';
+import { pickAtlasSet } from './atlasSet';
 
 export { atlasManifestVersion, loadAtlasManifests };
 
@@ -203,10 +204,10 @@ export interface AtlasManifest {
 // per tile/orientation/level, and the page count isn't fixed (rectpack
 // decides it), so discovering pages by filename is simpler than importing
 // each one by a name that can change as the art set grows.
-const ATLAS_WEBP = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.webp', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
+const ATLAS_WEBP = pickAtlasSet(
+  import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.webp', { eager: true, import: 'default' }),
+  import.meta.glob('../../../vendor/bg_assets_hextile/atlas@2x/*.webp', { eager: true, import: 'default' }),
+) as Record<string, string>;
 
 /**
  * The "family packs" a category can additionally ship as — `<pack>-<category>`
@@ -420,12 +421,27 @@ export interface LoadedAtlas {
  */
 export interface AtlasFrameRect {
   webpUrl: string;
+  /** The frame's rect on its page, in page pixels (which depend on the atlas set, see atlasSet.ts): use only as ratios. */
   frame: { x: number; y: number; w: number; h: number };
+  /** The page's size in page pixels: use only as ratios against `frame`. */
   pageSize: { w: number; h: number };
-  /** The untrimmed source canvas this frame was cut from (e.g. 400x600 for a tile, 1200x1800 for a giant) — see `spriteSourceSize`. */
+  /** The untrimmed source canvas this frame was cut from, in logical (1x) px (200x300 for a tile, 600x900 for a giant) — see `spriteSourceSize`. */
   sourceSize: { w: number; h: number };
-  /** Where the (trimmed) `frame` rect sits inside `sourceSize` — a trimmed frame's opaque pixels don't start at the source's own origin. */
+  /** Where the (trimmed) `frame` rect sits inside `sourceSize` and how big it is, in logical (1x) px — a trimmed frame's opaque pixels don't start at the source's own origin. */
   spriteSourceSize: { x: number; y: number; w: number; h: number };
+}
+
+/** A manifest frame as an `AtlasFrameRect`: `frame`/`pageSize` stay in page px, the two source rects are divided by the page's `meta.scale`. */
+function frameRectOf(manifest: AtlasManifest, frame: AtlasManifest['frames'][string], webpUrl: string): AtlasFrameRect {
+  const scale = Number(manifest.meta.scale) || 1;
+  const { x, y, w, h } = frame.spriteSourceSize;
+  return {
+    webpUrl,
+    frame: frame.frame,
+    pageSize: manifest.meta.size,
+    spriteSourceSize: { x: x / scale, y: y / scale, w: w / scale, h: h / scale },
+    sourceSize: { w: frame.sourceSize.w / scale, h: frame.sourceSize.h / scale },
+  };
 }
 
 // Manifests are fetched lazily (see atlasManifests.ts) and webp URLs are
@@ -441,15 +457,7 @@ export function findFrameIn(index: AtlasPageIndex, category: string, name: strin
   for (const cat of categorySearchOrder(category, index)) {
     for (const { manifest, webpUrl } of pagesForIndex(index, cat)) {
       const frame = manifest.frames[name];
-      if (frame) {
-        return {
-          webpUrl,
-          frame: frame.frame,
-          pageSize: manifest.meta.size,
-          spriteSourceSize: frame.spriteSourceSize,
-          sourceSize: frame.sourceSize,
-        };
-      }
+      if (frame) return frameRectOf(manifest, frame, webpUrl);
       // Not a real frame on this page — but this page's own manifest may
       // declare it as an alias of a frame packed elsewhere (see
       // `AtlasAliasEntry`). Resolved by a fresh `findFrameIn` against the
@@ -489,17 +497,7 @@ export function findFramesByPrefixIn(index: AtlasPageIndex, category: string, pr
       for (const [name, frame] of Object.entries(manifest.frames)) {
         if (!name.startsWith(prefix) || seen.has(name)) continue;
         seen.add(name);
-        out.push({
-          name,
-          meta: frame.bjarnoy,
-          rect: {
-            webpUrl,
-            frame: frame.frame,
-            pageSize: manifest.meta.size,
-            spriteSourceSize: frame.spriteSourceSize,
-            sourceSize: frame.sourceSize,
-          },
-        });
+        out.push({ name, meta: frame.bjarnoy, rect: frameRectOf(manifest, frame, webpUrl) });
       }
     }
   }

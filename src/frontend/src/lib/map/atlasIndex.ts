@@ -8,6 +8,7 @@
 // Kept in its own module, free of any Pixi import, like atlasManifests.ts. The file is fetched once (a cached promise, evicted when
 // it fails); the lookups below are pure functions over an `AtlasIndex`, so tests hand them a synthetic one.
 import type { AtlasAliasEntry } from './atlas';
+import { pickAtlasSet } from './atlasSet';
 
 export interface AtlasIndexFamily {
   /** Every page of the category that holds this family's art, ascending. */
@@ -50,11 +51,10 @@ export const STATIC_FAMILY_CATEGORIES = ['buildings-level1', 'buildings-static']
 export type StaticFamilyCategory = (typeof STATIC_FAMILY_CATEGORIES)[number];
 export const ANIM_BUNDLE_CATEGORY = 'buildings-anim';
 
-const INDEX_URLS = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/atlas-index.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
+const INDEX_URLS = pickAtlasSet(
+  import.meta.glob('../../../vendor/bg_assets_hextile/atlas/atlas-index.json', { eager: true, query: '?url', import: 'default' }),
+  import.meta.glob('../../../vendor/bg_assets_hextile/atlas@2x/atlas-index.json', { eager: true, query: '?url', import: 'default' }),
+) as Record<string, string>;
 
 let loading: Promise<AtlasIndex> | null = null;
 

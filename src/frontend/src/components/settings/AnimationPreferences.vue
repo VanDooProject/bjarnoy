@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Graphics preferences (per device, localStorage): the motion settings and
-// the On/Off rows ("Smooth edges", "Simple troops"). Buildings = the map's `buildings-anim` clip art
+// the On/Off rows ("Smooth edges", "Simple troops", "Sharp map art"). Buildings = the map's `buildings-anim` clip art
 // (lib/perf/animationPreference.ts); water, fog and HUD menus are
 // lib/perf/motionPreferences.ts. Each motion row is Auto | On | Off, where
 // Auto follows the device's own "reduce motion" setting, shown at the top so
@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n';
 import { animationPreference, type AnimationSetting } from '../../lib/perf/animationPreference';
 import { antialiasPreference } from '../../lib/perf/antialiasPreference';
 import type { OnOffPreference, OnOffSetting } from '../../lib/perf/onOffPreference';
+import { sharpArtPreference } from '../../lib/perf/sharpArtPreference';
 import { simpleTroopsPreference } from '../../lib/perf/simpleTroopsPreference';
 import { currentDeviceOs } from '../../lib/perf/deviceOs';
 import { motionPreferences, type MotionSetting } from '../../lib/perf/motionPreferences';
@@ -69,10 +70,12 @@ const ROWS: MotionRow[] = [
 ];
 const GROUPS = ['map', 'hud'] as const;
 
-// The plain On/Off settings below the motion rows: "Smooth edges" applies at the next map mount, "Simple troops" at once.
-const ON_OFF_ROWS: { id: 'antialias' | 'simpleTroops'; preference: OnOffPreference }[] = [
+// The plain On/Off settings below the motion rows: "Smooth edges" applies at the next map mount, "Simple troops" at once,
+// "Sharp map art" after a reload.
+const ON_OFF_ROWS: { id: 'antialias' | 'simpleTroops' | 'sharpArt'; preference: OnOffPreference }[] = [
   { id: 'antialias', preference: antialiasPreference },
   { id: 'simpleTroops', preference: simpleTroopsPreference },
+  { id: 'sharpArt', preference: sharpArtPreference },
 ];
 </script>
 
