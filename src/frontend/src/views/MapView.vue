@@ -1473,7 +1473,7 @@ const ringCoordLabel = computed(() => {
 
 const ringOpen = computed(() => !!(selectedTile.value && ringScreen.value) || !!armyRing.value);
 
-/** `viaArmyRing`: the army ring's "Tile" asked for the tile's ring, so a quick upgrade never takes the click. */
+/** `viaArmyRing`: the army ring's "Tile" asked for the tile's ring, so a quick upgrade or quick build never takes the click. */
 async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: number }, viaArmyRing = false) {
   // docs/design/ship-movement.md §5: fleet waypoints/orders must work at
   // world zoom too, not just settlement zoom — ships range over open water
@@ -1514,7 +1514,7 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
     return;
   }
   // Quick build (premium; Ctrl/Cmd held with a last building, or the build mode): a click orders that building on the hex, no ring.
-  if (mode.value === 'settlement' && quickUpgrade.quickBuildType && quickBuildAt(coord, tile)) return;
+  if (!viaArmyRing && mode.value === 'settlement' && quickUpgrade.quickBuildType && quickBuildAt(coord, tile)) return;
   // World mode used to click-to-enter the settlement unconditionally here —
   // zoom is now the only way in (the zoom-driven transition above/pinch-zoom
   // still does that); a plain tap opens the same ring menu settlement mode

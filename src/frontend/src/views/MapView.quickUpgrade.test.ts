@@ -284,6 +284,21 @@ describe('MapView quick upgrade', () => {
     expect(quick.on).toBe(false);
   });
 
+  it('a choice that starts an order on the map ends the mode', async () => {
+    seedWorld({ premium: true });
+    const quick = useQuickUpgradeStore();
+    quick.start();
+    const canvas = await mountView();
+    click(canvas, EMPTY);
+    await flushPromises();
+    expect(quick.on).toBe(true);
+
+    wrapper.getComponent(RingMenu).vm.$emit('select', 'send-army');
+    await flushPromises();
+    expect(useWorldStore().sendPicker).not.toBeNull();
+    expect(quick.on).toBe(false);
+  });
+
   it('a click on a hex with a queued new building opens the ring with Cancel in Build\'s place, and Cancel takes the order back', async () => {
     const world = seedWorld({ premium: true });
     useQuickUpgradeStore().start();
