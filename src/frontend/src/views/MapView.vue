@@ -2147,6 +2147,7 @@ const quickChipBuilding = computed(() => (quickUpgrade.buildMode ? buildingName(
 useQuickUpgradeInput({
   mapElement: () => canvasRef.value?.$el as Element | undefined,
   ringOpen: () => ringOpen.value,
+  handedOff: () => (!!selectedTile.value && !ringScreen.value) || hasActiveDraft.value,
   inSettlement: () => mode.value === 'settlement',
   settlementId: () => world.selectedSettlementId,
 });

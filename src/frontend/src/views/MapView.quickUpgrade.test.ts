@@ -246,6 +246,44 @@ describe('MapView quick upgrade', () => {
     expect(wrapper.findComponent(RingMenu).exists()).toBe(true);
   });
 
+  // jsdom has no PointerEvent: a MouseEvent of the pointer type carries what the listeners read.
+  const press = (el: Element) => el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+
+  it('pressing the ring\'s backdrop closes the ring and keeps the mode on', async () => {
+    seedWorld({ premium: true });
+    useQuickUpgradeStore().start();
+    const canvas = await mountView();
+    click(canvas, EMPTY);
+    await flushPromises();
+
+    press(document.querySelector('.ring-backdrop')!);
+    await flushPromises();
+
+    expect(wrapper.findComponent(RingMenu).exists()).toBe(false);
+    expect(useQuickUpgradeStore().on).toBe(true);
+    // The next tap on an own building still upgrades it.
+    click(canvas, BARRACKS);
+    await flushPromises();
+    expect(queueBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('pressing a bubble keeps the mode on, a choice that opens a window ends it', async () => {
+    seedWorld({ premium: true });
+    const quick = useQuickUpgradeStore();
+    const canvas = await mountView();
+    click(canvas, BARRACKS);
+    await flushPromises();
+    quick.start();
+
+    const ring = wrapper.getComponent(RingMenu);
+    press(ring.get('.ring-bubble').element);
+    expect(quick.on).toBe(true);
+
+    ring.vm.$emit('select', 'train');
+    await flushPromises();
+    expect(quick.on).toBe(false);
+  });
+
   it('a click on a hex with a queued new building opens the ring with Cancel in Build\'s place, and Cancel takes the order back', async () => {
     const world = seedWorld({ premium: true });
     useQuickUpgradeStore().start();
