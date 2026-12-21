@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Bjarnoy.Domain.World.Peaks;
 
 namespace Bjarnoy.Domain.World;
@@ -1057,7 +1058,16 @@ public sealed class TerrainSampler
             ? null
             : _peakPlans.GetOrAdd(
                 (island.CellCol, island.CellRow),
-                _ => new Lazy<PeakPlan>(() => PeakRule.Plan(_options.Seed, PeakIslandInput(island)))).Value;
+                _ => new Lazy<PeakPlan>(() =>
+                {
+                    var start = Stopwatch.GetTimestamp();
+                    var plan = PeakRule.Plan(_options.Seed, PeakIslandInput(island));
+                    Profile?.AddPhase(WorldGenerationPhase.PeakPlans, start);
+                    return plan;
+                })).Value;
+
+    /// <summary>Set by <see cref="WorldGenerator"/> when it was given a profile: peak plan builds are timed into it.</summary>
+    internal WorldGenerationProfile? Profile { get; set; }
 
     /// <summary>The world seed the peak rule hashes with.</summary>
     internal int PeakSeed => _options.Seed;

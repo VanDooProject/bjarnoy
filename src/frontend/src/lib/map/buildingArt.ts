@@ -27,11 +27,11 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
   // asset-inventory.md: "Legacy, non-scripted... its lowest level used to be
   // the finished farmhouse"). `farm` is the newer, on-palette, scripted
   // counterpart (a gable longhouse over a wheat yard that grows as the tile
-  // levels up) — doesn't replace Pumpkin Farm's own `farm_pumpkin` family,
-  // which stays legacy for now.
+  // levels up).
   farm: 'farm',
   reindeerherder: 'reindeerherder',
   tower: 'stavetower',
+  // The scripted pumpkin farm (3D_assets hextile011, five stages level000-004) ships under the old family name.
   pumpkinfarm: 'farm_pumpkin',
   // The plain `lumberjack` family is retired: every Lumberjack draws a biome one (`lumberjackForestKind`).
   lumberjack: 'lumberjack_mixed',

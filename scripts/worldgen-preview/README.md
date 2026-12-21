@@ -43,6 +43,11 @@ acceptance statistics over several seeds: rivers, outlets and merges per island 
 lengths, river/widen/stream tile shares, river-width Straight tiles per island, truncated and dropped branches, inland
 mouths and parallel runs. `--islands` also dumps the per-island numbers as JSON.
 
+`npx tsx ../../scripts/worldgen-preview/bench.ts --seeds 1 --versions 1,2 --radii 1000,2000,4000` (from `src/frontend`) times
+the client generator per world: island shapes, peak plans, landmass scan, terrain per hex and the per-island passes on a
+sample of islands. Its server twin is `src/backend/tools/Bjarnoy.WorldGenBench`; both, and the baseline, are in
+`docs/tech/performance.md`, "World generation benchmark".
+
 `npx tsx ../../scripts/worldgen-preview/mountain-stats.ts --seeds 1-8 --radius 1000` (from `src/frontend`) runs the
 same worlds with generation version 1 and version 2 and prints a Markdown table (v1 | v2): mountain share,
 springs and rivers per island, river tiles standing on mountains (v2: gorge tiles only), land cut off by mountains and
