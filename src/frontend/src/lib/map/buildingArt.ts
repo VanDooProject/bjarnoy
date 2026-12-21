@@ -23,12 +23,10 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
   shrineofullr: 'ullrshrine',
   odinstatue: 'odinstatue',
   shrineofnjord: 'njordshrine',
-  // `farm_crop` is the legacy, non-scripted family (VanDooProject/3d_assets'
-  // asset-inventory.md: "Legacy, non-scripted... its lowest level used to be
-  // the finished farmhouse"). `farm` is the newer, on-palette, scripted
-  // counterpart (a gable longhouse over a wheat yard that grows as the tile
-  // levels up).
-  farm: 'farm',
+  // The wheat farm (3D_assets hextile268_wheatfarm, eleven levels level000-010): a Hedeby-style house and barn over strip
+  // fields that are dug, sown and ripen level by level. The older `farm` (hextile042) and `farm_crop` families are legacy and
+  // no longer packed.
+  farm: 'wheatfarm',
   reindeerherder: 'reindeerherder',
   tower: 'stavetower',
   // The scripted pumpkin farm (3D_assets hextile011, five stages level000-004) ships under the old family name.
