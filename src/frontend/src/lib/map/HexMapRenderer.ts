@@ -3569,6 +3569,7 @@ export class HexMapRenderer {
     }
     this.applyCameraTransform();
     this.scheduleCull();
+    this.drawResized();
   }
 
   /** `confineCamera` clamp (identity when not confined). */
@@ -3623,6 +3624,36 @@ export class HexMapRenderer {
     this.app!.render();
   };
 
+  /** Places everything positioned in screen pixels (the HTML overlays, the markers, the label plane) from the current camera and viewport. */
+  private placeOverlays() {
+    // HTML overlays placed from the camera (the building HUD) follow in this same frame, so what they place is the frame Pixi
+    // presents; a tick Pixi skips (framePacing) skips them too.
+    this.frameObserver?.();
+    // After the overlays are placed for this frame, so a marker the camera moved under the mouse counts.
+    this.refreshHover();
+    this.rebuildMarkers();
+    // The label overlay carries the same camera in the same frame as the canvas.
+    // Snapped to the device's pixels, not the canvas's render resolution: the text is the browser's, at full DPR.
+    this.labelOverlay?.setPlane(this.camera, this.viewport, window.devicePixelRatio || 1);
+  }
+
+  /**
+   * Draws the resized map at once, inside the ResizeObserver callback, so the browser never paints the new size with the old
+   * frame. Left to the next tick, a phone's address bar sliding in or out showed the last frame squeezed into the new height
+   * (or an empty canvas) under building markers still placed for the old one, for as long as that tick took to come.
+   */
+  private drawResized() {
+    // Nobody sees the map: behind a cover it is drawn once by the warm-up, in a hidden tab when the ticker starts again.
+    if (document.hidden || this.covered) {
+      this.coveredWarmup.request();
+      return;
+    }
+    this.placeOverlays();
+    this.updateLayerCaches();
+    if (this.darkTierFiltered || this.whiteMistLayer.mesh.visible) this.fogField.update(this.app!.renderer);
+    this.renderIfChanged();
+  }
+
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
@@ -3659,15 +3690,7 @@ export class HexMapRenderer {
     this.tickKeyPan();
     this.tickCameraAnim();
     this.tickDoubleTapZoom();
-    // HTML overlays placed from the camera (the building HUD) follow in this same tick, so what they place is the frame Pixi
-    // presents; a tick Pixi skips (framePacing) skips them too.
-    this.frameObserver?.();
-    // After the overlays are placed for this frame, so a marker the camera moved under the mouse counts.
-    this.refreshHover();
-    this.rebuildMarkers();
-    // The label overlay carries the same camera in the same frame as the canvas.
-    // Snapped to the device's pixels, not the canvas's render resolution: the text is the browser's, at full DPR.
-    this.labelOverlay?.setPlane(this.camera, this.viewport, window.devicePixelRatio || 1);
+    this.placeOverlays();
     // Issue #16 "ring menu": the settlement name badge (rebuildSettlementLabels,
     // below) floats right where the ring's own bubbles/track need to sit, so the
     // ring's own CSS z-index/opacity tricks don't reach it. `interactionLocked` is
