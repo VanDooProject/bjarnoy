@@ -730,7 +730,7 @@ function withOrientation(name: string): string {
     .join('_');
 }
 
-/** True if `name` resolves in `category` without needing `resolveIslandFrame`'s fallback chain — used by tests to guard against a silent atlas rename. */
+/** True if `name` resolves in `category` without needing `resolveIslandFrame`'s fallback chain — what `giantCameras` lists a camera by, and what tests use to guard against a silent atlas rename. */
 export function resolvesDirectly(name: string, category: string): boolean {
   return findAtlasFrame(category, name) !== undefined;
 }
@@ -784,16 +784,25 @@ export interface SpriteGeom {
 
 /**
  * An ordinary tile's (or a giant's own ground plate's) box: `rect` drawn at
- * its native size, offset within `origin`'s 400x600 source canvas by its
+ * `scale` times its size, offset within `origin`'s source canvas by its
  * own `spriteSourceSize` trim offset.
  */
-export function tileSpriteBox(origin: { x: number; y: number }, rect: AtlasFrameRect): SpriteGeom {
+export function tileSpriteBox(origin: { x: number; y: number }, rect: AtlasFrameRect, scale = 1): SpriteGeom {
   return {
-    left: origin.x + rect.spriteSourceSize.x,
-    top: origin.y + rect.spriteSourceSize.y,
-    width: rect.frame.w,
-    height: rect.frame.h,
+    left: origin.x + scale * rect.spriteSourceSize.x,
+    top: origin.y + scale * rect.spriteSourceSize.y,
+    width: scale * rect.frame.w,
+    height: scale * rect.frame.h,
   };
+}
+
+/**
+ * A giant's per-hex ground plate (a `showcase` tile render) in the 400x600 showcase canvas. A showcase render's own
+ * canvas depends on the pack: 400x600 on a 1x pack, 200x300 on a 2x one (its 400x600 px on a `meta.scale` 2 page, see
+ * `frameRectOf`), so the plate is scaled by its own `sourceSize` to the canvas the top parts are placed in.
+ */
+export function giantPlateBox(origin: { x: number; y: number }, rect: AtlasFrameRect): SpriteGeom {
+  return tileSpriteBox(origin, rect, TILE_W / rect.sourceSize.w);
 }
 
 /**

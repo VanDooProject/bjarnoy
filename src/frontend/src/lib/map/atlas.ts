@@ -417,14 +417,17 @@ export interface LoadedAtlas {
  * (e.g. a building's static base plus an animated top layer — see
  * `AnimatedBuildingSprite.vue`) can position each within a shared
  * `sourceSize`-sized box instead of assuming every frame fills its own box.
- * Every size and offset is in 1x px (a tile canvas is 200x300), whatever
- * resolution the page was packed at — see `frameRectOf`.
+ * Sizes and offsets are page px divided by the page's `meta.scale`, the
+ * units Pixi gives the same frame (see `frameRectOf`): a split tile's
+ * canvas is 200x300 at any pack scale, while a showcase render's is
+ * 400x600 on a 1x pack and 200x300 on a 2x one, so showcase art is placed
+ * relative to its own `sourceSize`.
  */
 export interface AtlasFrameRect {
   webpUrl: string;
   frame: { x: number; y: number; w: number; h: number };
   pageSize: { w: number; h: number };
-  /** The untrimmed source canvas this frame was cut from (e.g. 400x600 for a tile, 1200x1800 for a giant) — see `spriteSourceSize`. */
+  /** The untrimmed source canvas this frame was cut from (e.g. 200x300 for a split tile, 400x600 for a showcase render on a 1x pack) — see `spriteSourceSize`. */
   sourceSize: { w: number; h: number };
   /** Where the (trimmed) `frame` rect sits inside `sourceSize` — a trimmed frame's opaque pixels don't start at the source's own origin. */
   spriteSourceSize: { x: number; y: number; w: number; h: number };
@@ -433,7 +436,8 @@ export interface AtlasFrameRect {
 /**
  * A page's frame as an `AtlasFrameRect`. A page packed from a higher-resolution render tree (3D_assets README
  * "Higher-resolution trees": `meta.scale` "2", a 400x600 tile canvas) keeps its rects in page px; like Pixi's
- * `Spritesheet`, this divides them by `meta.scale`, so an HTML consumer places art in the same 1x px at any pack scale.
+ * `Spritesheet`, this divides them by `meta.scale`, so an HTML consumer places split art in the same 1x px at any pack
+ * scale. A 2x tree's showcase renders stay 400x600 px on `meta.scale` 2 pages, so they come out 200x300.
  */
 function frameRectOf(webpUrl: string, manifest: AtlasManifest, frame: AtlasManifest['frames'][string]): AtlasFrameRect {
   const scale = Number(manifest.meta.scale);

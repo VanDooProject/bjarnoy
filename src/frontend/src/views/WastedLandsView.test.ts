@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // The Wasted Lands page's Naglfar part: the crew table and every rule figure come from the camp rules mirror, the
-// placement and art details sit in admin notes, and the history note only shows with "Show history" on.
+// placement and art details sit in admin notes, and the history note only shows with "Show history" on. The giant
+// cards offer only the cameras their art ships.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -96,6 +97,7 @@ describe('WastedLandsView: giants', () => {
     // The pack after 3D_assets#256: the wasted volcano's E, NE, NW and W renders are no longer packed.
     const removed = unregisterAtlasManifestsForTests('wasted-terrain');
     const dropped = /^giantvolcano_wasted_(E|NE|NW|W)_/;
+    let wrapper: Awaited<ReturnType<typeof mountPage>> | undefined;
     try {
       registerAtlasManifestsForTests(
         Object.fromEntries(
@@ -105,14 +107,14 @@ describe('WastedLandsView: giants', () => {
           ]),
         ),
       );
-      const wrapper = await mountPage();
+      wrapper = await mountPage();
 
       const [utgard, volcano] = wrapper.findAll('#giants .giant-card');
       const cameras = (card: typeof utgard) => card!.findAll('.camera-pills button').map((b) => b.text());
       expect(cameras(utgard)).toEqual(['E', 'NE', 'NW', 'W', 'SW', 'SE']);
       expect(cameras(volcano)).toEqual(['SW', 'SE']);
-      wrapper.unmount();
     } finally {
+      wrapper?.unmount();
       registerAtlasManifestsForTests(removed);
     }
   });

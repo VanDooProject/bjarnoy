@@ -325,7 +325,7 @@ const fmt = (n: number) => n.toLocaleString(locale.value);
             :style="fit(utgardFrame, GIANT_BOX_H)"
           />
         </div>
-        <div class="camera-pills">
+        <div v-if="utgardCameras.length" class="camera-pills">
           <span class="variants-label">{{
             $t("docs.wastedLands.utgard.camera")
           }}</span>
@@ -359,7 +359,7 @@ const fmt = (n: number) => n.toLocaleString(locale.value);
             :style="fit(volcanoFrame, GIANT_BOX_H)"
           />
         </div>
-        <div class="camera-pills">
+        <div v-if="volcanoCameras.length" class="camera-pills">
           <span class="variants-label">{{
             $t("docs.wastedLands.utgard.camera")
           }}</span>
