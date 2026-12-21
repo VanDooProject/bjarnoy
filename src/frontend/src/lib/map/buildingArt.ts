@@ -32,11 +32,6 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
   farm: 'farm',
   reindeerherder: 'reindeerherder',
   tower: 'stavetower',
-  // The docs preview always shows the corrie landform, one of the two the
-  // pack carves a quarry into — see the docs page's own variant picker for
-  // the saddleback alternative (`quarry_saddleback`, resolved directly by
-  // family through buildingArtByFamily, same as the Sawmill's river looks).
-  quarry: 'quarry_corrie',
   pumpkinfarm: 'farm_pumpkin',
   // The plain `lumberjack` family is retired: every Lumberjack draws a biome one (`lumberjackForestKind`).
   lumberjack: 'lumberjack_mixed',

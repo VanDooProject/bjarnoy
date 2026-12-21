@@ -161,11 +161,6 @@ const ART_VARIANTS: Partial<Record<string, { id: string; family: string; labelKe
     { id: 'river', family: 'cropmill', labelKey: 'docs.techTree.cropmillVariants.river' },
     { id: 'bend', family: 'cropmillbend', labelKey: 'docs.techTree.cropmillVariants.bend' },
   ],
-  // The two mountain landforms the pack carves a quarry into.
-  quarry: [
-    { id: 'corrie', family: 'quarry_corrie', labelKey: 'docs.techTree.quarryVariants.corrie' },
-    { id: 'saddleback', family: 'quarry_saddleback', labelKey: 'docs.techTree.quarryVariants.saddleback' },
-  ],
 };
 
 const selectedVariant = ref<Record<string, string>>({});
