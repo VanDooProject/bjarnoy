@@ -2364,7 +2364,6 @@ export function keptOrientation(orientation: TileOrientation, kept: readonly Til
   return kept.length === 0 ? orientation : kept[TILE_ORIENTATIONS.indexOf(orientation) % kept.length]!;
 }
 
-/** The orientation a giant of art key `family` (a `giantStageKey`) draws in: its own, mapped onto the views its pack ships. */
 /**
  * The rotation a tile's top art is drawn in: the tile's own, except for a building whose art ships only some rotations
  * (3D_assets README "Kept orientations", e.g. the Reindeer Herder's E, SE and SW), whose own rotation is mapped onto
@@ -2378,9 +2377,20 @@ function topOrientationFor(textures: TileTextures, key: TextureKey, tile: Tile, 
   return keptOrientation(own, TILE_ORIENTATIONS.filter((o) => top[o].length > 0));
 }
 
-export function giantOrientationFor(textures: TileTextures, family: string, orientation: TileOrientation): TileOrientation {
-  const kept = TILE_ORIENTATIONS.filter((o) => textures.giants[family]?.[o]?.C !== undefined);
-  return keptOrientation(orientation, kept);
+/**
+ * The orientation a giant hex at art level `level` draws in: the giant's own, mapped onto the views of the art it draws
+ * (`giantArtFamilyFor`: the wasted variant on a wasted anchor, e.g. `giantvolcano_wasted` with only SW and SE), not the
+ * plain family's.
+ */
+export function giantOrientationFor(
+  textures: TileTextures,
+  giant: NonNullable<Tile['giant']>,
+  wasted: boolean,
+  level: number,
+): TileOrientation {
+  const key = giantStageKey(giantArtFamilyFor(giant.family, wasted), level);
+  const kept = TILE_ORIENTATIONS.filter((o) => textures.giants[key]?.[o]?.C !== undefined);
+  return keptOrientation(giant.orientation, kept);
 }
 
 /** The top (props/building) layer texture for a tile, or `undefined` if this key has no top layer. */

@@ -6275,8 +6275,8 @@ export class HexMapRenderer {
         const giantLevel = worldModel.giantArtLevelAt(tile);
         const giantFamily = giantStageKey(giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false), giantLevel);
         const plainFamily = giantStageKey(tile.giant!.family, giantLevel);
-        // The art pack decides which camera views a giant has (Naglfar ships only NE and SE); every placement lands on one.
-        const giantOrientation = giantOrientationFor(textures, plainFamily, tile.giant!.orientation);
+        // The drawn art's pack decides which camera views a giant has (Naglfar ships only NE and SE, the wasted volcano SW and SE); every placement lands on one.
+        const giantOrientation = giantOrientationFor(textures, tile.giant!, tile.wasted ?? false, giantLevel);
         const giantAnim =
           giantTopAnimFor(textures, giantFamily, giantOrientation, tile.giant!.part) ??
           (giantFamily !== plainFamily

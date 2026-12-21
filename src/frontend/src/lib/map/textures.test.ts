@@ -37,6 +37,7 @@ import {
   type TileTextures,
   keptOrientation,
   giantOrientationFor,
+  giantTopTextureFor,
   peakBaseTextureFor,
   peakTopTextureFor,
   removeFamiliesFromTextures,
@@ -2880,13 +2881,27 @@ describe('kept orientations', () => {
     expect(keptOrientation('NW', [])).toBe('NW');
   });
 
+  const giantViews = (os: readonly string[]) =>
+    Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, os.includes(o) ? { C: `c_${o}` } : {}]));
+  const giantAt = (family: NonNullable<Tile['giant']>['family'], orientation: TileOrientation) =>
+    ({ family, anchor: { q: 0, r: 0 }, part: 'C', orientation }) as const;
+
   it('draws a giant whose pack ships only NE and SE in one of those two, and a full pack in its own orientation', () => {
-    const map = (os: readonly string[]) =>
-      Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, os.includes(o) ? { C: `c_${o}` } : {}]));
-    const textures = { giants: { 'naglfar#1': map(['NE', 'SE']), giantutgard: map(TILE_ORIENTATIONS) } } as unknown as TileTextures;
+    const textures = {
+      giants: { 'naglfar#1': giantViews(['NE', 'SE']), giantutgard: giantViews(TILE_ORIENTATIONS) },
+    } as unknown as TileTextures;
     for (const o of TILE_ORIENTATIONS) {
-      expect(['NE', 'SE']).toContain(giantOrientationFor(textures, 'naglfar#1', o));
-      expect(giantOrientationFor(textures, 'giantutgard', o)).toBe(o);
+      expect(['NE', 'SE']).toContain(giantOrientationFor(textures, giantAt('naglfar', o), false, 1));
+      expect(giantOrientationFor(textures, giantAt('giantutgard', o), true, 0)).toBe(o);
+    }
+  });
+
+  it('draws a wasted volcano in the views its own wasted art ships, with no plain volcano art in the pack', () => {
+    const textures = { giants: { giantvolcano_wasted: giantViews(['SW', 'SE']) } } as unknown as TileTextures;
+    for (const o of TILE_ORIENTATIONS) {
+      const orientation = giantOrientationFor(textures, giantAt('giantvolcano', o), true, 0);
+      expect(['SW', 'SE']).toContain(orientation);
+      expect(giantTopTextureFor(textures, 'giantvolcano_wasted', orientation, 'C')).toBeDefined();
     }
   });
 
