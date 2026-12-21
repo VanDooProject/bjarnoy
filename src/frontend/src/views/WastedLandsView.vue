@@ -11,8 +11,8 @@ import DocsHistoryNote from "../components/docs/DocsHistoryNote.vue";
 import AnimatedGiant from "../components/docs/AnimatedGiant.vue";
 import AnimationPausedNote from "../components/docs/AnimationPausedNote.vue";
 import { findAtlasFrame, type AtlasFrameRect } from "../lib/map/atlas";
-import { giantFamilyHasClip } from "../lib/docs/wastedIsland";
-import { TILE_ORIENTATIONS, type TileOrientation } from "../lib/map/types";
+import { giantCameras, giantFamilyHasClip } from "../lib/docs/wastedIsland";
+import type { TileOrientation } from "../lib/map/types";
 import { campGuardRange } from "../lib/map/campPlacement";
 import {
   BEAST_TIERS,
@@ -56,6 +56,13 @@ function fit(
 
 const utgardCamera = ref<TileOrientation>("SE");
 const volcanoCamera = ref<TileOrientation>("SE");
+// Only the cameras each giant's art ships (the wasted volcano keeps SW and SE).
+const utgardCameras = computed(() =>
+  giantCameras("giantutgard", "buildings-static"),
+);
+const volcanoCameras = computed(() =>
+  giantCameras("giantvolcano_wasted", "terrain"),
+);
 
 const utgardFrame = computed(() =>
   showcase(`giantutgard_${utgardCamera.value}_level000`),
@@ -323,7 +330,7 @@ const fmt = (n: number) => n.toLocaleString(locale.value);
             $t("docs.wastedLands.utgard.camera")
           }}</span>
           <button
-            v-for="cam in TILE_ORIENTATIONS"
+            v-for="cam in utgardCameras"
             :key="cam"
             type="button"
             class="variant-button"
@@ -357,7 +364,7 @@ const fmt = (n: number) => n.toLocaleString(locale.value);
             $t("docs.wastedLands.utgard.camera")
           }}</span>
           <button
-            v-for="cam in TILE_ORIENTATIONS"
+            v-for="cam in volcanoCameras"
             :key="cam"
             type="button"
             class="variant-button"

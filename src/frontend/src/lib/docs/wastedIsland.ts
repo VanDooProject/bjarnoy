@@ -760,6 +760,15 @@ export function resolveIslandClip(
   return undefined;
 }
 
+/**
+ * The cameras a giant's art ships: those with a centre part (`<family>_<O>_level000_partC`) in `category`, the frame the
+ * map also keys a giant's kept views on (`giantOrientationFor`). The 3D_assets pipeline can keep only some rotations of
+ * a tile (README "Kept orientations", e.g. the wasted volcano's SW and SE), so a docs camera picker offers these.
+ */
+export function giantCameras(family: string, category: string): TileOrientation[] {
+  return TILE_ORIENTATIONS.filter((o) => resolvesDirectly(`${family}_${o}_level000_partC`, category));
+}
+
 /** Whether `family` has an animated clip for *any* of its 7 parts at `orientation` — used to decide whether a giant card's hover-to-animate affordance applies at all (e.g. `giantvolcano_wasted` does, `giantutgard` doesn't). */
 export function giantFamilyHasClip(family: string, orientation: TileOrientation): boolean {
   return GIANT_PARTS.some((part) => resolveIslandClip(`${family}_${orientation}_level000_part${part}`) !== undefined);
