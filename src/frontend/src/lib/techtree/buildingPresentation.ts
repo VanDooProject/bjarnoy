@@ -11,7 +11,8 @@ import { buildingArt, terrainArt, type ArtRef } from '../map/buildingArt';
 const PREVIEW_LEVEL: Record<string, number> = {
   longhouse: 4,
   storagehouse: 4,
-  farm: 1,
+  // The wheat farm's top art level, its fullest.
+  farm: 10,
   lumberjack: 2,
   tower: 0,
   pumpkinfarm: 1,
