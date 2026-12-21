@@ -1525,7 +1525,7 @@ describe('terrain rebuild cadence', () => {
   // The vendored atlas manifests (a gitignored submodule: absent where it was not checked out, then the check is skipped).
   const manifests = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.json', { eager: true, import: 'default' }) as Record<
     string,
-    { frames?: Record<string, { sourceSize?: { h: number } }> }
+    { frames?: Record<string, { sourceSize?: { h: number } }>; meta?: { scale?: string } }
   >;
   const vendored = Object.keys(manifests).length > 0;
 
@@ -1533,7 +1533,8 @@ describe('terrain rebuild cadence', () => {
     const heights = Object.values(manifests).flatMap((m) =>
       Object.entries(m.frames ?? {})
         .filter(([name]) => /^giant[a-z]+_.*_part/.test(name))
-        .map(([, frame]) => frame.sourceSize?.h ?? 0),
+        // Raw manifest heights are page px: a 2x pack's are twice the logical ones the margins are in.
+        .map(([, frame]) => (frame.sourceSize?.h ?? 0) / (Number(m.meta?.scale) || 1)),
     );
     expect(heights.length).toBeGreaterThan(0);
     expect(Math.max(...heights)).toBeLessThanOrEqual(GIANT_MAX_NATIVE_H);

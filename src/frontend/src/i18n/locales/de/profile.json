@@ -61,6 +61,8 @@
     "antialiasHint": "Glattere Grenzen und Umrisse auf der Karte. Aus ist auf langsamen Geräten schneller; gilt beim nächsten Öffnen der Karte.",
     "simpleTroops": "Einfache Truppen",
     "simpleTroopsHint": "Armeen auf der Karte als Flagge statt als Figuren.",
+    "sharpArt": "Scharfe Kartengrafik",
+    "sharpArtHint": "Felder und Gebäude in doppelter Auflösung, für leistungsstarke Geräte. Braucht etwa dreimal so viel Grafikspeicher; gilt, sobald du die Seite neu lädst.",
     "status": {
       "forcedOn": "An (auf diesem Gerät)",
       "forcedOff": "Aus (auf diesem Gerät)",

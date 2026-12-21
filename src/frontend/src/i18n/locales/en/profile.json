@@ -61,6 +61,8 @@
     "antialiasHint": "Smoother borders and outlines on the map. Off is faster on slow devices; applies the next time the map opens.",
     "simpleTroops": "Simple troops",
     "simpleTroopsHint": "Armies as a flag instead of their figures on the map.",
+    "sharpArt": "Sharp map art",
+    "sharpArtHint": "Tiles and buildings at twice the resolution, for strong devices. Uses about three times the graphics memory; applies after you reload the page.",
     "status": {
       "forcedOn": "On (this device)",
       "forcedOff": "Off (this device)",

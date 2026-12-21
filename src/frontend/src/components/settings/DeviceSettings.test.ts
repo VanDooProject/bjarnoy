@@ -63,6 +63,7 @@ describe('DeviceSettings', () => {
       'Menu animations',
       'Smooth edges',
       'Simple troops',
+      'Sharp map art',
     ]);
     wrapper.unmount();
   });
