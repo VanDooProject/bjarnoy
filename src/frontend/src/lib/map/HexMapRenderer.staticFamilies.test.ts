@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AxialCoord } from '../hex/coords';
+import { GIANT_PARTS, giantCoverage } from './giantTiles';
 import type { TileTextures } from './textures';
-import type { Tile } from './types';
+import { TILE_ORIENTATIONS, type Tile } from './types';
 
 const requestStaticFamilies = vi.fn();
 const releaseStaticFamilies = vi.fn();
@@ -21,6 +22,7 @@ const { buildTileTextures } = await import('./textures');
 interface Plan {
   families: Set<string>;
   animUnits: Set<string>;
+  topEntries: Map<string, { texture: unknown }>;
 }
 interface Internals {
   textures: TileTextures | null;
@@ -149,5 +151,37 @@ describe('HexMapRenderer static building families', () => {
     expect(internals.staticReleasePending).toBe(false);
     renderer.setSettlementId('b');
     expect(internals.staticReleasePending).toBe(true);
+  });
+});
+
+describe('HexMapRenderer giant rotation', () => {
+  it('draws every hex of a wasted volcano in a view its wasted art ships, with no plain volcano art in the pack', () => {
+    const anchor = { q: 0, r: 0 };
+    const kept = ['SW', 'SE'] as const;
+    for (const orientation of TILE_ORIENTATIONS) {
+      const tiles = Object.fromEntries(
+        giantCoverage(anchor).map(({ coord, part }) => [
+          `${coord.q},${coord.r}`,
+          { wasted: true, orientation, giant: { family: 'giantvolcano', anchor, part, orientation } } as Partial<Tile>,
+        ]),
+      );
+      const renderer = setup(tiles);
+      // The pack after 3D_assets#256: the grass volcano is gone, the wasted one ships only SW and SE.
+      renderer.textures!.giants = {
+        giantvolcano_wasted: Object.fromEntries(
+          kept.map((o) => [o, Object.fromEntries(GIANT_PARTS.map((part) => [part, { height: 300, view: o }]))]),
+        ),
+      } as unknown as TileTextures['giants'];
+
+      const { topEntries } = renderer.planTerrainEntries(
+        giantCoverage(anchor).map(({ coord }) => coord),
+        false,
+      );
+
+      const views = [...topEntries.values()].map((e) => (e.texture as { view: string }).view);
+      expect(views).toHaveLength(GIANT_PARTS.length);
+      expect(new Set(views).size).toBe(1);
+      expect(kept).toContain(views[0]);
+    }
   });
 });
