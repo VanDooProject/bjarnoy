@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Rectangle, Texture, TextureSource } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { GIANT_PARTS, giantCoverage } from './giantTiles';
 import type { TileTextures } from './textures';
@@ -22,6 +23,7 @@ const { buildTileTextures } = await import('./textures');
 interface Plan {
   families: Set<string>;
   animUnits: Set<string>;
+  baseEntries: Map<string, { texture: unknown; crop?: unknown }>;
   topEntries: Map<string, { texture: unknown }>;
 }
 interface Internals {
@@ -77,6 +79,31 @@ describe('HexMapRenderer static building families', () => {
     expect(families).toContain('lumberjack_mixed');
     expect(families).not.toContain('lumberjack');
     expect(families).toContain('stavetower_sand');
+  });
+
+  it('draws a Harbour without its art as the plain coastal water of its hex, whole, and asks for the art', () => {
+    // The fallback used to be cut in two like an unsplit tall building. Atlas frames are trimmed, so the cut put the water's top
+    // face one hex too far north, above the water mesh, and smeared its sand skirt over the Harbour's own hex. The cut's own top half also kept the family from
+    // being asked for, so the Harbour stayed like that for good.
+    const model = new WorldModel();
+    model.getTile = tileAt({ '0,0': { terrain: 'sea', isCoastalWater: true, orientation: 'E', variant: 0, buildingType: 'harbour', buildingLevel: 1 } });
+    const renderer = new HexMapRenderer({ mode: 'settlement', worldModel: model } as never) as unknown as Internals;
+    const coastal = new Texture({
+      source: new TextureSource({ width: 256, height: 256 }),
+      frame: new Rectangle(8, 8, 208, 158),
+      orig: new Rectangle(0, 0, 200, 300),
+      trim: new Rectangle(-4, 146, 208, 158),
+    });
+    renderer.textures = buildTileTextures([{ textures: {}, frameMeta: {}, clips: {} }]);
+    renderer.textures.coastalBase.E = [coastal];
+
+    const { baseEntries, topEntries, families } = renderer.planTerrainEntries([{ q: 0, r: 0 }], false);
+
+    expect(families).toContain('harbour');
+
+    expect(baseEntries.get('0,0')?.texture).toBe(coastal);
+    expect(baseEntries.get('0,0')?.crop).toBeUndefined();
+    expect(topEntries.size).toBe(0);
   });
 
   it('asks the loader for the drawn families once, then only for the ones that are new', () => {

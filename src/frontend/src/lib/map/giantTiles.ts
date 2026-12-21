@@ -260,10 +260,8 @@ export function giantCoverage(anchor: AxialCoord): GiantCoverage[] {
  * a cropped sprite at `grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY` where
  * `cropOffsetY` scales `crop.nativeY`, so a negative `nativeY` (this frame
  * starting `H - 300` px above where a normal tile's canvas would start) is
- * exactly what pushes the sprite up by that amount — no special-casing of
- * "full, non-sub texture" needed on top of what `splitLegacyTexture`'s crops
- * already exercise, since `syncSpriteLayer` only ever reads `nativeY`/
- * `nativeH`, never whether the texture itself is a sub-region of a larger one.
+ * exactly what pushes the sprite up by that amount — no special-casing
+ * needed, since `syncSpriteLayer` only ever reads `nativeY`/`nativeH`.
  */
 export function giantCrop(nativeH: number): { nativeY: number; nativeH: number } {
   return { nativeY: NATIVE_CANVAS_H - nativeH, nativeH };

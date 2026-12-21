@@ -80,7 +80,6 @@ import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type Arm
 import { FOG_DESATURATE_DEFAULTS, FogDesaturateFilter, fogFilterArea } from './fog/FogDesaturateFilter';
 import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
-import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
@@ -127,7 +126,6 @@ import {
   palisadeArtFor,
   riverTexturesFor,
   staticFamilyFor,
-  textureKeyFor,
   animUnitFor,
   topAnimFor,
   topAnimTextures,
@@ -1309,14 +1307,13 @@ type TerrainArtPlan =
   // A hex a peak piece covers on a `peak` world (peakPieces.ts): its part as the top, its base override or the grass base under it.
   | { kind: 'peak'; tile: Tile; top: Texture; base?: Texture }
   | { kind: 'river'; river: RiverTile }
-  // A camp, endgame site, wall (`animated: false`), river building or plain tile (`plain`).
-  | { kind: 'art'; tile: Tile; art?: RiverArt; animated: boolean; plain?: boolean };
+  // A camp, endgame site, wall (`animated: false`), river building or plain tile.
+  | { kind: 'art'; tile: Tile; art?: RiverArt; animated: boolean };
 
-/** A hex's base art, and the top half that comes with it rather than from the plan (a river's top, a legacy split's top). */
+/** A hex's base art, and the top half that comes with it rather than from the plan (a river's top). */
 interface BaseArt {
   texture: Texture;
-  crop?: { nativeY: number; nativeH: number };
-  top?: { texture: Texture; crop?: { nativeY: number; nativeH: number } };
+  top?: { texture: Texture };
 }
 
 // The flat top-face diamond (isoTopPoints) spans world-y 0..TILE_H from the
@@ -4664,7 +4661,7 @@ export class HexMapRenderer {
   }
 
   /** The art the ghost shows for `type` on `coord`: the building's top (the ground stays the hex's own), else the whole tile as it would be drawn. */
-  private buildGhostArt(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
+  private buildGhostArt(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): Texture | null {
     const textures = this.textures;
     if (!textures || this.options.mode !== 'settlement') return null;
     const plan = this.buildGhostPlan(coord, type, lineWalls);
@@ -4672,9 +4669,9 @@ export class HexMapRenderer {
     const base = this.baseArtOf(coord, plan);
     if (plan.kind === 'art') {
       const top = topTextureFor(textures, plan.tile, plan.art);
-      if (top) return { texture: top };
+      if (top) return top;
     }
-    return base.top ?? base;
+    return (base.top ?? base).texture;
   }
 
   /** How a ghost of `type` on `coord` would be drawn (the hex's own tile with the building on it), or `undefined` on a giant. */
@@ -4712,11 +4709,10 @@ export class HexMapRenderer {
       }
       if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
       const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
-      const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
-      sprite.texture = art.texture;
+      sprite.texture = art;
       sprite.width = TILE_W;
-      sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
-      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
+      sprite.height = TILE_CANVAS_H;
+      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET };
       sprite.position.set(this.buildGhostRests[i].x, this.buildGhostRests[i].y);
       sprite.alpha = BUILD_GHOST_ALPHA;
       sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
@@ -6209,7 +6205,7 @@ export class HexMapRenderer {
     const peak = this.peakPlanAt(c, tile);
     if (peak) return peak;
     if (river) return { kind: 'river', river };
-    return { kind: 'art', tile, animated: true, plain: true };
+    return { kind: 'art', tile, animated: true };
   }
 
   /**
@@ -6232,7 +6228,7 @@ export class HexMapRenderer {
 
   /**
    * The base art of a planned hex (see `terrainArtPlanAt`), plus the top it comes with when it is not drawn from the plan alone: a
-   * river's top, or the top half of a code-side legacy split.
+   * river's top.
    */
   private baseArtOf(c: AxialCoord, plan: TerrainArtPlan): BaseArt {
     const textures = this.textures!;
@@ -6246,16 +6242,8 @@ export class HexMapRenderer {
         const { base, top } = this.riverTexturesAt(c, plan.river);
         return { texture: base, top: { texture: top } };
       }
-      case 'art': {
-        const texture = baseTextureFor(textures, plan.tile, plan.art);
-        // No `top` half in the pack for this family, and its art rises above the top face: cut it in code (legacyTileSplit.ts) so
-        // the overhanging part sits in terrainTop, above the water mesh, instead of being painted over by it.
-        if (plan.plain && waterDebugFlags.legacyTileSplit && LEGACY_TALL_KEYS.has(textureKeyFor(plan.tile)) && !topTextureFor(textures, plan.tile)) {
-          const split = splitLegacyTexture(texture);
-          return { texture: split.base.texture, crop: split.base, top: { texture: split.top.texture, crop: split.top } };
-        }
-        return { texture };
-      }
+      case 'art':
+        return { texture: baseTextureFor(textures, plan.tile, plan.art) };
     }
   }
 
@@ -6302,9 +6290,9 @@ export class HexMapRenderer {
       const key = coordKey(c);
       const plan = this.terrainArtPlanAt(c, tile, river);
       const base = this.baseArtOf(c, plan);
-      baseEntries.set(key, { texture: base.texture, coord: c, crop: base.crop });
+      baseEntries.set(key, { texture: base.texture, coord: c });
       if (base.top) {
-        topEntries.set(key, { texture: base.top.texture, coord: c, crop: base.top.crop });
+        topEntries.set(key, { texture: base.top.texture, coord: c });
       } else if (plan.kind === 'giant') {
         // A giant tile (see giantTiles.ts) replaces only this hex's *top* sprite.
         // A giant on a wasted island's own anchor tile renders with that
@@ -6406,14 +6394,14 @@ export class HexMapRenderer {
     this.waterDryEntries = maskEntries(baseEntries.values(), (c) => drawsAsSea(worldModel.getTile(c.q, c.r).terrain), artOrigin);
     this.bogLakeEntries = maskEntries(baseEntries.values(), (_c, texture) => LAKE_FRAME_RE.test(texture.label ?? ''), artOrigin);
     // The flow cells drawn are the hexes within the water mask's own window of the viewport; their neighbours and downstream chain come
-    // from the same source whether in view or not. A hex drawn this rebuild reuses the base art it was drawn with (a legacy split's
-    // cropped base draws no flow); any other hex resolves it from its plan, the same one `rebuildTerrain` uses.
+    // from the same source whether in view or not. A hex drawn this rebuild reuses the base art it was drawn with;
+    // any other hex resolves it from its plan, the same one `rebuildTerrain` uses.
     const flowSource = createRiverFlowEntrySource(
       { getRiverTile: (q, r) => worldModel.getRiverTile(q, r), getBog: (q, r) => worldModel.getTile(q, r).bog, seaFacingDirectionOf: (c, d) => worldModel.seaFacingDirectionOf(c, d) },
       (c) => {
         const drawn = baseEntries.get(coordKey(c));
         const base = drawn ?? this.baseArtOf(c, this.terrainArtPlanAt(c, worldModel.getTile(c.q, c.r), worldModel.getRiverTile(c.q, c.r)));
-        return base.crop ? undefined : base.texture;
+        return base.texture;
       },
       artOrigin,
     );
@@ -6423,8 +6411,8 @@ export class HexMapRenderer {
       visibleWorldRect(this.camera, this.viewport, WATER_MASK_VIEW_MARGIN + REBUILD_MOVE_THRESHOLD),
     );
     this.riverFlowEntries = [];
-    for (const { texture, coord, crop } of baseEntries.values()) {
-      if (!texture || crop || !hexInBounds(coord, flowBounds)) continue;
+    for (const { texture, coord } of baseEntries.values()) {
+      if (!texture || !hexInBounds(coord, flowBounds)) continue;
       const entry = flowSource.entryAt(coord);
       if (entry) this.riverFlowEntries.push(entry);
     }
@@ -6731,10 +6719,8 @@ export class HexMapRenderer {
 
   private syncSpriteLayer(
     layer: SpriteLayer,
-    // `crop` carries a code-side base/top split (legacyTileSplit.ts's
-    // splitLegacyTexture) for art the pack hasn't split yet — native-pixel
-    // offset and height inside the 200x300 tile, so the piece lands exactly
-    // where the whole sprite would have.
+    // `crop` places art taller than a tile (giantCrop: giants, peak pieces): native-pixel
+    // offset and height relative to the 200x300 tile canvas.
     entries: Map<
       string,
       { texture: Texture; coord: AxialCoord; crop?: { nativeY: number; nativeH: number }; anim?: TileAnimClip; actionHeld?: boolean }

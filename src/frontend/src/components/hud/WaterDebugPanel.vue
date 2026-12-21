@@ -45,7 +45,6 @@ const LABELS: Record<WaterDebugToggle, string> = {
   showWaterMask: 'Debug: show the raw water mask',
   riverFlow: 'River ripples (settlement)',
   showRiverFlow: 'Debug: show river ripple phase',
-  legacyTileSplit: 'Split unsplit tall art in code',
   bogLakeFoam: 'Bog lakes: gust foam lines',
   bogLakeSheen: 'Bog lakes: gust sheen',
   bogLakeCatsPaws: "Bog lakes: gust cat's paws",

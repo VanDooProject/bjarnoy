@@ -203,9 +203,9 @@ describe('worldLayerOrder', () => {
   });
 
   it('puts the water mesh above the ground art and below the tall art in settlement mode', () => {
-    // §3.3. The second half is what keeps a magictower's spire out of the
-    // water: anything routed to terrainTop draws above the mesh by
-    // construction, whatever the art's height (see legacyTileSplit.ts).
+    // §3.3. The second half is what keeps tall art out of the water:
+    // anything routed to terrainTop draws above the mesh by
+    // construction, whatever the art's height.
     expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', 'water'));
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'top'));
   });
