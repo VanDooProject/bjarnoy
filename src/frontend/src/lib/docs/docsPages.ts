@@ -107,7 +107,7 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
     page('realm', '/docs/realm', 'stavetower_SE_level003', 'backdrop', ['founding', 'walls', 'wildlifeCamps']),
   ]),
   group('move', [
-    page('training', '/docs/training', 'barracks_SE_level004', 'backdrop', ['founding', 'ships', 'realm']),
+    page('training', '/docs/training', 'barracksring_SE_level004', 'backdrop', ['founding', 'ships', 'realm']),
     page('units', '/docs/units', 'archeryrange_SE_level004', 'backdrop', ['training', 'ships', 'landMovement']),
     page('founding', '/docs/founding', 'cartworkshop_SE_level004', 'backdrop', ['landMovement', 'wildlifeCamps', 'realm']),
     page('beachCamp', '/docs/beach-camp', 'beachcamp_SE_level001', 'backdrop', ['founding', 'ships', 'realm']),

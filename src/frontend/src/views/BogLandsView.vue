@@ -90,14 +90,10 @@ const BUILDINGS = [
   { id: "claybrickworks", family: "claybrickworks" },
 ] as const;
 
-// The bog-to-grass margins (3D_assets hextile138-142). The game doesn't place them (the map draws the bog's edges
-// itself, `bogEdge.ts`), so they are listed in an admin note only.
-const MARGINS = ["bay", "shore", "half", "tongue", "spit"] as const;
-
 interface Entry {
   /** Anchor id, also the key of the entry's picker state. */
   id: string;
-  group: "ground" | "water" | "buildings" | "margins";
+  group: "ground" | "water" | "buildings";
   family: string;
   /** `''` for the plain look plus every `_variantNNN` the atlas has (empty for a building). */
   looks: string[];
@@ -127,16 +123,9 @@ const ENTRIES: Entry[] = [
     looks: [],
     levels: levelsOf(b.family),
   })),
-  ...MARGINS.map((id) => ({
-    id: `margin-${id}`,
-    group: "margins" as const,
-    family: `bogmargin_${id}`,
-    looks: looksOf(`bogmargin_${id}`),
-    levels: [],
-  })),
 ];
 
-const GROUPS = ["ground", "water", "buildings", "margins"] as const;
+const GROUPS = ["ground", "water", "buildings"] as const;
 const entriesIn = (group: Entry["group"]) =>
   ENTRIES.filter((e) => e.group === group);
 
@@ -170,8 +159,6 @@ function lookName(entry: Entry, i: number): string {
 }
 
 function keyPrefix(entry: Entry): string {
-  if (entry.group === "margins")
-    return `docs.bogLands.margins.tiles.${entry.id.slice("margin-".length)}`;
   return `${entry.group === "water" ? "docs.bogLands.water.shapes" : "docs.bogLands.buildings"}.${entry.id}`;
 }
 function titleOf(entry: Entry): string {
@@ -193,13 +180,12 @@ function artNoteOf(entry: Entry): string | undefined {
 const { visible: adminNotes } = useDocsAdminNotes();
 const tocLinks = computed(() => [
   { href: "#example-map", label: t("docs.bogLands.example.heading") },
-  ...ENTRIES.filter((entry) => entry.group !== "margins").map((entry) => ({
+  ...ENTRIES.map((entry) => ({
     href: `#${entry.id}`,
     label: titleOf(entry),
   })),
   ...(adminNotes.value
     ? [
-        { href: "#margins", label: t("docs.bogLands.margins.heading") },
         { href: "#map-rules", label: t("docs.bogLands.rules.heading") },
       ]
     : []),
@@ -227,14 +213,7 @@ const tocLinks = computed(() => [
       <BogIsland />
     </section>
 
-    <!-- The margins are admin-only: the game doesn't place those tiles. -->
-    <component
-      :is="group === 'margins' ? DocsAdminNote : 'div'"
-      v-for="group in GROUPS"
-      :id="group === 'margins' ? 'margins' : undefined"
-      :key="group"
-      :as="group === 'margins' ? 'section' : undefined"
-    >
+    <div v-for="group in GROUPS" :key="group">
       <h2 class="group-heading">
         {{ $t(`docs.bogLands.${group}.heading`) }}
       </h2>
@@ -288,7 +267,7 @@ const tocLinks = computed(() => [
           />
         </template>
       </DocsTileEntry>
-    </component>
+    </div>
 
     <DocsAdminNote id="map-rules" as="section" class="block">
       <h2>{{ $t("docs.bogLands.rules.heading") }}</h2>

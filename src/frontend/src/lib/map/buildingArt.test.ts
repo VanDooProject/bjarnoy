@@ -198,3 +198,18 @@ describe('forestLookLayers', () => {
     expect(forestLookLayers('forest_birch', 99)).toBeUndefined();
   });
 });
+
+describe('the Lumberjack picture', () => {
+  const lumberjack = (tile: Parameters<typeof buildingArtOnTile>[2]) => buildingArtOnTile('lumberjack', 4, tile);
+
+  it('is the biome lumberjack in a living forest, and the mixed one on a wasted forest or anywhere else', () => {
+    expect(lumberjack({ terrain: 'forest', forestKind: 'birch' })).toEqual(buildingArtByFamily('lumberjack_birch', 4));
+    expect(lumberjack({ terrain: 'forest', forestKind: 'taiga' })).toEqual(buildingArtByFamily('lumberjack_taiga', 4));
+    const mixed = buildingArtByFamily('lumberjack_mixed', 4);
+    expect(mixed).toBeDefined();
+    expect(lumberjack({ terrain: 'forest', forestKind: 'birch', wasted: true })).toEqual(mixed);
+    expect(lumberjack({ terrain: 'grass' })).toEqual(mixed);
+    // The type's own picture (no tile at hand) is the mixed one too: the plain family is gone.
+    expect(buildingArt('lumberjack', 4)).toEqual(mixed);
+  });
+});

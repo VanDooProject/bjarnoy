@@ -45,8 +45,7 @@ describe('longhouseLock', () => {
   });
 
   it('does not lock a type with no catalogue entry at all', () => {
-    // "hut" is demo-only and has no backend definition, so there is no gate to
-    // report — it must not read as locked.
+    // A type without a backend definition has no gate to report, so it must not read as locked.
     expect(longhouseLock(undefined, 1)).toBeUndefined();
   });
 });

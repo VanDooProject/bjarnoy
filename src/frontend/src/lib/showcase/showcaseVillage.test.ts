@@ -39,7 +39,6 @@ describe('buildShowcaseVillage', () => {
     const own = buildingsOf(built.model, built.settlement.id, built.center);
     expect(own.length).toBeGreaterThanOrEqual(26);
     expect(own.filter((t) => t.buildingType === 'tower')).toHaveLength(3);
-    expect(own.filter((t) => t.buildingType === 'hut').length).toBeGreaterThanOrEqual(5);
     expect(own.some((t) => t.buildingType === 'harbour')).toBe(true);
   });
 

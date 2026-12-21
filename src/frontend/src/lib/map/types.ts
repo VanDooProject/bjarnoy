@@ -348,7 +348,6 @@ export interface Tile {
   ownerId?: string;
   buildingType?:
     | 'longhouse'
-    | 'hut'
     | 'farm'
     | 'tower'
     | 'fishinghut'

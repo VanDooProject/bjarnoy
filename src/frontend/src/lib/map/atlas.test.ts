@@ -3,6 +3,8 @@ import {
   ATLAS_PACKS,
   animUnitPagesIn,
   pagesOfAnimUnit,
+  parseAnimUnit,
+  animUnit,
   categorySearchOrder,
   isPrefetchedCategory,
   findAtlasFrame,
@@ -186,7 +188,7 @@ describe('animUnitPagesIn', () => {
   const index = indexOf({
     '/atlas/buildings-anim-0.json': manifest({}, { a: clip('mill', 'SE'), b: clip('mill', 'E') }),
     '/atlas/buildings-anim-1.json': manifest({}, { c: clip('mill', 'SE'), d: clip('tree', '*') }),
-    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('hut', 'NW') }),
+    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('reindeerherder', 'NW') }),
     '/atlas/wasted-buildings-anim-0.json': manifest({}, { g: clip('mill', 'SE') }),
   });
 
@@ -194,7 +196,7 @@ describe('animUnitPagesIn', () => {
     const units = animUnitPagesIn(index, 'buildings-anim');
     expect(units.get('mill/SE')).toEqual([0, 1]);
     expect(units.get('mill/E')).toEqual([0]);
-    expect(units.get('hut/NW')).toEqual([2]);
+    expect(units.get('reindeerherder/NW')).toEqual([2]);
     expect(units.has('mill/NW')).toBe(false);
   });
 
@@ -205,6 +207,20 @@ describe('animUnitPagesIn', () => {
     // A unit with no clip of its own still finds the family's billboard pages.
     expect(pagesOfAnimUnit(units, 'tree/SW')).toEqual([1]);
     expect(pagesOfAnimUnit(units, 'unknown/SE')).toEqual([]);
+  });
+
+  it('ignores the level of a unit: a manifest scan knows none', () => {
+    const units = animUnitPagesIn(index, 'buildings-anim');
+    expect(pagesOfAnimUnit(units, 'mill/SE/3')).toEqual([0, 1]);
+    expect(pagesOfAnimUnit(units, 'tree/SW/0')).toEqual([1]);
+    expect(pagesOfAnimUnit(units, 'unknown/SE/2')).toEqual([]);
+  });
+
+  it('writes and reads a unit with and without a level', () => {
+    expect(animUnit('mill', 'SE')).toBe('mill/SE');
+    expect(animUnit('mill', 'SE', 0)).toBe('mill/SE/0');
+    expect(parseAnimUnit('mill/SE')).toEqual({ family: 'mill', orientation: 'SE' });
+    expect(parseAnimUnit('mill/SE/0')).toEqual({ family: 'mill', orientation: 'SE', level: 0 });
   });
 
   it('never mixes in another category\'s pages', () => {
