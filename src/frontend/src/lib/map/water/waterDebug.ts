@@ -87,13 +87,6 @@ export interface WaterDebugFlags {
    */
   riverStyle: number;
   /**
-   * Cut the unsplit tall art families into base/top halves in code
-   * (legacyTileSplit.ts) so their overhang sits above the water mesh. Off
-   * reproduces the artifact that exists to fix, which is the only way to see
-   * it. Goes away with the split itself once the art pack ships split.
-   */
-  legacyTileSplit: boolean;
-  /**
    * Bog lakes, settlement view (§ "Bog lakes — gusts in step with the forest"): thin white foam lines across the wind inside the gust band
    * that travels over the lake water with the forests' wind gust. Calm between gusts.
    */
@@ -132,7 +125,6 @@ export const waterDebugFlags: WaterDebugFlags = {
   riverFlow: true,
   showRiverFlow: false,
   riverStyle: 4,
-  legacyTileSplit: true,
   bogLakeFoam: false,
   bogLakeSheen: false,
   bogLakeCatsPaws: false,
