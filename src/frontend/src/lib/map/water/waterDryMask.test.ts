@@ -52,15 +52,8 @@ describe('maskEntries', () => {
     expect(entries).toEqual([]);
   });
 
-  it('skips land hexes and legacy-split crops', () => {
-    const entries = maskEntries(
-      [
-        { texture: Texture.WHITE, coord: { q: 1, sea: false } },
-        { texture: Texture.WHITE, coord: { q: 2, sea: true }, crop: { nativeY: 0, nativeH: 150 } },
-      ],
-      (c) => c.sea,
-      origin,
-    );
+  it('skips land hexes', () => {
+    const entries = maskEntries([{ texture: Texture.WHITE, coord: { q: 1, sea: false } }], (c) => c.sea, origin);
     expect(entries).toEqual([]);
   });
 });

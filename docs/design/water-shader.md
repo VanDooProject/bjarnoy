@@ -362,8 +362,8 @@ water in front of it instead — a wedge of wrong occlusion along every shore,
 which is precisely where the foam is. **Do not split `terrainBase`.**
 
 **Only art that rises *above* the top face can be over-painted**, and no base
-art does: the pack ships every family split into a `_base` frame, at most 1px
-above the top face, and a top frame that goes to `terrainTop`, above the mesh.
+art does: the pack ships every family split into a `_base` frame, a few px at
+most above the top face, and a top frame that goes to `terrainTop`, above the mesh.
 A building whose art is not loaded draws its hex's plain ground, uncut. (Until
 the pack was split, the tall unsplit families were cut in two in code; that is
 gone. The unsplit rows of the table are kept as measured at the time.)
