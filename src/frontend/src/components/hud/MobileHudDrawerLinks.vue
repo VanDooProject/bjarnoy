@@ -43,7 +43,7 @@ function onEntryClick(entry: HudNavEntry) {
   border: none;
   text-decoration: none;
   color: var(--muted);
-  padding: 10px 4px;
+  padding: 10px 8px;
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
@@ -53,9 +53,9 @@ function onEntryClick(entry: HudNavEntry) {
   -webkit-tap-highlight-color: transparent;
 }
 .drawer-locale {
-  padding: 10px 4px 4px;
+  padding: 10px 0 4px;
   border-top: 1px solid var(--panel-border);
-  margin-top: 4px;
+  margin: 4px 8px 0;
 }
 .link.active {
   color: var(--gold);

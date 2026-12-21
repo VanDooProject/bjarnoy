@@ -884,6 +884,16 @@ const backdropStyle = computed(() => {
   padding-left: 0;
   padding-right: 0;
 }
+/* Drawer open: the expanded pills are taller than the bar's 64px minimum, so
+   nothing centres them any more and they need their own space to the screen
+   edge the bar is docked to (the other side has the grip's strip). */
+.hud-bar--drag-enabled:has(.resource-bar.expanded) {
+  padding-top: 12px;
+}
+.hud-bar--drag-enabled.hud-bar--bottom:has(.resource-bar.expanded) {
+  padding-top: 20px;
+  padding-bottom: 12px;
+}
 /* Android-notification-shade style grabber: a short rounded bar centred on
    the reserved strip above, not a chevron — the owner's annotated screenshot
    asked for the chevron gone entirely, not just relabelled. `position:
@@ -1316,8 +1326,11 @@ const backdropStyle = computed(() => {
   display: flex;
   flex-direction: column;
 }
+/* 8px here plus 8px in every row / divider (MobileHudDrawer.vue and its
+   links): text, icons and dividers all start on the 16px HUD gutter, and a
+   row's hover background still reaches past its text. */
 .hud-drawer-content {
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
 }
 .hud-drawer--bottom .hud-drawer-content {
   /* Restores the bottom-docked drawer's own anchoring — the content used to

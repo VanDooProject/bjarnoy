@@ -182,7 +182,9 @@ queue itself changes, so caching `available` would drift stale between polls.
 `BuildQueuePanel.vue`'s fabricated `TOTAL_SLOTS` is gone; the header reads the real
 `{{ slotsUsed }} / {{ slots }}`. A waiting row renders dim, with no progress bar, "Waiting for a slot" in
 place of a countdown, and is still cancellable. `ResourceBar.vue` draws a dim reserved segment (the trailing
-slice of the stock already in the bar) plus a "(N reserved)" hint per pill. `BuildingModal.vue` checks
+slice of the stock already in the bar) plus a "(N reserved)" hint per pill. The one-line pills (phones, narrow
+desktop windows) show the hint only when the whole row fits with it; the open phone menu and the landscape rail
+never show it, only the dim segment. `BuildingModal.vue` checks
 affordability against `available`, reads "Queue build" when no slot is free, and shows "Queued — waiting for
 a construction slot" instead of a build/upgrade button on a hex that already has one. `TrainingModal.vue` and
 `ArmyPanel.vue`'s dispatch-provisions default are computed from `available` too.
