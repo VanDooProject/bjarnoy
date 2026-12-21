@@ -39,6 +39,16 @@ describe('HexMapRenderer.resize', () => {
     expect(placedAt).toEqual([before - 32.5]);
   });
 
+  it('leaves the markers\' fades to the tick', () => {
+    const { r } = mounted();
+    const fades = r as unknown as { markerFadeDeltaMs(): number };
+    const during: number[] = [];
+    r.setFrameObserver(() => during.push(fades.markerFadeDeltaMs()));
+    r.resize(415, 745);
+    expect(during).toEqual([0]);
+    expect(fades.markerFadeDeltaMs()).toBe(16);
+  });
+
   it('draws nothing at once behind a cover, but once in the frame after it', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     try {

@@ -3624,6 +3624,14 @@ export class HexMapRenderer {
     this.app!.render();
   };
 
+  /** True while a resize places the markers outside the tick: their fades keep their alpha. */
+  private markerFadesHeld = false;
+
+  /** How far the markers' fades move on in this pass. */
+  private markerFadeDeltaMs(): number {
+    return this.app && !this.markerFadesHeld ? clampAnimationDeltaMs(this.app.ticker.deltaMS) : 0;
+  }
+
   /** Places everything positioned in screen pixels (the HTML overlays, the markers, the label plane) from the current camera and viewport. */
   private placeOverlays() {
     // HTML overlays placed from the camera (the building HUD) follow in this same frame, so what they place is the frame Pixi
@@ -3637,6 +3645,27 @@ export class HexMapRenderer {
     this.labelOverlay?.setPlane(this.camera, this.viewport, window.devicePixelRatio || 1);
   }
 
+  /** Switches the dark tier's filter and the mist quad on or off for the current camera and viewport. */
+  private updateFogVisibility(): { darkTierVisible: boolean; mistVisible: boolean } {
+    // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
+    // settlement yet (settlement-mode preview) or the local player hasn't
+    // founded one (world mode) means there's nothing to fog — without this,
+    // both quads' placeholder (fully-unknown) texture would blanket a view
+    // the rest of the renderer deliberately leaves unfogged.
+    const fogActive = this.isFogActive();
+    // The dark tier is off (no filter pass at all) while a debug view shows the field's channels: the filter would grade them.
+    // No fog anywhere in view: the filter, the mist and the field render would change no pixel, so none of them runs.
+    const fogInView = fogActive && this.fogInView();
+    const darkTierVisible = fogInView && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
+    const mistVisible = fogInView && fogDebugFlags.maskUnknown;
+    this.whiteMistLayer.mesh.visible = mistVisible;
+    if (darkTierVisible !== this.darkTierFiltered) {
+      this.darkTierFiltered = darkTierVisible;
+      this.underFogLayer.filters = darkTierVisible ? [this.fogDesaturateFilter] : [];
+    }
+    return { darkTierVisible, mistVisible };
+  }
+
   /**
    * Draws the resized map at once, inside the ResizeObserver callback, so the browser never paints the new size with the old
    * frame. Left to the next tick, a phone's address bar sliding in or out showed the last frame squeezed into the new height
@@ -3648,9 +3677,13 @@ export class HexMapRenderer {
       this.coveredWarmup.request();
       return;
     }
+    // This frame's tick has already moved the fades on.
+    this.markerFadesHeld = true;
     this.placeOverlays();
+    this.markerFadesHeld = false;
     this.updateLayerCaches();
-    if (this.darkTierFiltered || this.whiteMistLayer.mesh.visible) this.fogField.update(this.app!.renderer);
+    const { darkTierVisible, mistVisible } = this.updateFogVisibility();
+    if (darkTierVisible || mistVisible) this.fogField.update(this.app!.renderer);
     this.renderIfChanged();
   }
 
@@ -3719,22 +3752,7 @@ export class HexMapRenderer {
     this.waterLayer.tick(this.mapAnimMs);
     this.bogLakeLayer.tick(this.lakeClockMs);
     if (this.updateLayerCaches()) this.renderRequested = true;
-    // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
-    // settlement yet (settlement-mode preview) or the local player hasn't
-    // founded one (world mode) means there's nothing to fog — without this,
-    // both quads' placeholder (fully-unknown) texture would blanket a view
-    // the rest of the renderer deliberately leaves unfogged.
-    const fogActive = this.isFogActive();
-    // The dark tier is off (no filter pass at all) while a debug view shows the field's channels: the filter would grade them.
-    // No fog anywhere in view: the filter, the mist and the field render would change no pixel, so none of them runs.
-    const fogInView = fogActive && this.fogInView();
-    const darkTierVisible = fogInView && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
-    const mistVisible = fogInView && fogDebugFlags.maskUnknown;
-    this.whiteMistLayer.mesh.visible = mistVisible;
-    if (darkTierVisible !== this.darkTierFiltered) {
-      this.darkTierFiltered = darkTierVisible;
-      this.underFogLayer.filters = darkTierVisible ? [this.fogDesaturateFilter] : [];
-    }
+    const { darkTierVisible, mistVisible } = this.updateFogVisibility();
     if (darkTierVisible) this.fogDesaturateFilter.setTuning(
         fogDebugTuning,
         this.options.mode === 'world' ? fogDebugTuning.worldDesaturate : fogDebugTuning.desaturate,
@@ -7481,7 +7499,7 @@ export class HexMapRenderer {
       covered: this.settlementBadgeCovered,
       rect: badgeScreenRect(this.toScreen(center), badge, zoomScale),
     });
-    const dtMs = this.app ? clampAnimationDeltaMs(this.app.ticker.deltaMS) : 0;
+    const dtMs = this.markerFadeDeltaMs();
     const vis = markerFadeStep(this.badgeVisibility.get(settlement.id) ?? 1, occluded, dtMs, prefersReducedMotion());
     if (vis < 1) this.badgeVisibility.set(settlement.id, vis);
     else this.badgeVisibility.delete(settlement.id);
@@ -8250,7 +8268,7 @@ export class HexMapRenderer {
   private syncTroopTopFades(faded: ReadonlySet<string>) {
     for (const key of faded) if (!this.troopTopFades.has(key)) this.troopTopFades.set(key, 1);
     if (this.troopTopFades.size === 0) return;
-    const deltaMs = clampAnimationDeltaMs(this.app?.ticker.deltaMS ?? 0);
+    const deltaMs = this.markerFadeDeltaMs();
     for (const [key, current] of this.troopTopFades) {
       const alpha = easeAlpha(current, faded.has(key) ? TROOP_TOP_FADE_ALPHA : 1, deltaMs, TROOP_TOP_FADE_MS);
       const sprite = this.terrainTop.active.get(key);
