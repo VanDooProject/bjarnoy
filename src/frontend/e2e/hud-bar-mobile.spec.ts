@@ -480,6 +480,41 @@ test.describe('mobile HUD bar', () => {
     await expectPillsEvenlySpaced(page);
   });
 
+  // Regression: with resources reserved for the build queue, the "(N reserved)" hints pushed the row past both screen edges.
+  test('reserved amounts never push the pills off the bar, and the open menu does not show them', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await SettlementPage.found(page);
+    await page.evaluate(() => {
+      window.__demoWorld().hud.reserved = { wood: 60, stone: 50, food: 0, iron: 20 };
+    });
+    // The dim slice of the fill bar is what still marks them.
+    await expect(page.locator(`${REAL_BAR} .fill-reserved`)).toHaveCount(3);
+    await expect(page.locator(`${REAL_BAR} .reserved-hint`)).toHaveCount(0);
+    await expectPillsNotClipped(page);
+
+    await openHudDrawer(page);
+    await expect(page.locator(`${REAL_BAR}.expanded .fill-reserved`)).toHaveCount(3);
+    await expect(page.locator(`${REAL_BAR} .reserved-hint`)).toHaveCount(0);
+    await expectPillsNotClipped(page);
+  });
+
+  test('open menu: pills keep off the screen edge, every row and divider starts on the 16px gutter', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await loginTestUser(page);
+    await SettlementPage.found(page);
+    await openHudDrawer(page);
+
+    const row = (await page.locator(REAL_BAR).boundingBox())!;
+    expect(row.y).toBeGreaterThanOrEqual(12);
+
+    const lefts = await page.locator('.hud-drawer').evaluate((drawer) => {
+      const contentLeft = (el: Element) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
+      return [...drawer.querySelectorAll('.head, .hud-menu-row, .link, .hud-menu-divider, .drawer-locale')].map(contentLeft);
+    });
+    expect(lefts.length).toBeGreaterThan(8);
+    expect([...new Set(lefts)]).toEqual([16]);
+  });
+
   test('drawer account section: logged in shows Profile + Log out, Profile navigates', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     await loginTestUser(page);

@@ -125,24 +125,32 @@ onBeforeUnmount(() => { isHudDrawerPending.value = false; });
   flex-direction: column;
   gap: 2px;
 }
-.drawer-account {
-  padding: 0 4px;
-}
+/* Everything sits 8px in from the drawer's own 8px padding (TopBar.vue's `.hud-drawer-content`): the 16px HUD gutter. */
 .drawer-nudge {
-  padding: 10px 4px 4px;
+  padding: 10px 0 4px;
   border-top: 1px solid var(--panel-border);
-  margin-top: 4px;
+  margin: 4px 8px 0;
 }
 .drawer-account :deep(.hud-menu-row) {
   font-size: 14px;
-  padding: 10px 4px;
+  padding: 10px 8px;
   color: var(--muted);
 }
 .drawer-account :deep(.hud-menu-row:hover) {
   color: var(--gold);
 }
 .drawer-account :deep(.head) {
-  padding-left: 4px;
-  padding-right: 4px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.drawer-account :deep(.hud-menu-divider),
+.drawer-account :deep(.worlds),
+.drawer-account :deep(.note) {
+  margin-left: 8px;
+  margin-right: 8px;
+}
+.drawer-account :deep(.worlds .row) {
+  padding-left: 0;
+  padding-right: 0;
 }
 </style>

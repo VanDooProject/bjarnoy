@@ -155,6 +155,13 @@ const useShortNotation = ref(false);
  */
 const useTightFont = ref(false);
 
+/**
+ * Whether the collapsed row has room for the "(N reserved)" hints next to
+ * full-notation numbers. Without it only the dim segment of the fill bar
+ * marks the reserved part. The open drawer and the rail never show the hint.
+ */
+const reservedFits = ref(false);
+
 /** `forceFull` lets the hidden measurer (below) always render full notation regardless of `useShortNotation`, since it exists to answer "would full notation fit". */
 function fmt(value: number, forceFull = false): string {
   return formatHudNumber(Math.floor(value), locale.value, forceFull ? false : useShortNotation.value);
@@ -303,12 +310,18 @@ async function updateFit(): Promise<void> {
     const all = [...pills.value, { value: population.value.current, rate: population.value.rate, cap: population.value.max }];
     useShortNotation.value = all.some((p) => Math.max(Math.abs(p.value), Math.abs(p.rate), Math.abs(p.cap)) >= RAIL_SHORT_FROM);
     useTightFont.value = false;
+    reservedFits.value = false;
     return;
   }
   const bar = barRef.value;
   const measure = measureRef.value;
   if (!bar || !measure) return;
+  // The clone carries the reserved hints; measured with them first, then
+  // without, so a hint gives way before any number gets shortened.
+  reservedFits.value = measure.scrollWidth <= bar.clientWidth;
+  measure.classList.add('resource-bar--no-reserved');
   const needsShort = measure.scrollWidth > bar.clientWidth;
+  measure.classList.remove('resource-bar--no-reserved');
   useShortNotation.value = needsShort;
   useTightFont.value = false;
   if (!needsShort) return;
@@ -340,7 +353,9 @@ onBeforeUnmount(() => {
 // shows one stage's text at a time), and collapsed <-> expanded (a
 // completely different markup shape) — a bar *resize* (rotation, drawer
 // animation) is already covered by the ResizeObserver above.
-watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => void updateFit(), { deep: true });
+// `flush: 'post'`: the clones must already show the new numbers when they are
+// measured, or the row is judged by the previous ones.
+watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => void updateFit(), { deep: true, flush: 'post' });
 </script>
 
 <template>
@@ -362,7 +377,7 @@ watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => v
         <div class="numbers">
           <span class="value">
             {{ fmt(pill.value) }}<span class="cap">{{ t('hud.resourceBar.capSuffix', { n: fmt(pill.cap) }) }}</span>
-            <span v-if="pill.reserved > 0" class="reserved-hint">{{ t('hud.resourceBar.reserved', { n: fmt(pill.reserved) }) }}</span>
+            <span v-if="pill.reserved > 0 && !isExpanded" class="reserved-hint">{{ t('hud.resourceBar.reserved', { n: fmt(pill.reserved) }) }}</span>
           </span>
           <span class="rate">{{ t('hud.resourceBar.rate', { n: fmtRate(pill.rate) }) }}</span>
           <span class="fill-track">
@@ -403,7 +418,7 @@ watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => v
         <div class="numbers-compact">
           <span class="value-compact" :class="railTwoLine ? 'stage-0' : `stage-${stage}`">
             {{ railTwoLine ? fmt(pill.value) : stageText(pill.value, pill.rate, pill.cap) }}
-            <span v-if="stage === 0 && pill.reserved > 0 && !isRail" class="reserved-hint">
+            <span v-if="stage === 0 && pill.reserved > 0 && reservedFits" class="reserved-hint">
               {{ t('hud.resourceBar.reserved', { n: fmt(pill.reserved) }) }}
             </span>
           </span>
@@ -467,7 +482,6 @@ watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => v
         <div class="numbers">
           <span class="value">
             {{ fmt(pill.value, true) }}<span class="cap">{{ t('hud.resourceBar.capSuffix', { n: fmt(pill.cap, true) }) }}</span>
-            <span v-if="pill.reserved > 0" class="reserved-hint">{{ t('hud.resourceBar.reserved', { n: fmt(pill.reserved, true) }) }}</span>
           </span>
           <span class="rate">{{ t('hud.resourceBar.rate', { n: fmtRate(pill.rate, true) }) }}</span>
         </div>
@@ -833,9 +847,6 @@ watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => v
 .resource-bar--rail .value-line2 {
   font-size: 11px;
 }
-.resource-bar--rail .reserved-hint {
-  display: none;
-}
 .resource-bar--rail.compact .fill-track {
   margin-top: 3px;
 }
@@ -858,6 +869,9 @@ watch([pills, population, stage, isExpanded, isCompact, isRail, locale], () => v
   width: max-content;
   visibility: hidden;
   pointer-events: none;
+}
+.resource-bar--no-reserved .reserved-hint {
+  display: none;
 }
 /* The breathing room full notation must leave between pills to count as
    fitting — below it the row reads as pills stuck together, so it switches
