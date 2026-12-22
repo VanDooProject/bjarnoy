@@ -56,6 +56,18 @@ Telling the two apart: record in the page and read it once at the end, rather th
 `requestAnimationFrame` loop that logs its timestamps. If ticks keep coming while the long tasks fill the whole time
 between them, the loop is starving the page; if ticks stop while the main thread is idle, the loop really stopped.
 
+## A ring menu's layer swap outlasts its 5 s: building art is still loading
+
+`RingMenuComponent.settledLayer` times out with the backdrop still at `data-swapping` (harbour-build and palisade-build, December
+2026). Both specs put buildings into the model and opened the ring right after. A building family's art is fetched when the map
+first draws it, a page at a time (#1092), and on a software renderer the draw that uploads a page blocks the page for 1-3 s
+(measured on one CPU at `deviceScaleFactor: 2`). The swap waits on animation frames, so a few such draws in a row use up the 5 s.
+Which draws the two CI runs hit is inferred from that reproduction, not read from a trace.
+
+What to do: `whenBuildingArtDrawn(page)` (`e2e/support/renderer.ts`) after putting buildings into the model. `standBuildings`,
+`standTowerTowardCoast` and `standBuildingAt` do it themselves. Two things that did not help: ending the ring's animations by a
+timer (timers get no turn either), and a pacing gap after each slow frame (the pages then upload in one longer draw).
+
 ## Reproducing a slow runner locally
 
 These did **not** reproduce the water-shader failure in a cloud sandbox: the spec alone (10 runs), `taskset -c 0,1`
