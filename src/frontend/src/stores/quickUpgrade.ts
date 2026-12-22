@@ -110,10 +110,11 @@ export const useQuickUpgradeStore = defineStore('quickUpgrade', {
     },
     /**
      * The building `type` is put in hand without ordering it (Ctrl+click or Shift+click on its bubble in the build ring): it is the one
-     * built again. `viaShift`: picked with Shift (and not Ctrl), so Shift works like Ctrl until it is let go.
+     * built again. A running mode ends: the drag that lays the wall needs the map's plain press. `viaShift`: picked with Shift (and not Ctrl), so Shift works like Ctrl until it is let go.
      */
     pick(type: BuildingType, viaShift = false) {
       if (!this.available) return;
+      this.stop();
       this.lastBuilt = type;
       this.shiftPick = viaShift && this.shiftHeld;
     },

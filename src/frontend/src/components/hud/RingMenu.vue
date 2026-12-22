@@ -953,8 +953,9 @@ function onHubPointer(e: PointerEvent, enter: boolean) {
 
 <template>
   <!-- `data-swapping`: a layer change is mid-flight (old layer leaving, new one arriving), so the bubbles on screen
-       are not yet the final set. -->
-  <div ref="rootEl" v-phone-hidden="layer.hidden.value" class="ring-backdrop" :style="{ '--ring-scale': scale }" :data-swapping="swapping || undefined" @pointerdown.self="onBackdropPointerDown" @pointermove.self="onBackdropPointerMove" @pointerout.self="onBackdropPointerOut" @contextmenu.prevent="emit('close')">
+       are not yet the final set. `data-quick-upgrade-keep`: the backdrop covers the whole map, so using or dismissing the
+       ring is no way out of the quick modes (composables/useQuickUpgradeInput.ts). -->
+  <div ref="rootEl" data-quick-upgrade-keep v-phone-hidden="layer.hidden.value" class="ring-backdrop" :style="{ '--ring-scale': scale }" :data-swapping="swapping || undefined" @pointerdown.self="onBackdropPointerDown" @pointermove.self="onBackdropPointerMove" @pointerout.self="onBackdropPointerOut" @contextmenu.prevent="emit('close')">
     <div
       v-if="layout.showLane1Track"
       class="ring-track"

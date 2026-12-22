@@ -2,7 +2,7 @@ import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { stringifyQuery, useRouter } from 'vue-router';
 import { useQuickUpgradeStore } from '../stores/quickUpgrade';
 
-/** Elements marked with this attribute keep the quick upgrade mode on when pressed (the status chip, the build queue). */
+/** Elements marked with this attribute keep the quick upgrade mode on when pressed (the status chip, the build queue, the ring menu). */
 export const QUICK_UPGRADE_KEEP_ATTR = 'data-quick-upgrade-keep';
 
 export interface QuickUpgradeInputHost {
@@ -10,6 +10,8 @@ export interface QuickUpgradeInputHost {
   mapElement: () => Element | null | undefined;
   /** The ring menu is open: Esc is the ring's then. */
   ringOpen: () => boolean;
+  /** Something the ring hands off to is open: a building or training window, or an order being composed on the map. */
+  handedOff: () => boolean;
   /** The settlement view is showing (not the world map). */
   inSettlement: () => boolean;
   /** The selected settlement. */
@@ -25,9 +27,10 @@ export const ctrlOf = (e: { ctrlKey: boolean; metaKey: boolean }) => (IS_MAC ? e
 /**
  * Everything that feeds or ends the quick modes (quick upgrade and build mode) apart from the map's own long press (which MapView
  * wires to `stop()`): the Shift key and the Ctrl key (Cmd on a Mac) for the desktop shortcuts, and every way out of the modes. One capture-phase `pointerdown` covers
- * modals, the army box, the ring's bubbles and the rest of the HUD at once: a press anywhere but the map (or an element marked
+ * modals, the army box and the rest of the HUD at once: a press anywhere but the map (or an element marked
  * `data-quick-upgrade-keep`) ends it, so no component needs to know about the mode. Esc ends it unless the ring is open (the
- * ring handles its own Esc). Leaving the settlement view, switching the settlement, any route change and unmounting end it too.
+ * ring handles its own Esc). The ring itself keeps the mode, whether a bubble or its backdrop is pressed; what a bubble opens (a
+ * window, an order being composed: `handedOff`) ends it. Leaving the settlement view, switching the settlement, any route change and unmounting end it too.
  * Shift is reset when the window loses focus or the tab is hidden, where the key-up would never arrive.
  */
 export function useQuickUpgradeInput(host: QuickUpgradeInputHost) {
@@ -86,6 +89,9 @@ export function useQuickUpgradeInput(host: QuickUpgradeInputHost) {
       if (!inSettlement) quick.stop();
     },
   );
+  watch(host.handedOff, (open) => {
+    if (open) quick.stop();
+  });
   watch(host.settlementId, () => quick.stop());
   watch(
     // Page and query (a window opening), not the hash: the map writes its camera into the hash while the player pans.
