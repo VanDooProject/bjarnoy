@@ -4751,7 +4751,7 @@ export class HexMapRenderer {
   }
 
   /**
-   * Whether art of buildings on the map is still being fetched (`requestDrawnFamilies`). Its pages are drawn as they arrive, and on a
+   * Whether static art of the buildings and build ghosts the map draws is still being fetched (`loadFamilies`). Its pages are drawn as they arrive, and on a
    * device without a GPU each such draw can hold the page for seconds. Read-only, for a script that waits for the map to settle.
    */
   get buildingArtLoading(): boolean {

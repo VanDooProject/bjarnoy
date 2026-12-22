@@ -418,7 +418,7 @@ export class SettlementPage {
    * to build it, rather than weakening the gate for the test. Picks hexes from
    * the far end of the realm's scan, so `findHex` (which scans from the near
    * end) still hands back the same target it would have otherwise. Returns once
-   * the map has drawn them with their art.
+   * the map has drawn them with their art (`whenBuildingArtDrawn`).
    */
   async standBuildings(buildings: { type: string; level: number }[]): Promise<void> {
     await this.page.evaluate((wanted) => {

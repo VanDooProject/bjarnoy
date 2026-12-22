@@ -45,7 +45,8 @@ export function whenDoubleTapZoomDone(page: Page): Promise<void> {
 }
 
 /**
- * Draws the buildings a helper just put into the model and resolves once their art is loaded and on the map. A building family's art is
+ * Draws the buildings a helper just put into the model and resolves once the art of those in view is loaded (or failed to load)
+ * and on the map. `waitForBuildingArt` (render.ts) covers only the first view's art. A building family's art is
  * fetched when the map first draws it, and on a software-rendered runner the draw that uploads a new page blocks the page for
  * seconds. A spec that opens the ring in that time sees its layer swap (`data-swapping`) outlast the 5 s assertion. The last frame
  * waited for is the one after the upload: a frame counts as rendered before the page is done with it.
