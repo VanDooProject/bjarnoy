@@ -7639,9 +7639,20 @@ export class HexMapRenderer {
     this.rebuildAll();
   }
 
-  /** Whether river hexes are still waiting for their flow cell, so the water draws them without flow for now. */
-  get riverFlowPending(): boolean {
-    return this.riverFlow.pending;
+  /**
+   * Whether a mask the water samples is still on its way: the baked water mask, the dry, river and lake mask atlases, or the river
+   * hexes' flow cells (drawn without flow until then). They come from workers and lazy decodes, after `getLoadState()` is `'ready'`,
+   * and each one that lands draws the map once more. Read-only, for a script that waits for the map to settle. An atlas that failed
+   * to load stays pending: it is not asked for again.
+   */
+  get waterMasksPending(): boolean {
+    return (
+      this.waterMaskDirty ||
+      this.maskBaker.pendingRegion !== null ||
+      (this.waterDryLoadStarted && !(this.waterDry.ready && this.riverFlow.ready)) ||
+      (this.bogLakeLoadStarted && !this.bogLakeMask.ready) ||
+      this.riverFlow.pending
+    );
   }
 
   /**

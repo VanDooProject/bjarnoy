@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
-import { waitForRenderedFrames } from './support/render';
+import { waitForMapSettled, waitForRenderedFrames } from './support/render';
 
 /**
  * While a ring menu is open, the markers beneath it (the construction dials, which are HTML dial-only markers, and the DOM realm
@@ -94,13 +94,18 @@ test.describe('markers beneath the ring menu', { tag: '@g2' }, () => {
   test('an open ring stops redrawing the map once its markers have faded', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
+    // A mask that lands while the ring is open draws the map once, which has nothing to do with the ring.
+    await waitForMapSettled(page);
     const centre = await settlement.centreHex();
-    const badge = page.locator('[data-map-label^="badge:"]').first();
+    // The label overlay carries the marker fade's alpha, so it is 0 only once the fade has landed. The badge in it says nothing
+    // about that: under reduced motion it hides on the fade's first tick.
+    const labels = page.getByTestId('map-labels');
+    await expect(labels).toHaveCSS('opacity', '1');
 
     await settlement.clickHex(centre);
     await settlement.ring.waitForOpen();
-    await expect(badge).toBeHidden();
-    // The overlay hides the badge a little before the fade's last step: let that and anything else the open drew land first.
+    await expect(labels).toHaveCSS('opacity', '0');
+    // Let anything else the open drew land first.
     await waitForRenderedFrames(page, 3);
 
     const drawn = () => page.evaluate(() => window.__settlementRenderer().drawnFrames);
