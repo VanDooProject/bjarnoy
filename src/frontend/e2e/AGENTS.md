@@ -46,7 +46,9 @@ speed bands, a poll whose `Received` never changes, reproducing a slow runner lo
     once this resolves instead of polling it), `whenBuildingArtDrawn(page)` (after
     putting buildings into the model: their art is fetched on first draw, and the
     draws that upload it can block a slow runner for seconds; the `stand...`
-    helpers call it themselves). An evaluate that mixes the
+    helpers call it themselves), `whenMapLabelsSettled(page)` (after a ring menu
+    opened or closed, with HUD motion off or reduced: the label overlay's fade
+    runs in the render loop, so `document.getAnimations()` does not see it). An evaluate that mixes the
     renderer with other in-browser logic stays an `evaluate` — don't split it
     into several of these (see the cost model below).
   - `support/cdp.ts` — `cdpSessionFor(page)`: the one-CDP-session-per-page

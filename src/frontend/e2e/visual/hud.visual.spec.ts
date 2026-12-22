@@ -9,6 +9,7 @@ import {
   SettlementPage,
   WorldMapPage,
 } from '../pages';
+import { whenMapLabelsSettled } from '../support/renderer';
 import { loginTestUser } from '../support/session';
 import { expectScreen, freezeClock } from './screen';
 
@@ -18,7 +19,8 @@ const phoneOnly = (name: string) => name !== 'visual-phone';
 const desktopOnly = (name: string) => name !== 'visual-desktop';
 
 /**
- * Waits for what is drawn to be final and pins the clock: every finite animation done, then one more rendered map frame.
+ * Waits for what is drawn to be final and pins the clock: every finite animation done, then the map's own label fade, which
+ * runs in the render loop and ends on a rendered map frame.
  * The clock is pinned only now, after the setup: a Date that never advances breaks the founding flow's own navigation
  * (the HUD's Settlement link then does a full page load and the demo state is gone).
  */
@@ -31,9 +33,7 @@ async function settle(page: Page): Promise<void> {
       ),
     )
     .toBe(0);
-  await page.evaluate(() =>
-    (window as unknown as { __settlementRenderer: () => { whenFrameRendered: () => Promise<void> } }).__settlementRenderer().whenFrameRendered(),
-  );
+  await whenMapLabelsSettled(page);
 }
 
 /** Moves the pointer off every hex and control, so no hover state or tooltip is in the shot. */
