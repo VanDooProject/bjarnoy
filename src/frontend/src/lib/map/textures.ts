@@ -1537,36 +1537,36 @@ interface AnimStatics {
 }
 
 /**
- * Loads one animation category (`buildings-anim`, `${pack}-buildings-anim`) page by page, only for the units (`animUnit`: a family in
+ * Loads one animation category (`buildings-anim`, `${pack}-buildings-anim`, `units-anim`) page by page, only for the units (`animUnit`: a family in
  * one orientation, for the core category also at one art level) the map actually draws. A page stays loaded until `reset` (animations
  * turned off) or `releasePagesNotFor` (the map moved to another island): a unit's pages are never dropped while it may still be on screen.
  *
- * Every result handed to `onTextures` is built from all the pages loaded so far, so each is a superset of the one before (a clip is only
+ * Every result handed to `onResult` is built from all the pages loaded so far, so each is a superset of the one before (a clip is only
  * ever handed out complete, the classifiers drop one whose frames are not all on the loaded pages). Results share one promise chain, so
- * they reach `onTextures` in the order the pages arrived. `statics` is asked again for each result: it memoises what it classified, and
+ * they reach `onResult` in the order the pages arrived. `statics` is asked again for each result: it memoises what it classified, and
  * only changes when the static art it is built from did.
  */
-interface AnimLoader {
+export interface AnimLoader<R = TileTextures> {
   /**
    * Loads the pages of `units` that no earlier request asked for, and waits for those an earlier request is still loading. Hands out a
    * result after each of them; when all are loaded already, hands out the current result once (another map may be asking). Resolves
    * once everything is handed out. `onPage` counts this loader's own page loads cumulatively (loaded, requested).
    */
-  request(units: Iterable<string>, onTextures: (textures: TileTextures) => void, onPage?: AtlasPageProgress): Promise<void>;
+  request(units: Iterable<string>, onResult: (result: R) => void, onPage?: AtlasPageProgress): Promise<void>;
   /** Releases the GPU textures of every loaded page that none of `keep`'s units needs, and forgets that they were requested (the caller stops showing them first). */
   releasePagesNotFor(keep: Iterable<string>): Promise<void>;
   /** Forgets every request and releases the pages' GPU textures (the caller points its sprites back at static art first). A request still in flight stops handing out results. */
   reset(): void;
 }
 
-function createAnimLoader<S>(
+export function createAnimLoader<S, R = TileTextures>(
   category: string,
   /** The static art the units' clips are resolved against; for the core category it waits for the static families of `units`. */
   statics: (units: readonly string[]) => Promise<S>,
   /** The pages of the category that carry the clips of `units`. */
   pagesOf: (units: readonly string[]) => Promise<readonly number[]>,
-  build: (statics: S, atlas: LoadedAtlas) => TileTextures,
-): AnimLoader {
+  build: (statics: S, atlas: LoadedAtlas) => R,
+): AnimLoader<R> {
   let epoch = 0;
   // Every page asked for, with a promise that settles once it is loaded (or failed).
   let requestedPages = new Map<number, Promise<void>>();
@@ -1585,7 +1585,7 @@ function createAnimLoader<S>(
   };
 
   return {
-    async request(units, onTextures, onPage) {
+    async request(units, onResult, onPage) {
       const myEpoch = epoch;
       const wanted = [...units];
       const [, pages] = await Promise.all([statics(wanted), pagesOf(wanted)]);
@@ -1597,7 +1597,7 @@ function createAnimLoader<S>(
           .then(async () => {
             if (epoch !== myEpoch) return;
             const pools = await statics(wanted);
-            if (epoch === myEpoch) onTextures(build(pools, unionOfLoaded()));
+            if (epoch === myEpoch) onResult(build(pools, unionOfLoaded()));
           })
           .catch(() => {}); // The request's own rejection is what callers handle.
       };
@@ -1855,6 +1855,12 @@ export function loadPackAtlases(pack: AtlasPack): Promise<TileTextures> {
   });
 }
 
+/** The pages of `category` holding the clips of `units` (`animUnit`), from a scan of its manifests: for a category not bundled per family. */
+export async function scannedAnimPages(category: string, units: readonly string[]): Promise<number[]> {
+  const byUnit = await animUnitPages(category);
+  return [...new Set(units.flatMap((unit) => pagesOfAnimUnit(byUnit, unit)))];
+}
+
 type PackStatics = [LoadedAtlas, LoadedAtlas, LoadedAtlas];
 const packAnimLoaders = new Map<AtlasPack, AnimLoader>();
 function packAnimLoader(pack: AtlasPack): AnimLoader {
@@ -1870,10 +1876,7 @@ function packAnimLoader(pack: AtlasPack): AnimLoader {
           loadAtlasPackCategory(pack, 'buildings-level1'),
         ]),
       // A pack's animation pages are not bundled per family: the pages come from a scan of its manifests, which know no levels.
-      async (units) => {
-        const byUnit = await animUnitPages(category);
-        return [...new Set(units.flatMap((unit) => pagesOfAnimUnit(byUnit, unit)))];
-      },
+      (units) => scannedAnimPages(category, units),
       ([terrain, buildings, level1], atlas) => buildTileTextures([terrain, buildings, level1], atlas),
     );
     packAnimLoaders.set(pack, loader);

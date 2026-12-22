@@ -75,14 +75,15 @@ of that type: 1, 3, 5 or 9 figures (cart and siege units 1 to 4 machines) for up
 to 9, 10 or more, 50 or more and 200 or more land units. An army of several types
 shows one figure of each of its three biggest stacks in a triangle: a cart or
 machine in the centre if it has one, else the biggest stack, the others left and
-right. The figures face the direction of march, and only the selected army's
-biggest stack carries a banner bearer. A ring on the ground in the owner's colour
-(own blue, guild green, treaty purple, rival red) marks whose army it is, dashed
-while it marches. On a building or forest hex the army stands in front of it, and
-a soft grey spot round the troops greys that hex's top and the ground of the hex
-and its neighbours. Pointing at the army or selecting it fades the building or
-trees on its hex. The world map keeps the flag, fleets keep the ship, and "Simple
-troops" (Settings → Graphics) draws the flag everywhere.
+right. The figures face the direction of march and walk while the army moves, and
+only the selected army's biggest stack carries a banner bearer. A ring on the
+ground in the owner's colour (own blue, guild green, treaty purple, rival red)
+marks whose army it is, dashed while it marches. On a building or forest hex the
+army stands in front of it, and a soft grey spot round the troops greys that
+hex's top and the ground of the hex and its neighbours. Pointing at the army or
+selecting it fades the building or trees on its hex. The world map keeps the
+flag, fleets keep the ship, and "Simple troops" (Settings → Graphics) draws the
+flag everywhere.
 
 ## 5. Open implementation details (non-blocking)
 
