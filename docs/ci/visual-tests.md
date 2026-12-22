@@ -29,6 +29,9 @@ are folded into the tokens in `src/frontend/src/style.css`, and stay afterwards.
   on what the tile held before). Each of these made the same screen differ between two runs.
 - Docs screens wait for every atlas manifest the page fetches before the shot (`DocsPage`): the art fills in as each
   one arrives, so an earlier shot catches fallbacks or missing pictures.
+- HUD screens wait for the map's label fade as well as for CSS animations (`settle` in `hud.visual.spec.ts`,
+  `whenMapLabelsSettled`). Closing a ring menu fades the settlement badge back in from the render loop, and the badge
+  shows through a window over the map: at 99.7-99.9 % opacity the phone `training-modal` differed by 285 pixels.
 - Water and fog are off (`mapLayers`), HUD motion off. `e2eWaterOptOut.test.ts` allows this for `e2e/visual/` because
   the canvas is never in the shot, and checks every visual spec goes through `expectScreen`.
 
@@ -69,7 +72,7 @@ check once the colour consolidation is done.
 
 ## Adding a screen
 
-Use the page objects in `e2e/pages/` for the flow, wait for a final state (no running finite animations, pointer
-parked, art loaded), then `expectScreen(page, '<name>')`. Mock data uses fixed dates around the pinned clock
-(2026-06-01T12:00Z). Prove it is stable with `npm run test:visual -- -g <name> --repeat-each 5` before committing
-its baselines.
+Use the page objects in `e2e/pages/` for the flow, wait for a final state (no running finite animations, map
+labels settled, pointer parked, art loaded), then `expectScreen(page, '<name>')`. Mock data uses fixed dates around
+the pinned clock (2026-06-01T12:00Z). Prove it is stable with `npm run test:visual -- -g <name> --repeat-each 5`
+before committing its baselines.
