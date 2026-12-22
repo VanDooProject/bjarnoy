@@ -259,4 +259,36 @@ describe('FogField update rules', () => {
     field.tick(performance.now() + 5000, false);
     expect(field.revealing).toBe(false);
   });
+
+  it('covers all ground until the first mask has faded in, and not again for a later mask', () => {
+    const { field } = setup();
+    const mask = () => new Texture({ source: new BufferImageSource({ resource: new Uint8Array([0, 0, 0, 255]), width: 1, height: 1 }) });
+    expect(field.coversAllGround).toBe(true);
+    field.setMaskTexture(mask());
+    field.tick(performance.now(), false);
+    expect(field.coversAllGround).toBe(true);
+    field.tick(performance.now() + 5000, false);
+    expect(field.coversAllGround).toBe(false);
+
+    field.setMaskTexture(mask());
+    expect(field.revealing).toBe(true);
+    expect(field.coversAllGround).toBe(false);
+  });
+
+  it('does not cover all ground while an overview is set: the shader draws it until the first mask is there', () => {
+    const { field } = setup();
+    const overview = new Texture({ source: new BufferImageSource({ resource: new Uint8Array(4), width: 1, height: 1 }) });
+    field.setOverviewTexture(overview, { scale: [1, 1], offset: [0, 0], texels: [1, 1] });
+    expect(field.coversAllGround).toBe(false);
+    field.clearOverviewTexture();
+    expect(field.coversAllGround).toBe(true);
+  });
+
+  it('stops covering all ground when a second mask replaces the first one mid-fade', () => {
+    const { field } = setup();
+    const mask = () => new Texture({ source: new BufferImageSource({ resource: new Uint8Array([0, 0, 0, 255]), width: 1, height: 1 }) });
+    field.setMaskTexture(mask());
+    field.setMaskTexture(mask());
+    expect(field.coversAllGround).toBe(false);
+  });
 });
