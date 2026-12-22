@@ -265,8 +265,109 @@ export interface SourceRect {
 /**
  * How far the atlas build (3D_assets `build_atlas.py`, `DEFAULT_EDGE_BLEED`) grows every base-layer cell past the tile's own
  * pixels on each side, repeating the edge pixels so mipmaps don't pull in the transparent gutter. Not recorded in the manifest.
+ * In source px: a page packed at `meta.scale` 2 bleeds 8 page px, which `frameOnSourceCanvas` brings down to these 4.
  */
 export const ATLAS_BASE_EDGE_BLEED = 4;
+
+/** One atlas frame's rects in page px, as the manifest gives them. */
+export interface PageFrame {
+  frame: { x: number; y: number; w: number; h: number };
+  spriteSourceSize: SourceRect;
+}
+
+/**
+ * One atlas frame on the `SOURCE_W`x`SOURCE_H` canvas the masks are cut from, with its trim in source px. `page` is the decoded
+ * page (RGBA8, `pageWidth` px wide) and `scale` its `meta.scale`: a page packed from a higher-resolution render tree (3D_assets
+ * README "Higher-resolution trees", a 400x600 tile canvas at 2) keeps its frames in page px, so the frame is placed on its
+ * `scale` times larger canvas first and brought down by area, each source pixel averaging the page pixels it covers (colour
+ * weighted by alpha), the way a mip level of that texture is drawn at 1x. Its trim becomes the smallest whole-pixel rect
+ * covering it. At `scale` 1 the canvas holds the frame's own pixels.
+ */
+export function frameOnSourceCanvas(
+  page: Canvas,
+  pageWidth: number,
+  { frame: src, spriteSourceSize: trim }: PageFrame,
+  scale: number,
+): { canvas: Uint8Array; trim: SourceRect } {
+  const w = Math.round(SOURCE_W * scale);
+  const h = Math.round(SOURCE_H * scale);
+  const full = new Uint8Array(w * h * 4);
+  // A base cell's edge bleed can reach past the canvas (negative offsets, or past the right/bottom): copy only what lies on it.
+  const x0 = Math.max(0, -trim.x);
+  const x1 = Math.min(src.w, w - trim.x);
+  for (let y = Math.max(0, -trim.y); y < Math.min(src.h, h - trim.y); y++) {
+    if (x1 <= x0) break;
+    const from = ((src.y + y) * pageWidth + src.x + x0) * 4;
+    full.set(page.subarray(from, from + (x1 - x0) * 4), ((trim.y + y) * w + trim.x + x0) * 4);
+  }
+  const x = Math.floor(trim.x / scale);
+  const y = Math.floor(trim.y / scale);
+  return {
+    canvas: downscaleByArea(full, w, h, scale),
+    trim: { x, y, w: Math.ceil((trim.x + trim.w) / scale) - x, h: Math.ceil((trim.y + trim.h) / scale) - y },
+  };
+}
+
+/** For each of `n` target pixels, the source pixels it covers at `scale` source px per target px, with their overlap. */
+function areaSpans(n: number, scale: number): { start: number; weights: number[] }[] {
+  const spans: { start: number; weights: number[] }[] = [];
+  for (let t = 0; t < n; t++) {
+    const a = t * scale;
+    const b = (t + 1) * scale;
+    const start = Math.floor(a);
+    const weights: number[] = [];
+    for (let s = start; s < b; s++) weights.push(Math.min(b, s + 1) - Math.max(a, s));
+    spans.push({ start, weights });
+  }
+  return spans;
+}
+
+/** `src` (`w`x`h`) brought down to `SOURCE_W`x`SOURCE_H` by area; see `frameOnSourceCanvas`. A fully transparent pixel keeps the plain colour average. */
+function downscaleByArea(src: Uint8Array, w: number, h: number, scale: number): Uint8Array {
+  if (scale === 1) return src;
+  const xs = areaSpans(SOURCE_W, scale);
+  const ys = areaSpans(SOURCE_H, scale);
+  const out = new Uint8Array(SOURCE_W * SOURCE_H * 4);
+  for (let ty = 0; ty < SOURCE_H; ty++) {
+    const sy = ys[ty]!;
+    for (let tx = 0; tx < SOURCE_W; tx++) {
+      const sx = xs[tx]!;
+      let area = 0;
+      let alpha = 0;
+      let wr = 0;
+      let wg = 0;
+      let wb = 0;
+      let pr = 0;
+      let pg = 0;
+      let pb = 0;
+      for (let j = 0; j < sy.weights.length; j++) {
+        const row = sy.start + j;
+        if (row >= h) break;
+        for (let i = 0; i < sx.weights.length; i++) {
+          const col = sx.start + i;
+          if (col >= w) break;
+          const cover = sy.weights[j]! * sx.weights[i]!;
+          const p = (row * w + col) * 4;
+          const a = src[p + 3]! * cover;
+          wr += src[p]! * a;
+          wg += src[p + 1]! * a;
+          wb += src[p + 2]! * a;
+          pr += src[p]! * cover;
+          pg += src[p + 1]! * cover;
+          pb += src[p + 2]! * cover;
+          alpha += a;
+          area += cover;
+        }
+      }
+      const q = (ty * SOURCE_W + tx) * 4;
+      out[q] = Math.round(alpha > 0 ? wr / alpha : pr / area);
+      out[q + 1] = Math.round(alpha > 0 ? wg / alpha : pg / area);
+      out[q + 2] = Math.round(alpha > 0 ? wb / alpha : pb / area);
+      out[q + 3] = Math.round(alpha / area);
+    }
+  }
+  return out;
+}
 
 /**
  * A base-layer frame's trim without the atlas edge bleed: the tile's own pixels. The masks are cut to this rect, so the river

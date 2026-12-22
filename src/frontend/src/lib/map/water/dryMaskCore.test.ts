@@ -9,6 +9,7 @@ import {
   LAKE_REFERENCE_FRAME_RE,
   bestReference,
   cellSourceRect,
+  frameOnSourceCanvas,
   unbledBaseTrim,
   cropHalf,
   dryMaskHalf,
@@ -292,5 +293,55 @@ describe('lake frame names', () => {
     expect(LAKE_REFERENCE_FRAME_RE.test('boglake_E_base')).toBe(true);
     expect(LAKE_REFERENCE_FRAME_RE.test('boglake_E_variant001_base')).toBe(false);
     expect(LAKE_REFERENCE_FRAME_RE.test('boglake_shore_E_base')).toBe(false);
+  });
+});
+
+describe('frameOnSourceCanvas', () => {
+  // A 64x40 page holding one bled base cell at (2, 3): a 30x20 trimmed frame whose rect starts 4 px left of the canvas.
+  const PAGE_W = 64;
+  const page1x = new Uint8Array(PAGE_W * 40 * 4);
+  for (let y = 0; y < 40; y++) {
+    for (let x = 0; x < PAGE_W; x++) page1x.set([x * 3, y * 5, 200, x % 7 === 0 ? 0 : 255], (y * PAGE_W + x) * 4);
+  }
+  const frame1x = { frame: { x: 2, y: 3, w: 30, h: 20 }, spriteSourceSize: { x: -4, y: 150, w: 30, h: 20 } };
+
+  /** The same page as a 2x tree packs it: every pixel a 2x2 block, every rect doubled. */
+  const page2x = new Uint8Array(PAGE_W * 2 * 80 * 4);
+  for (let y = 0; y < 80; y++) {
+    for (let x = 0; x < PAGE_W * 2; x++) {
+      const from = ((y >> 1) * PAGE_W + (x >> 1)) * 4;
+      page2x.set(page1x.subarray(from, from + 4), (y * PAGE_W * 2 + x) * 4);
+    }
+  }
+  const doubled = <T extends Record<string, number>>(r: T) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v * 2])) as T;
+  const frame2x = { frame: doubled(frame1x.frame), spriteSourceSize: doubled(frame1x.spriteSourceSize) };
+
+  it('places a 1x frame\'s own pixels on the source canvas, clipping the bleed past its edge', () => {
+    const { canvas, trim } = frameOnSourceCanvas(page1x, PAGE_W, frame1x, 1);
+
+    expect(trim).toEqual(frame1x.spriteSourceSize);
+    expect([...canvas.subarray((150 * SOURCE_W + 0) * 4, (150 * SOURCE_W + 0) * 4 + 4)]).toEqual([...page1x.subarray((3 * PAGE_W + 6) * 4, (3 * PAGE_W + 6) * 4 + 4)]);
+    expect(canvas[(149 * SOURCE_W + 0) * 4 + 3]).toBe(0);
+  });
+
+  it('brings a frame from a 2x page down to the same canvas and trim as its 1x twin', () => {
+    const at1x = frameOnSourceCanvas(page1x, PAGE_W, frame1x, 1);
+    const at2x = frameOnSourceCanvas(page2x, PAGE_W * 2, frame2x, 2);
+
+    expect(at2x.trim).toEqual(at1x.trim);
+    expect(Buffer.compare(Buffer.from(at2x.canvas), Buffer.from(at1x.canvas))).toBe(0);
+  });
+
+  it('covers an odd 2x trim with whole source pixels, averaging a half-covered one by alpha', () => {
+    // One opaque red column, 2x px wide, starting at an odd page px: it half-covers two source pixels.
+    const page = new Uint8Array(4 * 2 * 4);
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) page.set([255, 0, 0, 255], (y * 4 + x) * 4);
+    const { canvas, trim } = frameOnSourceCanvas(page, 4, { frame: { x: 0, y: 0, w: 2, h: 2 }, spriteSourceSize: { x: 101, y: 200, w: 2, h: 2 } }, 2);
+
+    expect(trim).toEqual({ x: 50, y: 100, w: 2, h: 1 });
+    for (const x of [50, 51]) {
+      const i = (100 * SOURCE_W + x) * 4;
+      expect([...canvas.subarray(i, i + 4)]).toEqual([255, 0, 0, 128]);
+    }
   });
 });
