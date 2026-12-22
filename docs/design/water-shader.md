@@ -862,7 +862,12 @@ the pure per-frame maths is `dryMaskCore.ts`):
    *under* the water mesh; `top` frames are drawn above it and never need
    masking), placed on the full 200x300 source canvas through its
    `spriteSourceSize`. WebP pages are lossless, so the atlas pixels equal the
-   source PNGs.
+   source PNGs. A page packed from a higher-resolution render tree
+   (`meta.scale` 2: 400x600 frames, an 8 px edge bleed) is placed on its own
+   400x600 canvas and brought down to 200x300 by area, each source pixel the
+   alpha-weighted average of the 2x2 page pixels it covers
+   (`frameOnSourceCanvas`), so the masks keep their 200x300 cells at any pack
+   scale.
 2. The reference frames are the plain water tiles
    (`coastalwatertile|watertile|taintedwater|blacksandcoast|icecoast` + orientation
    + `_base`). For each other `_base` frame with an orientation token, compare it

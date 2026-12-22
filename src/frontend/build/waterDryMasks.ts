@@ -27,6 +27,8 @@ import {
   WATER_MATCH_MIN_RATIO,
   bestReference,
   cellSourceRect,
+  frameOnSourceCanvas,
+  isMaskSourceFrame,
   unbledBaseTrim,
   cropHalf,
   dryMaskHalf,
@@ -55,12 +57,14 @@ interface ManifestFrame {
 }
 interface Manifest {
   frames: Record<string, ManifestFrame>;
-  meta?: { bjarnoy?: { tile?: { w: number; h: number; topFaceY: number; topFaceH: number } } };
+  /** `scale`: page px per source px, "2" for a page packed from a 2x render tree; `bjarnoy.tile` is in source px either way. */
+  meta: { scale: string; bjarnoy?: { tile?: { w: number; h: number; topFaceY: number; topFaceH: number } } };
 }
 
 /**
- * Every non-showcase page's `_base` frames (the ones drawn under the water mesh), as full 200x300 RGBA canvases. Decoded once
- * and shared by both virtual modules (and the river tests' fixtures).
+ * Every non-showcase page's `_base` frames (the ones drawn under the water mesh), as full 200x300 RGBA canvases, whatever
+ * scale the page was packed at (`frameOnSourceCanvas`). Decoded once and shared by both virtual modules (and the river tests'
+ * fixtures).
  */
 export function loadBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; trim: SourceRect }>> {
   baseCanvases ??= readBaseCanvases();
@@ -74,34 +78,20 @@ async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; tri
   const pages = readdirSync(ATLAS_DIR).filter((f) => /^.+-\d+\.json$/.test(f) && !f.includes('showcase'));
   for (const jsonName of pages) {
     const manifest = JSON.parse(readFileSync(join(ATLAS_DIR, jsonName), 'utf8')) as Manifest;
-    const tile = manifest.meta?.bjarnoy?.tile;
+    const scale = Number(manifest.meta.scale);
+    const tile = manifest.meta.bjarnoy?.tile;
     if (tile && (tile.w !== SOURCE_W || tile.h !== SOURCE_H || tile.topFaceY !== TOP_FACE_Y || tile.topFaceH !== TOP_FACE_H)) {
       throw new Error(`waterDryMasks: ${jsonName} has tile geometry ${JSON.stringify(tile)}, dryMaskCore assumes ${SOURCE_W}x${SOURCE_H} with the top face at ${TOP_FACE_Y}+${TOP_FACE_H}`);
     }
     // The base frames, plus the bog lake frames' top layers (their lily pads and islands are cut out of the lake wet mask).
-    const names = Object.entries(manifest.frames).filter(
-      ([name, f]) =>
-        ((name.endsWith('_base') && f.bjarnoy?.layer === 'base') || (LAKE_TOP_FRAME_RE.test(name) && f.bjarnoy?.layer === 'top')) &&
-        !f.rotated &&
-        f.sourceSize.w === SOURCE_W &&
-        f.sourceSize.h === SOURCE_H,
-    );
+    const names = Object.entries(manifest.frames).filter(([name, f]) => isMaskSourceFrame(name, f, scale));
     if (names.length === 0) continue;
     const { data, info } = await sharp(join(ATLAS_DIR, jsonName.replace(/\.json$/, '.webp')))
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
     for (const [name, f] of names) {
-      const canvas = new Uint8Array(SOURCE_W * SOURCE_H * 4);
-      const { frame: src, spriteSourceSize: trim } = f;
-      // A base cell's edge bleed can reach past the canvas (negative offsets, or past the right/bottom): copy only what lies on it.
-      const x0 = Math.max(0, -trim.x);
-      const x1 = Math.min(src.w, SOURCE_W - trim.x);
-      for (let y = Math.max(0, -trim.y); y < Math.min(src.h, SOURCE_H - trim.y); y++) {
-        if (x1 <= x0) break;
-        const from = ((src.y + y) * info.width + src.x + x0) * 4;
-        canvas.set(data.subarray(from, from + (x1 - x0) * 4), ((trim.y + y) * SOURCE_W + trim.x + x0) * 4);
-      }
+      const { canvas, trim } = frameOnSourceCanvas(data, info.width, f, scale);
       // The masks are cut to the tile's own pixels: the bleed only repeats its edge and must not change the cell the river flow solves over.
       result.set(name, { canvas, trim: f.bjarnoy?.layer === 'base' ? unbledBaseTrim(trim) : trim });
     }
