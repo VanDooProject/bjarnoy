@@ -10,6 +10,7 @@ import {
   bestReference,
   cellSourceRect,
   frameOnSourceCanvas,
+  isMaskSourceFrame,
   unbledBaseTrim,
   cropHalf,
   dryMaskHalf,
@@ -314,7 +315,6 @@ describe('frameOnSourceCanvas', () => {
     }
   }
   const doubled = <T extends Record<string, number>>(r: T) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v * 2])) as T;
-  const frame2x = { frame: doubled(frame1x.frame), spriteSourceSize: doubled(frame1x.spriteSourceSize) };
 
   it('places a 1x frame\'s own pixels on the source canvas, clipping the bleed past its edge', () => {
     const { canvas, trim } = frameOnSourceCanvas(page1x, PAGE_W, frame1x, 1);
@@ -324,12 +324,17 @@ describe('frameOnSourceCanvas', () => {
     expect(canvas[(149 * SOURCE_W + 0) * 4 + 3]).toBe(0);
   });
 
-  it('brings a frame from a 2x page down to the same canvas and trim as its 1x twin', () => {
-    const at1x = frameOnSourceCanvas(page1x, PAGE_W, frame1x, 1);
-    const at2x = frameOnSourceCanvas(page2x, PAGE_W * 2, frame2x, 2);
+  it('brings a frame from a 2x page down to the same canvas, trim and mask cell as its 1x twin, bleed clipped on every side', () => {
+    // The left/top-bled frame above, and one bled past the right and bottom edges.
+    const frames = [frame1x, { frame: { x: 30, y: 15, w: 30, h: 20 }, spriteSourceSize: { x: 180, y: 290, w: 30, h: 20 } }];
+    for (const f of frames) {
+      const at1x = frameOnSourceCanvas(page1x, PAGE_W, f, 1);
+      const at2x = frameOnSourceCanvas(page2x, PAGE_W * 2, { frame: doubled(f.frame), spriteSourceSize: doubled(f.spriteSourceSize) }, 2);
 
-    expect(at2x.trim).toEqual(at1x.trim);
-    expect(Buffer.compare(Buffer.from(at2x.canvas), Buffer.from(at1x.canvas))).toBe(0);
+      expect(at2x.trim).toEqual(at1x.trim);
+      expect(cellSourceRect(unbledBaseTrim(at2x.trim))).toEqual(cellSourceRect(unbledBaseTrim(at1x.trim)));
+      expect(Buffer.compare(Buffer.from(at2x.canvas), Buffer.from(at1x.canvas))).toBe(0);
+    }
   });
 
   it('covers an odd 2x trim with whole source pixels, averaging a half-covered one by alpha', () => {
@@ -343,5 +348,23 @@ describe('frameOnSourceCanvas', () => {
       const i = (100 * SOURCE_W + x) * 4;
       expect([...canvas.subarray(i, i + 4)]).toEqual([255, 0, 0, 128]);
     }
+  });
+});
+
+describe('isMaskSourceFrame', () => {
+  const base = { sourceSize: { w: 200, h: 300 }, bjarnoy: { layer: 'base' } };
+  const base2x = { sourceSize: { w: 400, h: 600 }, bjarnoy: { layer: 'base' } };
+
+  it('takes a whole-canvas base frame at its page\'s scale: 200x300 on a 1x page, 400x600 on a 2x page', () => {
+    expect(isMaskSourceFrame('coastalwatertile_SE_base', base, 1)).toBe(true);
+    expect(isMaskSourceFrame('coastalwatertile_SE_base', base2x, 2)).toBe(true);
+    expect(isMaskSourceFrame('coastalwatertile_SE_base', base, 2)).toBe(false);
+    expect(isMaskSourceFrame('coastalwatertile_SE_base', base2x, 1)).toBe(false);
+  });
+
+  it('takes a bog lake frame\'s top layer, and no other top layer or rotated frame', () => {
+    expect(isMaskSourceFrame('boglake_shore_NE_variant001', { ...base2x, bjarnoy: { layer: 'top' } }, 2)).toBe(true);
+    expect(isMaskSourceFrame('coastalwatertile_SE', { ...base2x, bjarnoy: { layer: 'top' } }, 2)).toBe(false);
+    expect(isMaskSourceFrame('coastalwatertile_SE_base', { ...base2x, rotated: true }, 2)).toBe(false);
   });
 });

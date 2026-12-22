@@ -28,6 +28,7 @@ import {
   bestReference,
   cellSourceRect,
   frameOnSourceCanvas,
+  isMaskSourceFrame,
   unbledBaseTrim,
   cropHalf,
   dryMaskHalf,
@@ -83,13 +84,7 @@ async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; tri
       throw new Error(`waterDryMasks: ${jsonName} has tile geometry ${JSON.stringify(tile)}, dryMaskCore assumes ${SOURCE_W}x${SOURCE_H} with the top face at ${TOP_FACE_Y}+${TOP_FACE_H}`);
     }
     // The base frames, plus the bog lake frames' top layers (their lily pads and islands are cut out of the lake wet mask).
-    const names = Object.entries(manifest.frames).filter(
-      ([name, f]) =>
-        ((name.endsWith('_base') && f.bjarnoy?.layer === 'base') || (LAKE_TOP_FRAME_RE.test(name) && f.bjarnoy?.layer === 'top')) &&
-        !f.rotated &&
-        f.sourceSize.w === SOURCE_W * scale &&
-        f.sourceSize.h === SOURCE_H * scale,
-    );
+    const names = Object.entries(manifest.frames).filter(([name, f]) => isMaskSourceFrame(name, f, scale));
     if (names.length === 0) continue;
     const { data, info } = await sharp(join(ATLAS_DIR, jsonName.replace(/\.json$/, '.webp')))
       .ensureAlpha()

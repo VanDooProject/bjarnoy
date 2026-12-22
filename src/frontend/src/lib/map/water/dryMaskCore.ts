@@ -265,7 +265,9 @@ export interface SourceRect {
 /**
  * How far the atlas build (3D_assets `build_atlas.py`, `DEFAULT_EDGE_BLEED`) grows every base-layer cell past the tile's own
  * pixels on each side, repeating the edge pixels so mipmaps don't pull in the transparent gutter. Not recorded in the manifest.
- * In source px: a page packed at `meta.scale` 2 bleeds 8 page px, which `frameOnSourceCanvas` brings down to these 4.
+ * In source px: a page packed at `meta.scale` 2 bleeds 8 page px, which `frameOnSourceCanvas` brings down to these 4. The
+ * packer rounds the bleed to whole page px, so this is exact wherever 4 x scale is whole (1, 1.25, 1.5, 2); at e.g. 1.2 the
+ * cell keeps a fraction of a source px of bleed per side.
  */
 export const ATLAS_BASE_EDGE_BLEED = 4;
 
@@ -273,6 +275,25 @@ export const ATLAS_BASE_EDGE_BLEED = 4;
 export interface PageFrame {
   frame: { x: number; y: number; w: number; h: number };
   spriteSourceSize: SourceRect;
+}
+
+/**
+ * Whether a frame of a page packed at `scale` (its `meta.scale`) is one the masks are built from: a tile's base layer (drawn
+ * under the water mesh), or a bog lake frame's top layer (its lily pads and islands are cut out of the lake wet mask), cut
+ * from a whole tile canvas (`SOURCE_W`x`SOURCE_H` source px, so `scale` times that in page px) and not rotated.
+ */
+export function isMaskSourceFrame(
+  name: string,
+  frame: { sourceSize: { w: number; h: number }; rotated?: boolean; bjarnoy?: { layer?: string } },
+  scale: number,
+): boolean {
+  const layer = frame.bjarnoy?.layer;
+  return (
+    ((name.endsWith('_base') && layer === 'base') || (LAKE_TOP_FRAME_RE.test(name) && layer === 'top')) &&
+    !frame.rotated &&
+    frame.sourceSize.w === SOURCE_W * scale &&
+    frame.sourceSize.h === SOURCE_H * scale
+  );
 }
 
 /**
