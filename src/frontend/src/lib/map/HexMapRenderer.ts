@@ -5849,6 +5849,8 @@ export class HexMapRenderer {
     ) {
       this.waterMaskRegionBuilt = null;
     }
+    // Asked afresh below: a gesture that came back to covered ground owes no bake any more.
+    this.waterMaskDirty = false;
     const viewport = visibleWorldRect(this.camera, this.viewport);
     if (this.waterMaskRegionBuilt && waterMaskCovers(this.waterMaskRegionBuilt, viewport)) return;
     // A bake already out with the worker that covers what is on screen is the
@@ -5870,7 +5872,6 @@ export class HexMapRenderer {
       this.waterMaskDirty = true;
       return;
     }
-    this.waterMaskDirty = false;
     const region = waterMaskRegion(visibleWorldRect(this.camera, this.viewport, WATER_MASK_VIEW_MARGIN), TILE_W);
     // Timed rather than estimated: the bake is one isoPixelToAxial per texel
     // plus three distance transforms, and it is the only CPU work this
@@ -7639,9 +7640,21 @@ export class HexMapRenderer {
     this.rebuildAll();
   }
 
-  /** Whether river hexes are still waiting for their flow cell, so the water draws them without flow for now. */
-  get riverFlowPending(): boolean {
-    return this.riverFlow.pending;
+  /**
+   * Whether a mask the water samples is still on its way: the baked water mask, the dry, river and lake mask atlases, or the river
+   * hexes' flow cells (drawn without flow until then). They come from workers and lazy decodes, after `getLoadState()` is `'ready'`,
+   * and what lands draws the map once more. Read-only, for a script that waits for the map to settle with the camera at rest: the
+   * bake a wheel zoom or a camera animation ends in is only asked for when it ends. An atlas that failed to load stays pending: it is
+   * not asked for again.
+   */
+  get waterMasksPending(): boolean {
+    return (
+      this.waterMaskDirty ||
+      this.maskBaker.pendingRegion !== null ||
+      (this.waterDryLoadStarted && !(this.waterDry.ready && this.riverFlow.ready)) ||
+      (this.bogLakeLoadStarted && !this.bogLakeMask.ready) ||
+      this.riverFlow.pending
+    );
   }
 
   /**

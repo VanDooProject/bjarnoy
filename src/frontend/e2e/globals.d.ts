@@ -47,6 +47,8 @@ declare global {
     getLoadState(): { phase: 'terrain' | 'buildings' | 'ready' };
     /** Art of buildings on the map is still being fetched; see `whenBuildingArtDrawn` in `support/renderer.ts`. */
     readonly buildingArtLoading: boolean;
+    /** A mask the water samples is still being baked, decoded or solved; see `waitForMapSettled` in `support/render.ts`. */
+    readonly waterMasksPending: boolean;
     readonly drawnFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };

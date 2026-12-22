@@ -24,8 +24,9 @@ speed bands, a poll whose `Received` never changes, reproducing a slow runner lo
     anything that clicks HudNav's "World map" or "Leaderboards" links, both of
     which now require `auth.isAuthenticated`.
   - `support/render.ts` — `waitForMapReady(page)`, `waitForBuildingArt(page)` (the
-    background building-art load is done, see its comment), `waitForRenderedFrames(page,
-    frames?)`, `captureCanvas(page, box)` and `observeLongTasks(page)` /
+    background building-art load is done, see its comment), `waitForMapSettled(page)` (all
+    building art and the water's masks are in: before asserting that the map does *not* draw),
+    `waitForRenderedFrames(page, frames?)`, `captureCanvas(page, box)` and `observeLongTasks(page)` /
     `longestTask(page)`. `captureCanvas` is how a spec takes a comparable frame
     of the map: `locator.screenshot()` waits out animation frames, which costs
     *seconds* per frame on a software-rendered runner (see its own comment for

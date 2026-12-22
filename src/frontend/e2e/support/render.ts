@@ -62,6 +62,28 @@ export async function waitForMapLoaded(page: Page): Promise<void> {
 }
 
 /**
+ * Waits until no building art and no water mask (`waterMasksPending`: a worker bakes the water mask, another solves the river hexes'
+ * flow, the mask atlases decode lazily) is left to land on the map. Call it with the camera at rest.
+ *
+ * For a spec that asserts the map does **not** draw (`drawnFrames`). All of these draw the map when they land, whatever the spec is
+ * doing at that moment, and on two cores the river flow was still out after the first view's art was in. Follow it with
+ * `waitForRenderedFrames`: the draw itself comes with the next tick.
+ */
+export async function waitForMapSettled(page: Page): Promise<void> {
+  await waitForBuildingArt(page);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const { buildingArtLoading, waterMasksPending } = window.__settlementRenderer();
+          return { buildingArtLoading, waterMasksPending };
+        }),
+      { message: 'building art or water masks never finished', timeout: 60_000 },
+    )
+    .toEqual({ buildingArtLoading: false, waterMasksPending: false });
+}
+
+/**
  * Waits until the settlement renderer (`window.__settlementRenderer`) has run
  * `frames` more frames of its render loop than when this was called.
  *
