@@ -45,6 +45,8 @@ declare global {
     lastArmyOverlayFrame(): ArmyOverlayFrameSnapshot;
     /** Structural copy of `MapLoadState`'s phase: `'ready'` once the building art has finished loading. */
     getLoadState(): { phase: 'terrain' | 'buildings' | 'ready' };
+    /** Art of buildings on the map is still being fetched; see `whenBuildingArtDrawn` in `support/renderer.ts`. */
+    readonly buildingArtLoading: boolean;
     readonly drawnFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };

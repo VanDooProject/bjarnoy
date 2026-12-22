@@ -2,8 +2,8 @@
 //
 // The manifests are ~10 MB of raw JSON, so they are NOT bundled any more —
 // the glob below only resolves each file to an emitted asset URL. A manifest
-// is fetched (`loadAtlasManifests`) the first time something needs its
-// category and then lives in `MANIFESTS` for good; `atlasManifestVersion` is
+// is fetched (`loadAtlasManifests`, or `loadAtlasManifestPages` for some pages of a
+// category) the first time something needs it and then lives in `MANIFESTS` for good; `atlasManifestVersion` is
 // bumped after every batch lands so Vue computeds/templates that did a
 // synchronous lookup (`findAtlasFrame`/`findAtlasClip` — see atlas.ts) while
 // the category was still missing re-run once it is there.
@@ -14,7 +14,8 @@
 import { shallowRef } from 'vue';
 import type { AtlasManifest } from './atlas';
 
-const ATLAS_JSON_URLS = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.json', {
+// `atlas-index.json` (atlasIndex.ts) sits in the same folder but is not a page: it never enters this glob.
+const ATLAS_JSON_URLS = import.meta.glob(['../../../vendor/bg_assets_hextile/atlas/*.json', '!../../../vendor/bg_assets_hextile/atlas/atlas-index.json'], {
   eager: true,
   query: '?url',
   import: 'default',
@@ -58,37 +59,55 @@ export function discoveredCategories(): string[] {
   return [...new Set(discovered.map((p) => p.category))];
 }
 
-const manifestLoads = new Map<string, Promise<void>>();
+/** One fetch per manifest, shared by every caller that asks for its page (a whole category, or just some of its pages). */
+const pathLoads = new Map<string, Promise<void>>();
+
+function loadManifestOf(page: DiscoveredPage): Promise<void> {
+  if (page.path in MANIFESTS) return Promise.resolve();
+  const cached = pathLoads.get(page.path);
+  if (cached) return cached;
+  const promise = (async () => {
+    const res = await fetch(page.jsonUrl);
+    if (!res.ok) throw new Error(`atlas: failed to fetch manifest "${page.jsonUrl}" (${res.status})`);
+    MANIFESTS[page.path] = (await res.json()) as AtlasManifest;
+  })();
+  pathLoads.set(page.path, promise);
+  // A rejected fetch is evicted so a retry fetches again.
+  promise.then(
+    () => pathLoads.delete(page.path),
+    () => {
+      if (pathLoads.get(page.path) === promise) pathLoads.delete(page.path);
+    },
+  );
+  return promise;
+}
+
+/** Fetches the manifests of `pages` in parallel; bumps `atlasManifestVersion` once the batch is in. Nothing left to fetch resolves immediately without a bump. */
+function loadManifestsOf(pages: readonly DiscoveredPage[]): Promise<void> {
+  const missing = pages.filter((p) => !(p.path in MANIFESTS));
+  if (missing.length === 0) return Promise.resolve();
+  return Promise.all(missing.map(loadManifestOf)).then(() => {
+    atlasManifestVersion.value++;
+  });
+}
 
 /**
  * Fetches every page manifest of `category` in parallel and stores them,
- * bumping `atlasManifestVersion` once the whole batch is in. Cached per
- * category (a rejected load is evicted so a retry fetches again); a category
- * with nothing left to fetch resolves immediately.
+ * bumping `atlasManifestVersion` once the whole batch is in. Each manifest is
+ * fetched once (a rejected fetch is evicted so a retry fetches again); a
+ * category with nothing left to fetch resolves immediately.
  */
 export function loadAtlasManifests(category: string): Promise<void> {
-  const cached = manifestLoads.get(category);
-  if (cached) return cached;
+  return loadManifestsOf(discoveredPages(category));
+}
 
-  const missing = discoveredPages(category).filter((p) => !(p.path in MANIFESTS));
-  if (missing.length === 0) return Promise.resolve();
-
-  const promise = Promise.all(
-    missing.map(async (p) => {
-      const res = await fetch(p.jsonUrl);
-      if (!res.ok) throw new Error(`atlas: failed to fetch manifest "${p.jsonUrl}" (${res.status})`);
-      return [p.path, (await res.json()) as AtlasManifest] as const;
-    }),
-  ).then((entries) => {
-    for (const [path, manifest] of entries) MANIFESTS[path] = manifest;
-    atlasManifestVersion.value++;
-  });
-
-  manifestLoads.set(category, promise);
-  promise.catch(() => {
-    if (manifestLoads.get(category) === promise) manifestLoads.delete(category);
-  });
-  return promise;
+/**
+ * `loadAtlasManifests` for just the given pages of `category` (page numbers the glob does not know are skipped): the building
+ * categories are loaded per family, and a family's pages are a few of the category's dozens.
+ */
+export function loadAtlasManifestPages(category: string, pages: readonly number[]): Promise<void> {
+  const wanted = new Set(pages);
+  return loadManifestsOf(discoveredPages(category).filter((p) => wanted.has(p.page)));
 }
 
 function pathForFile(fileName: string): string | undefined {
@@ -117,7 +136,7 @@ export function unregisterAtlasManifestsForTests(category: string): Record<strin
     removed[p.path.slice(p.path.lastIndexOf('/') + 1)] = manifest;
     delete MANIFESTS[p.path];
   }
-  manifestLoads.delete(category);
+  for (const p of discoveredPages(category)) pathLoads.delete(p.path);
   atlasManifestVersion.value++;
   return removed;
 }

@@ -78,6 +78,7 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
       this.frameObserver = fn;
     },
     markerOcclusionCircle: null as { x: number; y: number; r: number } | null,
+    fogCoversMap: false,
     // Whether the layer has the settlement name badges faded out (the markers cover them).
     badgeCovered: false,
     setSettlementBadgeCovered(covered: boolean) {
@@ -110,6 +111,7 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     keyDrivesMap: ReturnType<typeof vi.fn>;
     mousePoint: { x: number; y: number } | null;
     markerOcclusionCircle: { x: number; y: number; r: number } | null;
+    fogCoversMap: boolean;
     hoveredHexKey: string | null;
     tapObserver: ((screen: { x: number; y: number }) => void) | null;
     pointerTarget: ((screen: { x: number; y: number }) => { q: number; r: number } | null) | null;
@@ -1755,6 +1757,33 @@ describe('BuildingHudLayer', () => {
       expect(spinDelay('1,0')).toBe(100);
       expect(spinDelay('2,0')).toBe(100 + 96);
       expect(spinDelay('3,0')).toBe(100 + 192);
+    });
+
+    // Regression: the level badges stood on the bare white fog while the map loaded.
+    it('shows no marker, and lets none react, while the fog hides the whole map', async () => {
+      seedBuildings();
+      const renderer = fakeRenderer();
+      renderer.fogCoversMap = true;
+      wrapper = mountLayer(renderer);
+      runFrame();
+      await wrapper.vm.$nextTick();
+      const markers = () => wrapper!.get('.building-hud__markers');
+      const dial = renderer.dialScreenPoint({ q: 3, r: 0 });
+      expect(markers().classes()).toContain('building-hud__markers--fogged');
+      expect(renderer.pointerTarget!(dial)).toBeNull();
+
+      renderer.fogCoversMap = false;
+      runFrame();
+      await wrapper.vm.$nextTick();
+      expect(markers().classes()).not.toContain('building-hud__markers--fogged');
+      expect(renderer.pointerTarget!(dial)).toEqual({ q: 3, r: 0 });
+
+      // Covered again (founding turns the fog on over a visible map): the markers placed before stop reacting too.
+      renderer.fogCoversMap = true;
+      runFrame();
+      await wrapper.vm.$nextTick();
+      expect(markers().classes()).toContain('building-hud__markers--fogged');
+      expect(renderer.pointerTarget!(dial)).toBeNull();
     });
 
     it('fades a marker out beneath an open ring menu and back when it closes', async () => {

@@ -466,25 +466,6 @@ test.describe("docs pages scrolling", { tag: "@g1" }, () => {
     await expect(page).toHaveURL(/\/docs$/);
   });
 
-  test("bog lands page lists the unused bog margins for admins only", async ({
-    page,
-    adminAuth,
-  }) => {
-    await asAdminWithNotes(page, adminAuth);
-    await page.goto("/docs/bog-lands");
-    const margins = page.locator("#margins");
-    await expect(margins).toHaveAttribute("data-testid", "admin-note");
-    // Five margin tiles, each with its art and its three looks.
-    await expect(margins.locator(".tile .thumb .atlas-sprite")).toHaveCount(5);
-    const spit = margins.locator("#margin-spit");
-    await expect(
-      spit.locator(".variant-button", { hasText: /^\d+$/ }),
-    ).toHaveCount(3);
-    await spit.getByRole("button", { name: "3", exact: true }).click();
-    await expect(spit.locator(".atlas-sprite")).toBeVisible();
-    await expect(page.locator(".toc a[href='#margins']")).toHaveCount(1);
-  });
-
   // Every docs page sits on the shared DocsPageLayout: the same top bar, a breadcrumb (the hub itself has none),
   // a title, the lede, header art and the related/previous/next footer.
   const DOCS_PATHS = [

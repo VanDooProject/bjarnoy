@@ -15,7 +15,7 @@ describe('isGarrisonSpotTile', () => {
     expect(isGarrisonSpotTile({ q: 4, r: 3, buildingType: 'tower' }, centre)).toBe(true);
     expect(isGarrisonSpotTile({ q: 5, r: 3, buildingType: 'harbour' }, centre)).toBe(true);
     expect(isGarrisonSpotTile({ q: 6, r: 3, buildingType: 'shipyard' }, centre)).toBe(true);
-    expect(isGarrisonSpotTile({ q: 5, r: 4, buildingType: 'hut' }, centre)).toBe(false);
+    expect(isGarrisonSpotTile({ q: 5, r: 4, buildingType: 'reindeerherder' }, centre)).toBe(false);
     expect(isGarrisonSpotTile({ q: 6, r: 4 }, centre)).toBe(false);
   });
 });

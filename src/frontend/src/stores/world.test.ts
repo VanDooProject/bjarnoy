@@ -868,6 +868,39 @@ describe('useWorldStore dispatch waypoint limit', () => {
   });
 });
 
+/** What `POST /settlements` answers: the whole settlement, as `GET /settlements/{id}` does. */
+function foundingAnswer(island: { islandId: string; at: { q: number; r: number } }) {
+  return {
+    id: 'settlement-1',
+    realmId: 'settlement-1',
+    linkedMemberIds: ['settlement-1'],
+    world: RUNNING_WORLD,
+    ownerName: 'Astrid',
+    name: "Astrid's realm",
+    q: island.at.q,
+    r: island.at.r,
+    islandId: island.islandId,
+    longhouseLevel: 1,
+    resources: { stock: {}, ratePerHour: {}, capacity: {}, reserved: {} },
+    construction: {},
+    buildings: [{ q: island.at.q, r: island.at.r, type: 'longhouse', level: 1 }],
+    queue: [],
+    garrison: [],
+    garrisonSpots: [],
+    trainingQueue: [],
+    feast: null,
+    nextFeast: null,
+    quests: [],
+    realm: [
+      {
+        settlementId: 'settlement-1',
+        discs: [{ ...island.at, radius: 1 }],
+        held: [{ q: island.at.q - 1, r: island.at.r, length: 3 }],
+      },
+    ],
+  };
+}
+
 // Issue #96: clicking a tile on the landing page used to found the
 // settlement on whichever unclaimed start position was *nearest* the click,
 // not the one actually clicked — so a click landed the longhouse on the
@@ -919,19 +952,7 @@ describe('useWorldStore founding a settlement (live mode)', () => {
       reservedUntil: null,
       islandSettlements: [],
     });
-    foundSettlement.mockReset().mockResolvedValue({
-      id: 'settlement-1',
-      realmId: 'settlement-1',
-      linkedMemberIds: ['settlement-1'],
-      world: RUNNING_WORLD,
-      ownerName: 'Astrid',
-      name: "Astrid's realm",
-      q: FAR_ISLAND.at.q,
-      r: FAR_ISLAND.at.r,
-      longhouseLevel: 1,
-      resources: { stock: {}, ratePerHour: {} },
-      islandId: FAR_ISLAND.islandId,
-    });
+    foundSettlement.mockReset().mockResolvedValue(foundingAnswer(FAR_ISLAND));
 
     const store = await loadStoreModule(false);
     withIslands(store);
@@ -957,19 +978,7 @@ describe('useWorldStore founding a settlement (live mode)', () => {
       reservedUntil: null,
       islandSettlements: [],
     });
-    foundSettlement.mockReset().mockResolvedValue({
-      id: 'settlement-1',
-      realmId: 'settlement-1',
-      linkedMemberIds: ['settlement-1'],
-      world: RUNNING_WORLD,
-      ownerName: 'Astrid',
-      name: "Astrid's realm",
-      q: NEAR_ISLAND.at.q,
-      r: NEAR_ISLAND.at.r,
-      longhouseLevel: 1,
-      resources: { stock: {}, ratePerHour: {} },
-      islandId: NEAR_ISLAND.islandId,
-    });
+    foundSettlement.mockReset().mockResolvedValue(foundingAnswer(NEAR_ISLAND));
 
     const store = await loadStoreModule(false);
     withIslands(store);
@@ -977,6 +986,33 @@ describe('useWorldStore founding a settlement (live mode)', () => {
     await store.foundStartingSettlementLive('player-1', 'Astrid', "Astrid's realm", NEAR_ISLAND.at);
 
     expect(getPlotSuggestion).toHaveBeenCalledWith('world-1', 'player-1');
+  });
+
+  // Seen on CI as OnboardingHappyPathTests: the first click on the guided hex after founding opened no ring, because the claims were
+  // the server's from the bootstrap on and the founding answer's own were dropped until the first refetch.
+  it('owns its ground from the founding answer on, without waiting for a refetch', async () => {
+    listSettlements.mockReset().mockResolvedValue([]);
+    getTradeBoard.mockReset().mockResolvedValue([]);
+    getMyTradeOffers.mockReset().mockResolvedValue([]);
+    getShipments.mockReset().mockResolvedValue([]);
+    getPlotSuggestion.mockReset().mockResolvedValue({
+      islandId: NEAR_ISLAND.islandId,
+      plot: NEAR_ISLAND.at,
+      alternatives: [],
+      reserved: true,
+      reservedUntil: null,
+      islandSettlements: [],
+    });
+    foundSettlement.mockReset().mockResolvedValue(foundingAnswer(NEAR_ISLAND));
+
+    const store = await loadStoreModule(false);
+    withIslands(store);
+    // The bootstrap's own claim-holders read: nobody holds anything yet, and the server decides from here on.
+    store.model.applyClaimHolders([]);
+
+    await store.foundStartingSettlementLive('player-1', 'Astrid', "Astrid's realm", NEAR_ISLAND.at);
+
+    expect(store.model.getTile(1, 0).ownerId).toBe('settlement-1');
   });
 
   it('refuses to found on a hex the backend did not offer, without calling the API', async () => {
@@ -1028,19 +1064,7 @@ describe('useWorldStore founding a settlement (L6b: persist before reconciling)'
       reservedUntil: null,
       islandSettlements: [],
     });
-    foundSettlement.mockReset().mockResolvedValue({
-      id: 'settlement-1',
-      realmId: 'settlement-1',
-      linkedMemberIds: ['settlement-1'],
-      world: RUNNING_WORLD,
-      ownerName: 'Astrid',
-      name: "Astrid's realm",
-      q: ISLAND.at.q,
-      r: ISLAND.at.r,
-      longhouseLevel: 1,
-      resources: { stock: {}, ratePerHour: {} },
-      islandId: ISLAND.islandId,
-    });
+    foundSettlement.mockReset().mockResolvedValue(foundingAnswer(ISLAND));
 
     const store = await loadStoreModule(false);
     store.worldId = 'world-1';

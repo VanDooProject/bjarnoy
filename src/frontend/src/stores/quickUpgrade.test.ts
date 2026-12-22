@@ -172,6 +172,18 @@ describe('quickUpgrade store', () => {
       expect(quick.wallPaintReady).toBe(true);
     });
 
+    it('picking the Palisade ends a running mode, so the drag can lay the wall', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.start();
+      quick.pick('palisade');
+      expect(quick.modeActive).toBe(false);
+      quick.startBuild('barracks');
+      quick.pick('palisade');
+      expect(quick.modeActive).toBe(false);
+      expect(quick.lastBuilt).toBe('palisade');
+    });
+
     it('a free account never has it: nothing is picked and it is never ready', () => {
       account(false);
       const quick = useQuickUpgradeStore();

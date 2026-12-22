@@ -71,6 +71,9 @@ internal sealed record V3Params
 
     public double SpringSpacing { get; init; } = 6;
 
+    /// <summary>A stream widens on the first Straight tile at or after this share of its run's length (the spring is tile 0) that is not beside a mountain and has no gorge below it on its run; 2 or more turns the rule off.</summary>
+    public double StreamWidenShare { get; init; } = 0.3;
+
     public static V3Params Default { get; } = new();
 }
 

@@ -121,6 +121,37 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     await expect(reloaded.hud.toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
+  test('a height change (a phone address bar) moves the markers with the map in the same frame', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const settlement = await SettlementPage.found(page);
+    const { hud } = settlement;
+    await hud.switchTo('levels');
+    const { hex } = await settlement.centreHex();
+    await expect(hud.dial(hex)).toBeVisible();
+
+    // An observer created after the map's own runs right after it, in the same frame and before the browser paints: what it reads
+    // is what the player sees at the new height.
+    await page.evaluate((at) => {
+      const container = document.querySelector('.map-container')!;
+      const marker = document.querySelector<HTMLElement>(`.hud-marker[data-coord="${at.q},${at.r}"]`)!;
+      const height = container.clientHeight;
+      (window as unknown as { __resized: Promise<unknown> }).__resized = new Promise((resolve) => {
+        new ResizeObserver((_entries, observer) => {
+          if (container.clientHeight === height) return;
+          observer.disconnect();
+          const placed = new DOMMatrix(marker.style.transform);
+          resolve({ markerY: placed.f, mapY: window.__settlementRenderer!()!.dialScreenPoint(at).y, change: container.clientHeight - height });
+        }).observe(container);
+      });
+    }, hex);
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width, height: height - 64 });
+    const resized = await page.evaluate(() => (window as unknown as { __resized: Promise<{ markerY: number; mapY: number; change: number }> }).__resized);
+    expect(resized.change).toBe(-64);
+    // Markers are placed to a tenth of a pixel.
+    expect(Math.abs(resized.markerY - resized.mapY)).toBeLessThan(0.1);
+  });
+
   test("a marker never takes the pointer: its dial means its own building's hex, its box the hex under it", async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);

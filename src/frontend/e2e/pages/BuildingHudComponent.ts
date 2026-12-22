@@ -1,7 +1,7 @@
 // See RingMenuComponent.ts for why `expect`-free page objects import from `@playwright/test`, not `../fixtures`.
 import type { Locator, Page } from '@playwright/test';
 import type { HexCoord } from './SettlementPage';
-import { cameraZoom } from '../support/renderer';
+import { cameraZoom, whenBuildingArtDrawn } from '../support/renderer';
 
 /** A building the demo settlement owns, as the model lists it. */
 export interface OwnedBuilding extends HexCoord {
@@ -89,6 +89,7 @@ export class BuildingHudComponent {
       },
       { at: hex, buildingType: type, buildingLevel: level },
     );
+    await whenBuildingArtDrawn(this.page);
   }
 
   /** A running upgrade of the building on `hex`, 500 s long (the queue entry the backend would send). */

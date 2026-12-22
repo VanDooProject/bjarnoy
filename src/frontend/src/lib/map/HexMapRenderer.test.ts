@@ -44,6 +44,7 @@ import {
   READY_LOAD_STATE,
   sameTerrainEntries,
   startTextureLoad,
+  createFirstRequestGate,
   terrainTitleFor,
   waypointGrabRadiusPx,
   worldLayerOrder,
@@ -202,9 +203,9 @@ describe('worldLayerOrder', () => {
   });
 
   it('puts the water mesh above the ground art and below the tall art in settlement mode', () => {
-    // §3.3. The second half is what keeps a magictower's spire out of the
-    // water: anything routed to terrainTop draws above the mesh by
-    // construction, whatever the art's height (see legacyTileSplit.ts).
+    // §3.3. The second half is what keeps tall art out of the water:
+    // anything routed to terrainTop draws above the mesh by
+    // construction, whatever the art's height.
     expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', 'water'));
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'top'));
   });
@@ -324,7 +325,7 @@ describe('hoverSubjectFor', () => {
   });
 
   it('names the giant even over a building type, since a giant tile fully covers whatever is under it', () => {
-    const tile = { ...tileOf('grass'), giant, buildingType: 'hut' as const, buildingLevel: 3 };
+    const tile = { ...tileOf('grass'), giant, buildingType: 'reindeerherder' as const, buildingLevel: 3 };
     expect(hoverSubjectFor(tile, undefined)).toEqual({ kind: 'giant', family: 'giantmountain' });
   });
 
@@ -391,8 +392,8 @@ describe('hoverSubjectFor', () => {
   });
 
   it('falls back to building, then terrain, when there is no giant', () => {
-    const building = { ...tileOf('grass'), buildingType: 'hut' as const, buildingLevel: 2 };
-    expect(hoverSubjectFor(building, undefined)).toEqual({ kind: 'building', buildingType: 'hut', level: 2 });
+    const building = { ...tileOf('grass'), buildingType: 'reindeerherder' as const, buildingLevel: 2 };
+    expect(hoverSubjectFor(building, undefined)).toEqual({ kind: 'building', buildingType: 'reindeerherder', level: 2 });
     expect(hoverSubjectFor(tileOf('sand'), undefined)).toEqual({ kind: 'terrain', terrain: 'sand', isRiver: false, wasted: false });
     expect(hoverSubjectFor(tileOf('sand'), river)).toEqual({ kind: 'terrain', terrain: 'sand', isRiver: true, wasted: false });
   });
@@ -871,10 +872,10 @@ describe('loadProgressFraction', () => {
 
 // mount() itself needs a real canvas/Pixi Application this test environment
 // can't provide — startTextureLoad is mount()'s texture-load orchestration
-// (terrain+icons, then building art) extracted into a plain, injectable
-// function precisely so its MapLoadState narration is checkable here, with
-// fake loaders standing in for loadTerrainAtlas/loadMarkerIcons/
-// loadBuildingAtlases.
+// (terrain+icons, then the first view's building art) extracted into a plain,
+// injectable function precisely so its MapLoadState narration is checkable
+// here, with fake loaders standing in for loadTerrainAtlas/loadMarkerIcons and
+// the renderer's first static family request.
 describe('startTextureLoad', () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
@@ -892,15 +893,10 @@ describe('startTextureLoad', () => {
     return {
       loadTerrain: async () => FAKE_TEXTURES,
       loadIcons: async () => null,
-      buildingPageTotals: { level1: 0, buildings: 3 },
-      loadBuildings: async () => FAKE_TEXTURES,
-      merge: (base) => base,
+      loadFirstFamilies: async () => {},
       isDestroyed: () => false,
-      getTextures: () => FAKE_TEXTURES,
       setTextures: () => {},
       setIcons: () => {},
-      rebuildAll: () => {},
-      redrawChangedArt: () => {},
       emit: () => {},
       ...overrides,
     };
@@ -909,7 +905,7 @@ describe('startTextureLoad', () => {
   it("emits 'terrain' -> 'buildings' -> 'ready' in settlement mode, with each phase's own progress", async () => {
     const states: MapLoadState[] = [];
     const terrainGate = deferred<TileTextures>();
-    const buildingsGate = deferred<TileTextures>();
+    const familiesGate = deferred<void>();
     const deps = fakeDeps({
       mode: 'settlement',
       loadTerrain: async (onProgress) => {
@@ -917,16 +913,15 @@ describe('startTextureLoad', () => {
         onProgress(2, 2);
         return terrainGate.promise;
       },
-      loadBuildings: async (onProgress) => {
+      loadFirstFamilies: async (onProgress) => {
         onProgress(1, 3);
-        return buildingsGate.promise;
+        return familiesGate.promise;
       },
       emit: (state) => states.push(state),
     });
 
     const { terrainReady, done } = startTextureLoad(deps);
-    // Terrain's own load hasn't resolved yet — 'buildings' must not appear
-    // before it does.
+    // Terrain's own load hasn't resolved yet — 'buildings' must not appear before it does.
     expect(states).toEqual([
       { phase: 'terrain' },
       { phase: 'terrain', progress: 0.5, pages: { loaded: 1, total: 2 } },
@@ -936,7 +931,7 @@ describe('startTextureLoad', () => {
     terrainGate.resolve(FAKE_TEXTURES);
     await terrainReady;
 
-    buildingsGate.resolve(FAKE_TEXTURES);
+    familiesGate.resolve();
     await done;
     expect(states).toEqual([
       { phase: 'terrain' },
@@ -948,98 +943,42 @@ describe('startTextureLoad', () => {
     ]);
   });
 
-  it('merges and draws the level-1 building art before the full building atlas, and still loads the rest if level 1 fails', async () => {
-    const events: string[] = [];
-    const LEVEL1 = { stage: 'level1' } as unknown as TileTextures;
-    const FULL = { stage: 'full' } as unknown as TileTextures;
-    let current: TileTextures = FAKE_TEXTURES;
-    const run = (loadLevel1: () => Promise<TileTextures>) =>
-      startTextureLoad(
-        fakeDeps({
-          mode: 'settlement',
-          loadLevel1,
-          loadBuildings: async () => {
-            events.push('load full');
-            return FULL;
-          },
-          getTextures: () => current,
-          merge: (_base, added) => {
-            events.push(`merge ${(added as unknown as { stage: string }).stage}`);
-            return added;
-          },
-          setTextures: (t) => {
-            current = t;
-          },
-          rebuildAll: () => events.push('rebuild'),
-        }),
-      ).done;
-
-    await run(async () => {
-      events.push('load level1');
-      return LEVEL1;
-    });
-    expect(events).toEqual(['load level1', 'merge level1', 'rebuild', 'load full', 'merge full', 'rebuild']);
-
-    events.length = 0;
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await run(async () => {
-      throw new Error('level-1 pages missing');
-    });
-    expect(events).toEqual(['load full', 'merge full', 'rebuild']);
-    warn.mockRestore();
-  });
-
-  it("reports the 'buildings' phase as level-1 then static pages with one constant total and a non-decreasing count", async () => {
+  it("reports the first request's pages as they load, with a non-decreasing count", async () => {
     const states: MapLoadState[] = [];
-    const deps = fakeDeps({
-      mode: 'settlement',
-      buildingPageTotals: { level1: 2, buildings: 3 },
-      loadLevel1: async (onProgress) => {
-        onProgress(1, 2);
-        onProgress(2, 2);
-        return FAKE_TEXTURES;
-      },
-      loadBuildings: async (onProgress) => {
-        onProgress(1, 3);
-        onProgress(2, 3);
-        onProgress(3, 3);
-        return FAKE_TEXTURES;
-      },
-      emit: (state) => states.push(state),
-    });
-    await startTextureLoad(deps).done;
-
-    const pages = states.filter((s) => s.phase === 'buildings' && s.pages).map((s) => s.pages!);
-    expect(pages).toEqual([1, 2, 3, 4, 5].map((loaded) => ({ loaded, total: 5 })));
-    const progress = states.filter((s) => s.phase === 'buildings' && s.pages).map((s) => s.progress);
-    expect(progress).toEqual([1 / 5, 2 / 5, 3 / 5, 4 / 5, 1]);
-  });
-
-  it("counts level 1 as done when it failed or had no pages, so static continues from the level-1 total", async () => {
-    const states: MapLoadState[] = [];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await startTextureLoad(
       fakeDeps({
         mode: 'settlement',
-        buildingPageTotals: { level1: 2, buildings: 3 },
-        loadLevel1: async () => {
-          throw new Error('missing');
-        },
-        loadBuildings: async (onProgress) => {
-          onProgress(1, 3);
-          return FAKE_TEXTURES;
+        loadFirstFamilies: async (onProgress) => {
+          for (const loaded of [1, 2, 3]) onProgress(loaded, 3);
         },
         emit: (state) => states.push(state),
       }),
     ).done;
-    warn.mockRestore();
-    expect(states.filter((s) => s.pages).map((s) => s.pages)).toEqual([{ loaded: 3, total: 5 }]);
+    expect(states.filter((s) => s.phase === 'buildings' && s.pages).map((s) => s.pages)).toEqual([1, 2, 3].map((loaded) => ({ loaded, total: 3 })));
   });
 
-  it('goes straight to ready in world mode, even though the same terrain/building loads still run in the background', async () => {
+  it('starts the first family request only after terrain is assigned', async () => {
+    const events: string[] = [];
+    await startTextureLoad(
+      fakeDeps({
+        mode: 'settlement',
+        loadTerrain: async () => {
+          events.push('terrain loaded');
+          return FAKE_TEXTURES;
+        },
+        setTextures: () => events.push('terrain set'),
+        loadFirstFamilies: async () => {
+          events.push('families');
+        },
+      }),
+    ).done;
+    expect(events).toEqual(['terrain loaded', 'terrain set', 'families']);
+  });
+
+  it('goes straight to ready in world mode and loads no building art: a flat-fill map draws none', async () => {
     const states: MapLoadState[] = [];
     let terrainCalled = false;
-    let buildingsCalled = false;
+    const loadFirstFamilies = vi.fn(async () => {});
     const deps = fakeDeps({
       mode: 'world',
       loadTerrain: async (onProgress) => {
@@ -1047,10 +986,7 @@ describe('startTextureLoad', () => {
         onProgress(1, 1); // world mode must never narrate this as a state.
         return FAKE_TEXTURES;
       },
-      loadBuildings: async () => {
-        buildingsCalled = true;
-        return FAKE_TEXTURES;
-      },
+      loadFirstFamilies,
       emit: (state) => states.push(state),
     });
 
@@ -1062,7 +998,7 @@ describe('startTextureLoad', () => {
     await done;
     expect(states).toEqual([READY_LOAD_STATE]); // still just the one emission
     expect(terrainCalled).toBe(true);
-    expect(buildingsCalled).toBe(true);
+    expect(loadFirstFamilies).not.toHaveBeenCalled();
   });
 
   it('still reaches ready when the building-art load fails — best-effort, the map stays usable terrain-only', async () => {
@@ -1070,8 +1006,8 @@ describe('startTextureLoad', () => {
     const states: MapLoadState[] = [];
     const deps = fakeDeps({
       mode: 'settlement',
-      loadBuildings: async () => {
-        throw new Error('buildings atlas boom');
+      loadFirstFamilies: async () => {
+        throw new Error('building page boom');
       },
       emit: (state) => states.push(state),
     });
@@ -1081,71 +1017,6 @@ describe('startTextureLoad', () => {
     expect(states.at(-1)).toEqual(READY_LOAD_STATE);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
-  });
-
-  it('hands each building partial to redrawChangedArt and rebuilds everything only for the final result', async () => {
-    const terrain = { id: 'terrain' } as unknown as TileTextures;
-    const p1 = { id: 'p1' } as unknown as TileTextures;
-    const p2 = { id: 'p2' } as unknown as TileTextures;
-    const final = { id: 'final' } as unknown as TileTextures;
-    let current: TileTextures = terrain;
-    const log: string[] = [];
-    const deps = fakeDeps({
-      mode: 'settlement',
-      loadTerrain: async () => terrain,
-      loadBuildings: async (_onProgress, onPartial) => {
-        onPartial(p1);
-        await Promise.resolve();
-        onPartial(p2);
-        return final;
-      },
-      merge: (base, next) => ({ ...base, merged: [...((base as { merged?: string[] }).merged ?? []), (next as unknown as { id: string }).id] }) as unknown as TileTextures,
-      getTextures: () => current,
-      setTextures: (t) => {
-        current = t;
-        log.push(`set:${((t as { merged?: string[] }).merged ?? []).join('+')}`);
-      },
-      rebuildAll: () => log.push('rebuild'),
-      redrawChangedArt: () => log.push('redraw'),
-    });
-
-    const { done } = startTextureLoad(deps);
-    await done;
-    expect(log).toEqual([
-      'set:',
-      'set:p1',
-      'redraw',
-      'set:p1+p2',
-      'redraw',
-      'set:p1+p2+final',
-      'rebuild',
-    ]);
-  });
-
-  it('ignores building partials once the renderer is destroyed', async () => {
-    let destroyed = false;
-    const setTextures = vi.fn();
-    const rebuildAll = vi.fn();
-    const redrawChangedArt = vi.fn();
-    const deps = fakeDeps({
-      mode: 'settlement',
-      loadBuildings: async (_onProgress, onPartial) => {
-        destroyed = true;
-        onPartial(FAKE_TEXTURES);
-        return FAKE_TEXTURES;
-      },
-      isDestroyed: () => destroyed,
-      setTextures,
-      rebuildAll,
-      redrawChangedArt,
-    });
-
-    const { done } = startTextureLoad(deps);
-    await done;
-    // Only the terrain assignment happened (it ran before the destroy).
-    expect(setTextures).toHaveBeenCalledTimes(1);
-    expect(rebuildAll).not.toHaveBeenCalled();
-    expect(redrawChangedArt).not.toHaveBeenCalled();
   });
 
   it('propagates a terrain-load rejection through terrainReady, and never narrates buildings/ready', async () => {
@@ -1162,6 +1033,37 @@ describe('startTextureLoad', () => {
     await expect(terrainReady).rejects.toThrow('terrain atlas boom');
     await done; // never itself throws — the failure is only ever observed via terrainReady.
     expect(states).toEqual([{ phase: 'terrain' }]);
+  });
+});
+
+describe('createFirstRequestGate', () => {
+  it('resolves for a waiter with the first request and replays page progress it missed', async () => {
+    const gate = createFirstRequestGate();
+    expect(gate.pending).toBe(true);
+    let finish!: () => void;
+    gate.begin(new Promise<void>((resolve) => (finish = resolve)));
+    gate.report(1, 4);
+    expect(gate.pending).toBe(false);
+
+    const seen: [number, number][] = [];
+    const waited = gate.wait((loaded, total) => seen.push([loaded, total]));
+    gate.report(2, 4);
+    finish();
+    await waited;
+    expect(seen).toEqual([
+      [1, 4],
+      [2, 4],
+    ]);
+  });
+
+  it('rejects for the waiter when the first request fails, without an unhandled rejection when nobody waits', async () => {
+    const gate = createFirstRequestGate();
+    gate.begin(Promise.reject(new Error('page failed')));
+    await expect(gate.wait(() => {})).rejects.toThrow('page failed');
+
+    const unwaited = createFirstRequestGate();
+    unwaited.begin(Promise.reject(new Error('nobody listens')));
+    await Promise.resolve();
   });
 });
 

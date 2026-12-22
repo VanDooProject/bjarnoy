@@ -21,6 +21,7 @@ import {
   giantFamilyHasClip,
   giantClipBoxes,
   giantTopPartBox,
+  giantPlateBox,
   GIANT_PART_NATIVE_CANVAS_H,
   WASTED_ISLAND_WORLD,
   buildIslandStreams,
@@ -501,5 +502,30 @@ describe('the lava streams', () => {
         expect(coordKey(step(ORIGIN, rotateOrientation(o, steps)))).toBe(coordKey(rotateAxial(from, steps)));
       }
     }
+  });
+});
+
+describe('giantPlateBox', () => {
+  it('places a ground plate from a 2x pack where its 1x-pack twin sits', () => {
+    // The vendored wasteland_SE plate on a 1x showcase page, and the same 400x600 render on a 2x pack's page
+    // (meta.scale 2), which findAtlasFrame hands back halved.
+    const at1x = {
+      webpUrl: 'a',
+      frame: { x: 0, y: 0, w: 400, h: 321 },
+      pageSize: { w: 2048, h: 2048 },
+      spriteSourceSize: { x: 0, y: 279, w: 400, h: 321 },
+      sourceSize: { w: 400, h: 600 },
+    };
+    const at2x = {
+      webpUrl: 'b',
+      frame: { x: 0, y: 0, w: 200, h: 160.5 },
+      pageSize: { w: 1024, h: 1024 },
+      spriteSourceSize: { x: 0, y: 139.5, w: 200, h: 160.5 },
+      sourceSize: { w: 200, h: 300 },
+    };
+    const origin = { x: 200, y: -96 };
+
+    expect(giantPlateBox(origin, at1x)).toEqual({ left: 200, top: 183, width: 400, height: 321 });
+    expect(giantPlateBox(origin, at2x)).toEqual(giantPlateBox(origin, at1x));
   });
 });

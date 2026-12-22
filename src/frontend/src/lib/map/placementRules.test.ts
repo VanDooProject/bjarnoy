@@ -24,12 +24,11 @@ describe('the lake Fishing Hut', () => {
 });
 
 describe('the placement rules come from the building catalogue', () => {
-  it('registers the level-1 entry of every catalogue building, plus the demo-only hut', () => {
+  it('registers the level-1 entry of every catalogue building', () => {
     expect(placementRuleFor('tower')).toMatchObject({ category: 'defense', alsoOnBogKinds: ['bog'] });
     expect(placementRuleFor('hammerschmiede')).toMatchObject({ requiresBogKinds: ['creek'] });
     expect(placementRuleFor('fishinghut')).toMatchObject({ requiresCoastalWater: true, lakeShoreKinds: ['half', 'inlet', 'shore'] });
     expect(placementRuleFor('sawmill')).toMatchObject({ requiresRiverShapes: ['bend', 'bend60', 'straight'], excludedRiverVariants: ['loop'] });
-    expect(placementRuleFor('hut')).toMatchObject({ category: null, allowedTerrain: ['grass'] });
     expect(placementRuleFor('nonsense')).toBeUndefined();
   });
 

@@ -27,8 +27,8 @@ describe('upgradeVerdict', () => {
   });
 
   it('prices a building the catalogue lacks with the client estimate', () => {
-    const v = verdict({ type: 'hut', builtLevel: 1, definitions: undefined });
-    expect(v.cost).toEqual(buildingUpgradeCost('hut', 2));
+    const v = verdict({ type: 'reindeerherder', builtLevel: 1, definitions: undefined });
+    expect(v.cost).toEqual(buildingUpgradeCost('reindeerherder', 2));
   });
 
   it('is at max only when the building stands at the last level; an order for it makes it maxed, not at max', () => {

@@ -251,6 +251,23 @@ describe('MapView army markers', () => {
       expect(upgrade).not.toHaveBeenCalled();
     });
 
+    it('its Tile bubble opens the tile ring in build mode too, and builds nothing', async () => {
+      const world = seedWorld();
+      const queueBuild = vi.spyOn(world, 'queueBuildOptimistic').mockResolvedValue(undefined as never);
+      const canvas = await mountView();
+      useQuickUpgradeStore().startBuild('farm');
+      tap(canvas, ['own-1']);
+      await flushPromises();
+
+      wrapper.getComponent(ArmyRingMenu).vm.$emit('tile');
+      await flushPromises();
+
+      expect(wrapper.findComponent(ArmyRingMenu).exists()).toBe(false);
+      expect(wrapper.findComponent(RingMenu).exists()).toBe(true);
+      expect(queueBuild).not.toHaveBeenCalled();
+      expect(useQuickUpgradeStore().buildMode).toBe('farm');
+    });
+
     it('picking one of several own armies from the list selects it', async () => {
       const world = seedWorld();
       world.armies = [ownArmy(), ownArmy({ id: 'own-2', stacks: [{ unit: 'axeman', count: 5 }] })];

@@ -68,7 +68,7 @@ public static class V3Water
         var chosen = V3BogLayout.PeakSprings(isl, beach, bog, planned, p);
         var net = V3Rivers.GraphRivers(isl, beach, bog, lakes, chosen, p);
         var raw = new V3Raw(isl, net.Bog, lakes, net);
-        return Convert(raw, springs);
+        return Convert(raw, springs, p);
     }
 
     private static int Opp(int d) => (d + 3) % 6;
@@ -102,7 +102,7 @@ public static class V3Water
     }
 
     /// <summary>Converts the generator's result into the river and bog tiles the renderers and the API know.</summary>
-    internal static V3WaterResult Convert(V3Raw raw, IReadOnlyList<PeakSpring> springSlots)
+    internal static V3WaterResult Convert(V3Raw raw, IReadOnlyList<PeakSpring> springSlots, V3Params prm)
     {
         var isl = raw.Island;
         var bog = raw.Bog;
@@ -238,6 +238,74 @@ public static class V3Water
             }
 
             widenAt.Add(pick >= 0 ? pick : c);
+        }
+
+        // a stream also widens by length: on the first Straight tile at or after StreamWidenShare of its run's length (the run ends at a
+        // join, a creek, the sea or an earlier widening) that is no gorge, no mountain and not beside a mountain, and has no gorge below
+        // it on the run (gorge art is stream only); mountain flanks below the widening are fine
+        bool Mountainy(int t)
+        {
+            if (isl.IsGorge(t) || isl.Terrain[t] == Terrain.Mountain)
+            {
+                return true;
+            }
+
+            for (var d = 0; d < 6; d++)
+            {
+                var j = Nb(t, d);
+                if (j >= 0 && isl.Terrain[j] == Terrain.Mountain)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (var spring in tilesOf)
+        {
+            if (InsOf(spring).Count != 0)
+            {
+                continue;
+            }
+
+            var run = new List<int>();
+            var t = spring;
+            for (var guard = 0; guard < n; guard++)
+            {
+                if (run.Count > 0 && (widenAt.Contains(t) || bogIn.Contains(t) || InsOf(t).Count >= 2))
+                {
+                    break;
+                }
+
+                run.Add(t);
+                var nx = net.RiverNext[t];
+                if (nx == V3Rivers.None || nx < 0 || !IsRiverTile(nx))
+                {
+                    break;
+                }
+
+                t = nx;
+            }
+
+            var lastGorge = -1;
+            for (var k = 0; k < run.Count; k++)
+            {
+                if (isl.IsGorge(run[k]))
+                {
+                    lastGorge = k;
+                }
+            }
+
+            var target = (int)Math.Ceiling(prm.StreamWidenShare * run.Count);
+            for (var k = Math.Max(target, lastGorge + 1); k < run.Count; k++)
+            {
+                if (!Mountainy(run[k]) && ShapeOf(InsOf(run[k]), OutOf(run[k])) == RiverTileShape.Straight)
+                {
+                    widenAt.Add(run[k]);
+                    break;
+                }
+            }
         }
 
         // widths in flow order: a spring is a stream; two streams meeting widen at the Y; a stream joining a river is the river-stream Y

@@ -26,6 +26,7 @@ import {
   loadAtlasCategory,
   loadAtlasManifests,
   loadAtlasPages,
+  unloadAtlasPages,
   prefetchAtlasPages,
   preloadAtlasManifests,
   preloadShowcaseManifests,
@@ -81,6 +82,35 @@ describe('lazy manifest store', () => {
     await loadAtlasManifests('terrain');
     expect(fetched).toHaveLength(byUrl.size);
     expect(atlasManifestVersion.value).toBe(before + 1);
+  });
+
+  it('fetches only the manifests of the requested pages, and the rest when the whole category follows', async () => {
+    const byUrl = new Map(discoveredPages('terrain').map((p) => [p.jsonUrl, removed[p.path.split('/').pop()!]]));
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        fetched.push(url);
+        return { ok: true, json: async () => byUrl.get(url) };
+      }),
+    );
+    const pages = discoveredPages('terrain');
+    expect(pages.length).toBeGreaterThan(2);
+
+    const before = atlasManifestVersion.value;
+    await loadAtlasPages('terrain', [pages[1].page]);
+    expect(fetched).toEqual([pages[1].jsonUrl]);
+    expect(atlasManifestVersion.value).toBe(before + 1);
+    // The live index sees exactly the page that is in.
+    expect(findAtlasFrame('terrain', Object.keys(removed[pages[1].path.split('/').pop()!].frames)[0])).toBeDefined();
+    expect(findAtlasFrame('terrain', Object.keys(removed[pages[0].path.split('/').pop()!].frames)[0])).toBeUndefined();
+
+    await loadAtlasPages('terrain', [pages[1].page]);
+    expect(fetched).toHaveLength(1);
+
+    await loadAtlasManifests('terrain');
+    expect(fetched.sort()).toEqual(pages.map((p) => p.jsonUrl).sort());
+    await unloadAtlasCategory('terrain');
   });
 
   it('evicts a failed load so a retry fetches again', async () => {
@@ -446,6 +476,31 @@ describe('startBackgroundAtlasLoad', () => {
     const lastNonShowcase = fetchedUrls.map((u) => category(u).endsWith('showcase')).lastIndexOf(false);
     expect(firstShowcase).toBeGreaterThan(lastNonShowcase);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('unloadAtlasPages', () => {
+  beforeEach(async () => {
+    await unloadAtlasCategory('terrain');
+  });
+  afterEach(async () => {
+    await unloadAtlasCategory('terrain');
+  });
+
+  it('frees exactly the given loaded pages and lets them load again', async () => {
+    await loadAtlasManifests('terrain');
+    const pages = discoveredPages('terrain');
+    await loadAtlasPages('terrain', [pages[0].page, pages[1].page]);
+    vi.mocked(Assets.unload).mockClear();
+    vi.mocked(Assets.load).mockClear();
+
+    // Page 2 was never loaded: nothing to free for it.
+    await unloadAtlasPages('terrain', [pages[1].page, pages[2].page]);
+    const freed = vi.mocked(Assets.unload).mock.calls.flatMap(([urls]) => urls as unknown as string[]);
+    expect(freed.map(pageNumber)).toEqual([pages[1].page]);
+
+    await loadAtlasPages('terrain', [pages[0].page, pages[1].page]);
+    expect(vi.mocked(Assets.load).mock.calls.map(([url]) => pageNumber(url as unknown as string))).toEqual([pages[1].page]);
   });
 });
 

@@ -627,8 +627,11 @@ TypeScript twin gives the same output and is used in demo mode.
   turns.
 - **Off the coast and the bog edge**: rivers keep off the beach, the bog edge and other rivers, unless they join one.
 - **Mountains**: closed to water except gorges, which a river crosses straight.
-- **Widths**: a spring starts as a stream. A stream widens on the straight tile before a bog creek, and a stream that reaches the sea on
-  its own widens on the straight tile nearest its mouth. Below a creek, water is river width.
+- **Widths**: a spring starts as a stream. It widens on the first straight tile at 30% of its run (spring to where it joins, enters a bog
+  or reaches the sea) that is not a gorge, not beside a mountain, and has no gorge below it, so it stays a stream through a mountain
+  pass. Only where no tile qualifies, the fallbacks apply: a stream widens on the straight tile before a bog creek, two streams meeting
+  widen at the confluence, and a stream that reaches the sea on its own widens on the straight tile nearest its mouth. Below a widening
+  or a creek, water is river width.
 - **Lakes**: still lakes (no river), sinks (a river ends in the lake) and spring lakes (a river starts at the lake) are kept, so R8 of
   the bog rules doesn't apply to them.
 

@@ -64,17 +64,16 @@ export interface DryEntry {
 /**
  * A mask layer's entries from the terrain rebuild's base entries: the base art of every hex `include` picks (the sea hexes for the
  * dry layer, the lake-water frames for the bog lake layer), at the sprite's top-left (`origin`). Skips a hex without art — the sprite
- * layer draws nothing there either, e.g. a revealed wasted coast while its atlas pack is still loading (or failed to) — and
- * legacy-split crops, which are land.
+ * layer draws nothing there either, e.g. a revealed wasted coast while its atlas pack is still loading (or failed to).
  */
 export function maskEntries<C>(
-  entries: Iterable<{ texture: Texture | undefined; coord: C; crop?: unknown }>,
+  entries: Iterable<{ texture: Texture | undefined; coord: C }>,
   include: (coord: C, texture: Texture) => boolean,
   origin: (coord: C) => { x: number; y: number },
 ): DryEntry[] {
   const out: DryEntry[] = [];
-  for (const { texture, coord, crop } of entries) {
-    if (!texture || crop || !include(coord, texture)) continue;
+  for (const { texture, coord } of entries) {
+    if (!texture || !include(coord, texture)) continue;
     out.push({ texture, ...origin(coord) });
   }
   return out;

@@ -305,7 +305,7 @@ shader wherever there is land. The backdrop is the fallback for a switched-off
 `seaBody` flag; the shader's shallow/deep colours read from the same
 `WORLD_SEA_GRADIENT`, so flipping the flag is a small change, not a jarring one.
 
-### 3.3 Settlement mode — above `terrainBase`, and the legacy-art caveat
+### 3.3 Settlement mode — above `terrainBase`
 
 The insertion point is **between `terrainBase` and `borderLayer`** — above all
 the ground art, below the tall art in `terrainTop`:
@@ -361,62 +361,12 @@ later (`isoDepthKey`). Group the sea first and the coastal cliff paints over the
 water in front of it instead — a wedge of wrong occlusion along every shore,
 which is precisely where the foam is. **Do not split `terrainBase`.**
 
-**Only art that rises *above* the top face can be over-painted**, and after the
-legacy art is split that set is empty. `sand` and `mountain` have no base/top
-split today, and neither do `fishinghutbuilding`, `magictower`, `towerbuilding`
-or `dockyard` — but every family that *is* split has a base of ≤1px above the
-top face, so once the legacy split lands `terrainBase` is uniformly flat-topped
-and this section reduces to "put the mesh above `terrainBase`", full stop.
-
-Until then, four families stick up: `mountaintile` (66px), `magictower`
-(102px), `dockyard` (25px), `towerbuilding` (20px). In practice
-`mountaintile` is close to a non-case: the generator puts mountains in the
-island *interior* (`mountainThreshold` 0.4) while sand covers the whole outer
-band (`beachThreshold` 0.82), so a mountain would have to bridge a Δt > 0.6 in
-one hex to touch sea. The spike (§11) found 0 coastal mountains out of 289
-across a 181×181 scan. It stays in the table anyway — one entry costs nothing,
-and "vanishingly rare" is not "impossible" on a small island. (`sandtile`'s 1px and
-`fishinghutbuilding`'s 0px are already flat — a fishing hut needs no special
-handling despite standing on coastal water.) Art above the top face overhangs
-the hex to the **north**, which draws earlier, so the artifact is: a coastal
-mountain with water to its north gets foam painted over its peak.
-
-The split families are exactly the ones with a `hextiles/base/` +
-`hextiles/top/` pair; the unsplit ones sit at `hextiles/` root, which is what
-`textures.ts`'s `ROOT_TERRAIN`/`ROOT_BUILDING_PLAIN`/`ROOT_BUILDING_LEVELED`
-globs pick up. So "root-level" *is* "legacy", and the legacy set is exactly
-`watertile`, `coastalwatertile`, `sandtile`, `mountaintile`,
-`fishinghutbuilding`, `magictower`, `towerbuilding`, `dockyard`. All of them
-are slated for conversion; new art already ships split.
-
-**But the table must stay measured, not keyed on legacy-ness.** Half that set
-is already flat — and `sandtile` in particular is both legacy and 1px, and is
-the most common terrain on a coastline. Treating "legacy" as "occluder" would
-suppress foam along every sandy shore, which is most of them.
-
-**Interim fix — do the split in code, at the same cut line the pack uses.**
-Not per-hex suppression, which was this plan's first answer and is wrong on
-two counts: it would delete foam from a whole coastal hex (the one place foam
-exists to be), and `magictower`'s 102px overhang exceeds the 92px row pitch,
-so it reaches two rows north and suppressing one hex would not even be
-sufficient.
-
-Instead, for a family with no `top/` half whose art rises above the top face,
-cut the texture at native y = 140 (`TILE_ART_TOPFACE_Y_FRAC`, exactly where
-the pack cuts) into two sub-texture views and route them like a real split:
-the lower piece (top face + skirt) stays in `terrainBase`, so every existing
-`isoDepthKey` occlusion is untouched; the upper piece — the part that
-overhangs north — goes to `terrainTop`, above the water mesh.
-
-This is not a hack around the art, it is the art split done in code ahead of
-time, so it can be deleted unchanged once the pack ships. The predicate is
-structural, not a pixel measurement: `topTextureFor` returning nothing already
-*means* "unsplit". The measured height table survives only as a perf filter
-(`LEGACY_TALL_KEYS`) so the flat unsplit families — water, coastal water,
-sand, fishing hut — don't pay for a second, empty sprite.
-
-§11 verifies all of this on screen, including that the split is visually a
-no-op and that already-split art is immune.
+**Only art that rises *above* the top face can be over-painted**, and no base
+art does: the pack ships every family split into a `_base` frame, a few px at
+most above the top face, and a top frame that goes to `terrainTop`, above the mesh.
+A building whose art is not loaded draws its hex's plain ground, uncut. (Until
+the pack was split, the tall unsplit families were cut in two in code; that is
+gone. The unsplit rows of the table are kept as measured at the time.)
 
 ### 3.4 The skirt needs no handling — the depth sort already did it
 
@@ -447,8 +397,7 @@ from it.
 Two bounded places where they *don't* agree, both already accounted for:
 
 1. **Art rising above the top face** overhangs the hex to the *north*, which
-   draws earlier — so the mesh can paint over it. That is §3.3's legacy set
-   and its interim table.
+   draws earlier — so the mesh could paint over it. No base art does (§3.3).
 2. **The frontmost rendered row**, where a skirt has nothing in front to cover
    it: a ≤68px strip along the southern edge of the rebuild region. It sits
    inside the fog cull margin under opaque mist, so it is not visible in
@@ -1362,8 +1311,6 @@ export interface WaterDebugFlags {
   showRiverFlow: boolean;       // default false
   /** The river look (§4.4e): 0 ripple arcs, 1 toon strands, 2 cartoon bands, 3 flow streaks, 4 bands + streaks. A select in the panel. */
   riverStyle: number;           // default 4
-  /** §3.3's code-side split of the unsplit tall art. Off reproduces the artifact it fixes. */
-  legacyTileSplit: boolean;     // default true
   /** Bog lakes, inside the forest wind gust (§4.4d): white foam lines, a soft sheen, cat's paws. */
   bogLakeFoam: boolean;         // default false
   bogLakeSheen: boolean;        // default false
@@ -1454,9 +1401,7 @@ navigation, which is the whole reason it exists — see its header).
   because both derive from the same `isCoastalWater`/`isLand` terrain.
 - **Fishing huts and dockyards** stand on coastal water
   (`WorldModel.ts:536`) — the one place a building sits where foam is drawn.
-  `fishinghutbuilding` is flat-topped (0px above the top face, §3.3), so it
-  needs nothing; `dockyard` rises 25px and is covered by §3.3's code-side
-  split until it gets a real one.
+  Their base art is flat-topped and their tops draw above the mesh (§3.3).
 
 ---
 
@@ -1505,12 +1450,6 @@ Unit (vitest, jsdom — no GPU, so these test our own logic, not Pixi):
   returns that hex, and of a point in its skirt returns the hex in front. This
   is the invariant that keeps foam on the painted coastline; it is cheap and it
   fails loudly if the tile geometry constants ever move.
-- **A legacy-split test** — `splitLegacyTexture` cuts at `TILE_ART_TOPFACE_Y_FRAC`
-  and the two pieces' native offsets/heights sum back to the whole tile, so the
-  halves abut exactly rather than overlapping or leaving a gap; and every key in
-  `LEGACY_TALL_KEYS` routes a top piece into `terrainTop` while a split family
-  (`grass`, `forest`) still takes the ordinary path. This is the test that goes
-  green-and-then-deletable when the art split lands.
 
 E2E (`e2e/water-shader.spec.ts`, in the style of `fog-drift.spec.ts`): load
 each view with `?debug=1`, toggle `shorelineFoam` and `midWaterWaves` from the
@@ -1535,10 +1474,10 @@ Each phase is a separate commit and leaves the app buildable.
    `legacyWaveSquiggles`.
 4. **Shoreline foam** — §4.3.
 5. **Settlement view** — insert the mesh between `terrainBase` and
-   `borderLayer`, plus §3.3's code-side legacy split. Verify against a coastal
+   `borderLayer`. Verify against a coastal
    mountain and a coastal dockyard; re-check that sea↔land occlusion at the
    shoreline is byte-for-byte what it was (nothing is reordered, so it should
-   be). Delete the table when the legacy art split lands.
+   be).
 6. **Tuning + screenshots + e2e**, and the perf-panel counters.
 
 ---
@@ -1553,13 +1492,6 @@ Each phase is a separate commit and leaves the app buildable.
   is visible (tinted) in scouted-but-unseen water. That seems right — it's
   terrain motion, not information — but it's worth a look on a real map before
   calling it settled.
-- **Legacy art split.** The whole `hextiles/` root set is pending a base/top
-  split (§3.3); of it only `mountain`, `magictower`, `towerbuilding` and
-  `dockyard` actually stick up. When it lands, `LEGACY_TALL_KEYS` empties and
-  `splitLegacyTexture` and its routing branch delete with no behaviour change —
-  they were emulating that split all along. When it lands, §3.3's interim
-  overhang table should go to zero and be removed — worth linking this issue
-  from that work so it isn't left behind as dead code that looks load-bearing.
 - **Mask resolution at low zoom.** `MASK_TEXELS_PER_TILE = 8` is a guess sized
   against a half-hex foam band. If foam looks blocky when zoomed in on a
   settlement, the honest fix is more texels per tile there, not more blur.
@@ -1579,7 +1511,8 @@ that would have been needed if the claim were wrong. The settlement view also
 confirmed the mechanism: along the coast there is no visible land skirt at all,
 because the water tiles in front cover it, exactly as §3.4 argues.
 
-**§3.3's overhang artifact is real, and the fix for it changed.** A
+**§3.3's overhang artifact is real, and the fix for it changed.** (The
+code-side split described here is removed since the pack ships split art.) A
 `magictower` (102px) placed on a coastal hex with sea to its north has its
 spire and battlements washed over by the water layer, while its base — the
 part on the top face — is untouched: precisely the predicted failure mode.

@@ -82,7 +82,7 @@ describe.skipIf(!vendored)('animation units on the vendored atlas', () => {
   it("a Lumberjack in a birch forest plays its sway and, at level 4, its felling on the same rest image", async () => {
     const textures = await loadTileTextures();
     const lumberjack = (level: number): Tile => ({ q: 0, r: 0, terrain: 'forest', forestKind: 'birch', orientation: 'W', buildingType: 'lumberjack', buildingLevel: level }) as Tile;
-    expect(animUnitFor(textures, lumberjack(4))).toBe('lumberjack_birch/E');
+    expect(animUnitFor(textures, lumberjack(4))).toBe('lumberjack_birch/E/4');
     const felling = topAnimFor(textures, lumberjack(4));
     expect(felling?.textures.length).toBe(16);
     expect(felling?.action?.textures.length).toBe(64);
@@ -93,6 +93,6 @@ describe.skipIf(!vendored)('animation units on the vendored atlas', () => {
   it('animUnitFor names the unit a forest tile draws', async () => {
     const textures = await loadTileTextures();
     const tile: Tile = { q: 0, r: 0, terrain: 'forest', orientation: 'SE', forestKind: 'taiga' } as Tile;
-    expect(animUnitFor(textures, tile)).toBe('forest_taiga/SE');
+    expect(animUnitFor(textures, tile)).toBe('forest_taiga/SE/0');
   });
 });

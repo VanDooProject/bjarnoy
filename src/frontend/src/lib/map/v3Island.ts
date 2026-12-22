@@ -57,6 +57,8 @@ export interface V3Params {
   tilesPerSpring: number;
   maxSprings: number;
   springSpacing: number;
+  /** a stream widens on the first Straight tile at or after this share of its run's length that is not beside a mountain and has no gorge below it on its run; 2 or more turns the rule off */
+  streamWidenShare: number;
 }
 
 export const V3_PARAMS: V3Params = {
@@ -86,6 +88,7 @@ export const V3_PARAMS: V3Params = {
   tilesPerSpring: 170,
   maxSprings: 48,
   springSpacing: 6,
+  streamWidenShare: 0.3,
 };
 
 /** What a bog tile is before the art is picked: moss, a lake tile or a shore (moss touching the lake). */

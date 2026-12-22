@@ -183,6 +183,8 @@ export class FogField {
   private rendered: FogFieldRendered | null = null;
   private dirty = true;
   private fading = false;
+  /** The running (or last) cross-fade starts from the "fully unknown" placeholder, not from an earlier mask. */
+  private fadeFromUnknown = false;
   private drifting = false;
   private nowMs = 0;
   private driftSpeed = 1;
@@ -393,6 +395,7 @@ export class FogField {
     texelsPrev[1] = texels[1];
     if (placement) this.setPlacement(placement);
 
+    this.fadeFromUnknown = shader.resources.uMask === placeholderTexture().source;
     shader.resources.uMaskPrev = shader.resources.uMask;
     shader.resources.uMask = texture.source;
     this.fadeStartedAt = performance.now();
@@ -438,6 +441,16 @@ export class FogField {
   /** Whether a reveal cross-fade (`setMaskTexture`) is running. */
   get revealing(): boolean {
     return this.fadeStartedAt !== null;
+  }
+
+  /**
+   * Whether the mist lies over all ground, scouted or not: neither a mask nor the overview has arrived yet, or the first mask is
+   * still fading in from the "fully unknown" placeholder. With an overview the shader draws that in the placeholder's place, and
+   * a later mask fades in from the one before it: both keep scouted ground clear.
+   */
+  get coversAllGround(): boolean {
+    if (this.uniforms.uniforms.uHasOverview) return false;
+    return this.mesh.shader!.resources.uMask === placeholderTexture().source || (this.fadeFromUnknown && this.revealing);
   }
 
   /** Forces the next `update` to render a fresh, non-drift field (the caller skipped `update` for a while). */

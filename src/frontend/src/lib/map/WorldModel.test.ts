@@ -1469,7 +1469,7 @@ describe('WorldModel.placeGiant / canPlaceGiant', () => {
     // placeBuilding requires ownership — claim the hex directly rather than
     // growing the settlement's border out to reach it.
     model.getTile(buildOn.q, buildOn.r).ownerId = settlement.id;
-    expect(model.placeBuilding(settlement.id, buildOn, 'hut')).toBe(true);
+    expect(model.placeBuilding(settlement.id, buildOn, 'reindeerherder')).toBe(true);
 
     expect(model.canPlaceGiant(anchor)).toBe(false);
     expect(model.placeGiant(anchor, 'giantmountain')).toBe(false);
@@ -1623,6 +1623,39 @@ describe('WorldModel.setGiants (live mode)', () => {
 
     expect(model.getTile(forestCovered.coord.q, forestCovered.coord.r).terrain).toBe('grass');
     expect(model.terrainOf(forestCovered.coord.q, forestCovered.coord.r)).toBe('grass');
+  });
+
+  it('tags without materialising a tile, so a world-wide tagging builds no terrain', () => {
+    // Materialising a mountain-island hex of a version-2 world builds that island's whole peak plan; tagging every
+    // island's giants on a world switch used to do that for the whole world at once.
+    const model = new WorldModel(DEMO_SEED, { ...DEFAULT_GENERATION, generationVersion: GENERATION_V2 });
+    const materialised = () => (model as unknown as { tiles: Map<string, unknown> }).tiles.size;
+    const anchor: AxialCoord = { q: 5, r: 5 };
+    model.setGiants([{ family: 'giantmountain', anchor, orientation: 'E' }]);
+    model.setCamps([{ family: 'wolfden', coord: { q: 30, r: 4 }, level: 2, orientation: 'SE' }]);
+    expect(materialised()).toBe(0);
+
+    // The tags still reach the tiles once they are materialised.
+    expect(model.giantAnchorAt(anchor)).toEqual(anchor);
+    for (const { coord, part } of giantCoverage(anchor)) {
+      expect(model.getTile(coord.q, coord.r).giant).toEqual({ family: 'giantmountain', anchor, part, orientation: 'E' });
+    }
+    expect(model.getTile(30, 4).camp).toMatchObject({ family: 'wolfden', level: 2 });
+  });
+
+  it('a giant tagged before its Forest hex is materialised flattens it the same as one tagged after', () => {
+    const before = new WorldModel(DEMO_SEED);
+    const { at } = foundLandedSettlementAt(before, { q: 0, r: 0 });
+    const anchor = findValidGiantAnchor(before, at)!;
+    const forestCovered = giantCoverage(anchor).find((c) => before.getTile(c.coord.q, c.coord.r).terrain === 'forest');
+    expect(forestCovered).toBeDefined();
+    const { q, r } = forestCovered!.coord;
+    before.setGiants([{ family: 'giantmountain', anchor, orientation: 'E' }]);
+
+    const lazy = new WorldModel(DEMO_SEED);
+    lazy.setGiants([{ family: 'giantmountain', anchor, orientation: 'E' }]);
+    expect(lazy.terrainOf(q, r)).toBe('grass');
+    expect(lazy.getTile(q, r)).toEqual(before.getTile(q, r));
   });
 
   it('never clobbers a hex already tagged by a different giant\'s anchor', () => {
@@ -1799,6 +1832,14 @@ describe('WorldModel wildlife camps', () => {
       expect(candidate).toBeDefined();
       return candidate!;
     }
+
+    it('setCampStates on a camp whose tile is not materialised yet reaches the tile once it is', () => {
+      const model = new WorldModel(DEMO_SEED);
+      model.setCamps([{ family: 'wolfden', coord: { q: 3, r: 4 }, level: 2, orientation: 'SE' }]);
+      expect(model.setCampStates([state(3, 4, { empty: true })])).toBe(true);
+      expect((model as unknown as { tiles: Map<string, unknown> }).tiles.size).toBe(0);
+      expect(model.getTile(3, 4).camp).toMatchObject({ family: 'wolfden', empty: true, effectiveLevel: 3 });
+    });
 
     it('setCampStates merges by q,r, reports a change once, and ignores hexes without a camp', () => {
       const model = new WorldModel(DEMO_SEED);
@@ -2010,7 +2051,7 @@ describe('WorldModel wasted-island reveal', () => {
     const settlement = model.foundSettlement('owner-1', 'Owner', 'Home', landfall);
 
     // A claimed, non-giant, non-longhouse hex next to home to build a hut on.
-    const buildAt = neighbors(settlement).find((n) => model.placeBuilding(settlement.id, n, 'hut'))!;
+    const buildAt = neighbors(settlement).find((n) => model.placeBuilding(settlement.id, n, 'reindeerherder'))!;
     expect(buildAt).toBeDefined();
 
     const giantAnchor = findValidGiantAnchor(model, landfall, 3, 40, (a) =>
@@ -2026,7 +2067,7 @@ describe('WorldModel wasted-island reveal', () => {
 
     // Building + ownership survive.
     const built = model.getTile(buildAt.q, buildAt.r);
-    expect(built.buildingType).toBe('hut');
+    expect(built.buildingType).toBe('reindeerherder');
     expect(built.ownerId).toBe(settlement.id);
     const home = model.getTile(settlement.q, settlement.r);
     expect(home.buildingType).toBe('longhouse');
@@ -2771,10 +2812,10 @@ describe('WorldModel Utgard walls and Jötun watchtowers', () => {
     model.setUtgardWalls([wall(onWall.q, onWall.r, 2), wall(onRubble.q, onRubble.r, 0)]);
     model.setJotunTowers([{ coord: onTower, orientation: 'SE', level: 2 }]);
 
-    expect(model.placeBuilding(settlement.id, onWall, 'hut')).toBe(false);
-    expect(model.placeBuilding(settlement.id, onRubble, 'hut')).toBe(false);
-    expect(model.placeBuilding(settlement.id, onTower, 'hut')).toBe(false);
-    expect(model.placeBuilding(settlement.id, elsewhere, 'hut')).toBe(true);
+    expect(model.placeBuilding(settlement.id, onWall, 'reindeerherder')).toBe(false);
+    expect(model.placeBuilding(settlement.id, onRubble, 'reindeerherder')).toBe(false);
+    expect(model.placeBuilding(settlement.id, onTower, 'reindeerherder')).toBe(false);
+    expect(model.placeBuilding(settlement.id, elsewhere, 'reindeerherder')).toBe(true);
   });
 });
 

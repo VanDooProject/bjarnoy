@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atlasPageCount, discoveredCategories, discoveredPages } from './atlasManifests';
+import { PAGE_NAME_RE, atlasPageCount, discoveredCategories, discoveredPages } from './atlasManifests';
 
 describe('atlasPageCount', () => {
   it('counts the pages of exactly that category, not categories that merely end with its name', () => {
@@ -14,5 +14,13 @@ describe('atlasPageCount', () => {
   });
   it('is 0 for an unknown category', () => {
     expect(atlasPageCount('no-such-category')).toBe(0);
+  });
+});
+
+describe('atlas-index.json', () => {
+  it('is not a page manifest', () => {
+    expect(PAGE_NAME_RE.test('/atlas/atlas-index.json')).toBe(false);
+    expect(discoveredCategories()).not.toContain('atlas');
+    expect(discoveredCategories().every((c) => discoveredPages(c).every((p) => !p.path.endsWith('atlas-index.json')))).toBe(true);
   });
 });

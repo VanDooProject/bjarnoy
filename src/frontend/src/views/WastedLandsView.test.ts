@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // The Wasted Lands page's Naglfar part: the crew table and every rule figure come from the camp rules mirror, the
-// placement and art details sit in admin notes, and the history note only shows with "Show history" on.
+// placement and art details sit in admin notes, and the history note only shows with "Show history" on. The giant
+// cards offer only the cameras their art ships.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -11,6 +12,7 @@ import { useAuthStore } from '../stores/auth';
 import { useDocsAdminNotes } from '../composables/useDocsAdminNotes';
 import type { UserResponse } from '../api/types';
 import { createTestI18n } from '../test/i18n';
+import { registerAtlasManifestsForTests, unregisterAtlasManifestsForTests } from '../lib/map/atlasManifests';
 import enDocs from '../i18n/locales/en/docs.json';
 import enCatalogue from '../i18n/locales/en/catalogue.json';
 
@@ -81,5 +83,39 @@ describe('WastedLandsView: Naglfar', () => {
     expect(text).toContain('closest to Utgard\'s anchor');
     expect(text).toContain('naglfar');
     wrapper.unmount();
+  });
+});
+
+describe('WastedLandsView: giants', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+  });
+
+  it('offers only the cameras the giants ship: the wasted volcano in SW and SE once its other four are gone', async () => {
+    // The pack after 3D_assets#256: the wasted volcano's E, NE, NW and W renders are no longer packed.
+    const removed = unregisterAtlasManifestsForTests('wasted-terrain');
+    const dropped = /^giantvolcano_wasted_(E|NE|NW|W)_/;
+    let wrapper: Awaited<ReturnType<typeof mountPage>> | undefined;
+    try {
+      registerAtlasManifestsForTests(
+        Object.fromEntries(
+          Object.entries(removed).map(([file, m]) => [
+            file,
+            { ...m, frames: Object.fromEntries(Object.entries(m.frames).filter(([name]) => !dropped.test(name))) },
+          ]),
+        ),
+      );
+      wrapper = await mountPage();
+
+      const [utgard, volcano] = wrapper.findAll('#giants .giant-card');
+      const cameras = (card: typeof utgard) => card!.findAll('.camera-pills button').map((b) => b.text());
+      expect(cameras(utgard)).toEqual(['E', 'NE', 'NW', 'W', 'SW', 'SE']);
+      expect(cameras(volcano)).toEqual(['SW', 'SE']);
+    } finally {
+      wrapper?.unmount();
+      registerAtlasManifestsForTests(removed);
+    }
   });
 });
