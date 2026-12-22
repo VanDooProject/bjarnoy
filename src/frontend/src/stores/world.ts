@@ -1066,9 +1066,11 @@ export const useWorldStore = defineStore('world', {
         });
         this.model.claimTerritory(settlement.id);
         this.selectedSettlementId = settlement.id;
-        this.linkedMemberIds = [...response.linkedMemberIds];
         this.plotSuggestion = null;
-        this.syncHud();
+        // The answer already holds the new realm's ground (`realm[].held`). The model resolves no claims of its own once the
+        // server has answered any (`WorldModel.serverClaims`), so without this the ground belongs to nobody until the first
+        // refetch, and a click on it in that time opens no ring.
+        this.applySettlementResponse(response);
         void this.refreshTradeAsync();
         return settlement;
       } catch (err) {
