@@ -7,9 +7,9 @@
 // higher-res, pre-composited (base + props already merged) image per
 // family/orientation/level, always the `_SE` rotation — the fixed camera
 // angle these surfaces render at. Families showcase doesn't have a given
-// level for yet (e.g. `hut`/vikinghut isn't in showcase at all) fall back
-// to the older, lower-res per-level hextiles/ PNG.
+// level for yet fall back to the older, lower-res per-level hextiles/ PNG.
 import { findAtlasFrame, findAtlasClip, type AtlasClip, type AtlasFrameRect } from './atlas';
+import { lumberjackForestKind } from './lumberjackArt';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { TILE_ORIENTATIONS as TILE_DIRECTIONS, type TileOrientation } from './types';
 
@@ -17,7 +17,6 @@ import { TILE_ORIENTATIONS as TILE_DIRECTIONS, type TileOrientation } from './ty
 export type ArtRef = { kind: 'atlas'; frame: AtlasFrameRect } | { kind: 'png'; url: string };
 
 const BUILDING_ART_FAMILIES: Record<string, string> = {
-  hut: 'vikinghut',
   longhouse: 'greathall',
   shrineofthor: 'torshrine',
   shrineoffreyja: 'freyjashrine',
@@ -28,18 +27,14 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
   // asset-inventory.md: "Legacy, non-scripted... its lowest level used to be
   // the finished farmhouse"). `farm` is the newer, on-palette, scripted
   // counterpart (a gable longhouse over a wheat yard that grows as the tile
-  // levels up) — doesn't replace Pumpkin Farm's own `farm_pumpkin` family,
-  // which stays legacy for now.
+  // levels up).
   farm: 'farm',
   reindeerherder: 'reindeerherder',
   tower: 'stavetower',
-  // The docs preview always shows the corrie landform, one of the two the
-  // pack carves a quarry into — see the docs page's own variant picker for
-  // the saddleback alternative (`quarry_saddleback`, resolved directly by
-  // family through buildingArtByFamily, same as the Sawmill's river looks).
-  quarry: 'quarry_corrie',
+  // The scripted pumpkin farm (3D_assets hextile011, five stages level000-004) ships under the old family name.
   pumpkinfarm: 'farm_pumpkin',
-  lumberjack: 'lumberjack',
+  // The plain `lumberjack` family is retired: every Lumberjack draws a biome one (`lumberjackForestKind`).
+  lumberjack: 'lumberjack_mixed',
   storagehouse: 'storagebuilding',
   archeryrange: 'archeryrange',
   siegeworkshop: 'siegeworkshop',
@@ -80,7 +75,7 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
 
 const LEVEL_RE = /_level(\d{3})\.png$/;
 const buildingArtModules = import.meta.glob(
-  '../../../vendor/bg_assets_hextile/hextiles/{vikinghut,greathall,farm_crop,stavetower,farm_pumpkin,freyjashrine,storagebuilding,archeryrange,dockyard,bigstoragehouse,fisherhut,sawmillriver,sawmillbend}_SE_level*.png',
+  '../../../vendor/bg_assets_hextile/hextiles/{greathall,farm_crop,stavetower,farm_pumpkin,freyjashrine,storagebuilding,archeryrange,dockyard,bigstoragehouse,fisherhut,sawmillriver,sawmillbend}_SE_level*.png',
   { eager: true, import: 'default' },
 ) as Record<string, string>;
 
@@ -180,7 +175,7 @@ export function buildingArt(type: string, level = 1): ArtRef | undefined {
  * `buildingArt` for a building standing on `tile`: a Fishing Hut on a bog lake's inlet, shore or half shore is the lake hut
  * (`fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`), a Hammer Forge on a creek bend the bend mill (`hammerschmiede_bend`; the river mill is the
  * placeholder art for now), a tower on sand, forest or plain bog moss the stave tower made for that ground, a Longhouse on sand the beach longhouse,
- * a Lumberjack in a living forest its biome's lumberjack (`lumberjack_mixed`, `lumberjack_birch`, `lumberjack_taiga`). Everything else is `buildingArt`.
+ * a Lumberjack its forest's biome lumberjack (`lumberjack_mixed`, `lumberjack_birch`, `lumberjack_taiga`; the mixed one outside a living forest). Everything else is `buildingArt`.
  */
 export function buildingArtOnTile(
   type: string,
@@ -191,7 +186,7 @@ export function buildingArtOnTile(
   if (type === 'tower' && tile.terrain === 'forest') return buildingArtByFamily('stavetower_forest', level);
   if (type === 'tower' && tile.terrain === 'sand') return buildingArtByFamily('stavetower_sand', level);
   if (type === 'longhouse' && tile.terrain === 'sand') return buildingArtByFamily('greathall_sand', level);
-  if (type === 'lumberjack' && tile.terrain === 'forest' && !tile.wasted) return buildingArtByFamily(`lumberjack_${tile.forestKind ?? 'mixed'}`, level);
+  if (type === 'lumberjack') return buildingArtByFamily(`lumberjack_${lumberjackForestKind(tile)}`, level);
   const lakeHut = isLakeFishingHut({ buildingType: type, bog: tile.bog }) ? lakeFishingHutArt(tile.bog?.kind) : undefined;
   if (lakeHut) return buildingArtByFamily(lakeHut.family, level);
   if (type === 'hammerschmiede' && tile.bog?.kind === 'creek') {

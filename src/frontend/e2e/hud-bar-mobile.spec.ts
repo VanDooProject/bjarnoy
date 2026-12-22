@@ -480,6 +480,65 @@ test.describe('mobile HUD bar', () => {
     await expectPillsEvenlySpaced(page);
   });
 
+  // Regression: with resources reserved for the build queue, the "(N reserved)" hints pushed the row past both screen edges.
+  test('reserved amounts never push the pills off the bar, and the open menu does not show them', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await SettlementPage.found(page);
+    await page.evaluate(() => {
+      window.__demoWorld().hud.reserved = { wood: 60, stone: 50, food: 0, iron: 20 };
+    });
+    // The dim slice of the fill bar is what still marks them.
+    await expect(page.locator(`${REAL_BAR} .fill-reserved`)).toHaveCount(3);
+    await expect(page.locator(`${REAL_BAR} .reserved-hint`)).toHaveCount(0);
+    await expectPillsNotClipped(page);
+
+    await openHudDrawer(page);
+    await expect(page.locator(`${REAL_BAR}.expanded .fill-reserved`)).toHaveCount(3);
+    await expect(page.locator(`${REAL_BAR} .reserved-hint`)).toHaveCount(0);
+    await expectPillsNotClipped(page);
+  });
+
+  test('open menu: pills keep off the screen edge, every row and divider starts on the 16px gutter', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await page.route('**/api/v1/worlds/joinable', (route) => route.fulfill({
+      json: [{
+        id: 'world-other', name: 'Vinland', playerCount: 3, maxPlayers: 500, joinable: true, joinableReason: 'none',
+        startsAt: null, speedFactor: 1, createdAt: '2026-01-01T00:00:00Z', status: 'active',
+      }],
+    }));
+    await page.route('**/api/v1/worlds/world-other/membership', (route) => route.fulfill({
+      json: { worldId: 'world-other', settlementId: null, settlementName: null },
+    }));
+    await loginTestUser(page);
+    await SettlementPage.found(page);
+    await openHudDrawer(page);
+
+    const row = (await page.locator(REAL_BAR).boundingBox())!;
+    expect(row.y).toBeGreaterThanOrEqual(12);
+
+    const contentLefts = () => page.locator('.hud-drawer').evaluate((drawer) => {
+      const contentLeft = (el: Element) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
+      return [...drawer.querySelectorAll('.head, .hud-menu-row, .link, .hud-menu-divider, .drawer-locale, .worlds .row')].map(contentLeft);
+    });
+    const main = await contentLefts();
+    expect(main.length).toBeGreaterThan(8);
+    expect([...new Set(main)]).toEqual([16]);
+
+    await page.getByTestId('account-switch-world').click();
+    await expect(page.locator('.hud-drawer .worlds .row')).toHaveCount(1);
+    expect([...new Set(await contentLefts())]).toEqual([16]);
+  });
+
+  test('open menu with the bar docked at the bottom: pills keep off the bottom screen edge', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await page.addInitScript(() => window.localStorage.setItem('bjarnoy.hudBarPosition', 'bottom'));
+    await SettlementPage.found(page);
+    await openHudDrawer(page);
+
+    const row = (await page.locator(REAL_BAR).boundingBox())!;
+    expect(page.viewportSize()!.height - (row.y + row.height)).toBeGreaterThanOrEqual(12);
+  });
+
   test('drawer account section: logged in shows Profile + Log out, Profile navigates', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     await loginTestUser(page);

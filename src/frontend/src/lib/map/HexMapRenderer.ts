@@ -56,8 +56,7 @@ import {
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
-import { animUnit } from './atlas';
-import { atlasPageCount } from './atlasManifests';
+import { animUnit, parseAnimUnit } from './atlas';
 import { attachFramePacing } from './framePacing';
 import { easeAlpha } from './alphaEase';
 import { CoveredWarmup } from './coveredWarmup';
@@ -81,7 +80,6 @@ import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type Arm
 import { FOG_DESATURATE_DEFAULTS, FogDesaturateFilter, fogFilterArea } from './fog/FogDesaturateFilter';
 import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
-import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
@@ -109,22 +107,25 @@ import {
   drawnCampOf,
   endgameDrawTile,
   giantArtFamilyFor,
+  giantArtKeyFor,
   giantTopAnimFor,
   giantOrientationFor,
   giantTopTextureFor,
   peakBaseTextureFor,
   peakTopTextureFor,
-  loadBuildingAtlases,
-  loadLevel1Atlases,
   loadPackAtlases,
   loadTerrainAtlas,
   mergeTileTextures,
+  releaseAnimPagesNotFor,
+  releaseStaticFamilies,
+  removeFamiliesFromTextures,
   requestAnimUnits,
   requestPackAnimUnits,
+  requestStaticFamilies,
   riverBuildingArtFor,
   palisadeArtFor,
   riverTexturesFor,
-  textureKeyFor,
+  staticFamilyFor,
   animUnitFor,
   topAnimFor,
   topAnimTextures,
@@ -1273,6 +1274,8 @@ type TerrainPlan = {
   baseEntries: Map<string, TerrainEntry>;
   topEntries: Map<string, TerrainEntry>;
   animUnits: Set<string>;
+  /** The art families whose static pages the drawn hexes need (`staticFamilyFor`), known before that art is loaded. */
+  families: Set<string>;
   drawn: number;
   culled: number;
 };
@@ -1304,14 +1307,13 @@ type TerrainArtPlan =
   // A hex a peak piece covers on a `peak` world (peakPieces.ts): its part as the top, its base override or the grass base under it.
   | { kind: 'peak'; tile: Tile; top: Texture; base?: Texture }
   | { kind: 'river'; river: RiverTile }
-  // A camp, endgame site, wall (`animated: false`), river building or plain tile (`plain`).
-  | { kind: 'art'; tile: Tile; art?: RiverArt; animated: boolean; plain?: boolean };
+  // A camp, endgame site, wall (`animated: false`), river building or plain tile.
+  | { kind: 'art'; tile: Tile; art?: RiverArt; animated: boolean };
 
-/** A hex's base art, and the top half that comes with it rather than from the plan (a river's top, a legacy split's top). */
+/** A hex's base art, and the top half that comes with it rather than from the plan (a river's top). */
 interface BaseArt {
   texture: Texture;
-  crop?: { nativeY: number; nativeH: number };
-  top?: { texture: Texture; crop?: { nativeY: number; nativeH: number } };
+  top?: { texture: Texture };
 }
 
 // The flat top-face diamond (isoTopPoints) spans world-y 0..TILE_H from the
@@ -2345,9 +2347,9 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
  * (`useMapLoadOverlay`, `MapStatusOverlay.vue`) and the top bar (`MapLoadingIndicator.vue`):
  * - `'terrain'`: nothing is drawable yet — the small terrain atlas (+ marker
  *   icons) is still loading.
- * - `'buildings'`: terrain is drawn, but building art (the much larger
- *   `buildings-static` atlas) is still loading — settlement tiles show
- *   ground only until it resolves.
+ * - `'buildings'`: terrain is drawn, but the building art of the first view (the
+ *   static pages of the building families its hexes draw) is still loading —
+ *   settlement tiles show ground only until the first pages resolve.
  * - `'ready'`: everything mount() waits on has settled (building art is
  *   best-effort — a failed load still reaches `'ready'`, same as mount()'s
  *   own `.catch`, since the map stays usable terrain-only).
@@ -2399,41 +2401,14 @@ export interface TextureLoadDeps {
   loadTerrain: (onProgress: (loaded: number, total: number) => void) => Promise<TileTextures>;
   loadIcons: () => Promise<MarkerIcons | null>;
   /**
-   * Optional first building stage: every building's level-1 art plus the
-   * shared bases (`buildings-level1`, see textures.ts's `loadLevel1Atlases`),
-   * merged and drawn before `loadBuildings` so each building shows *some*
-   * real art (its level-1 rung) as soon as that small atlas lands. Resolves
-   * empty on an atlas packed before the split. A failure is logged and the
-   * full building stage still runs. `onProgress` counts its pages.
+   * Settlement mode only: resolves once the building families the first view draws are loaded (`requestDrawnFamilies`' first
+   * request: their `buildings-level1` pages, then their `buildings-static` pages, each merged and drawn by the renderer as it
+   * arrives). `onProgress` counts that request's pages. Rejects when a page fails; the map then stays on ground-only art.
    */
-  loadLevel1?: (onProgress: (loaded: number, total: number) => void) => Promise<TileTextures>;
-  /**
-   * Page counts of the two building atlases, known before either loads (see `atlasManifests.ts`'s `atlasPageCount`):
-   * the `'buildings'` phase reports `level1 + buildings` as its constant total.
-   */
-  buildingPageTotals: { level1: number; buildings: number };
-  /**
-   * `onPartial` is called with the art built from the pages loaded so far
-   * (pages arrive in priority order; each partial is a superset of the
-   * previous one) before the final result resolves — `startTextureLoad`
-   * merges each and draws it when it changes what the map shows, so buildings
-   * appear page by page.
-   */
-  loadBuildings: (
-    onProgress: (loaded: number, total: number) => void,
-    onPartial: (partial: TileTextures) => void,
-  ) => Promise<TileTextures>;
-  merge: (base: TileTextures, buildings: TileTextures) => TileTextures;
+  loadFirstFamilies: (onProgress: (loaded: number, total: number) => void) => Promise<void>;
   isDestroyed: () => boolean;
-  getTextures: () => TileTextures | null;
   setTextures: (textures: TileTextures) => void;
   setIcons: (icons: MarkerIcons | null) => void;
-  rebuildAll: () => void;
-  /**
-   * What a streamed partial page calls: redraws only when the page changes art the map draws. The final full result and level 1
-   * still call `rebuildAll`.
-   */
-  redrawChangedArt: () => void;
   emit: (state: MapLoadState) => void;
 }
 
@@ -2448,25 +2423,24 @@ export interface TextureLoadHandles {
   terrainReady: Promise<void>;
   /**
    * Resolves once the whole sequence — including the best-effort building
-   * art load/merge/`rebuildAll` — is done. Nothing in `mount()` awaits this
+   * art of the first view — is done. Nothing in `mount()` awaits this
    * directly (that would delay `data-map-ready` on building art, which
    * mount() has never waited on); it exists purely to drive the
-   * `'buildings'` -> `'ready'` emissions and the merge side effect in the
-   * background. Never rejects (a `loadBuildings` failure is caught and
-   * logged, matching `mount()`'s original `.catch`).
+   * `'buildings'` -> `'ready'` emissions in the background. Never rejects
+   * (a `loadFirstFamilies` failure is caught and logged).
    */
   done: Promise<void>;
 }
 
 /**
- * mount()'s texture-load orchestration (terrain+icons, then building art),
- * extracted out of `mount()` so its `MapLoadState` emissions — `'terrain'`
- * -> `'buildings'` -> `'ready'` in settlement mode, `'ready'` only in every
- * other mode — are unit-testable in node (see `TextureLoadDeps`). Returns
- * two independently-awaitable handles rather than one combined promise
- * specifically so `mount()`'s settlement-mode `await` can keep resolving the
- * instant terrain is ready, without also waiting on (or narrating a delay
- * for) building art — see `TextureLoadHandles`'s own doc comments.
+ * mount()'s texture-load orchestration (terrain+icons, then the first view's building art), extracted out of `mount()` so its
+ * `MapLoadState` emissions — `'terrain'` -> `'buildings'` -> `'ready'` in settlement mode, `'ready'` only in every other mode — are
+ * unit-testable in node (see `TextureLoadDeps`). Returns two independently-awaitable handles rather than one combined promise
+ * specifically so `mount()`'s settlement-mode `await` can keep resolving the instant terrain is ready, without also waiting on (or
+ * narrating a delay for) building art — see `TextureLoadHandles`'s own doc comments.
+ *
+ * World mode draws no tile art (`WORLD_TERRAIN_FILL`), so it loads no building art either: a later zoom-driven switch into settlement
+ * mode asks for the families its first rebuild draws, like any other view.
  */
 export function startTextureLoad(deps: TextureLoadDeps): TextureLoadHandles {
   const settlement = deps.mode === 'settlement';
@@ -2490,47 +2464,55 @@ export function startTextureLoad(deps: TextureLoadDeps): TextureLoadHandles {
     } catch {
       return; // Already handled by whoever awaits terrainReady directly; nothing more to narrate.
     }
-    const { level1: level1Total, buildings: staticTotal } = deps.buildingPageTotals;
-    const buildingsTotal = level1Total + staticTotal;
-    // `loaded` pages of the combined buildings phase (level 1's pages come first, then static's).
-    const emitBuildings = (loaded: number) => {
-      if (settlement) deps.emit({ phase: 'buildings', progress: loadProgressFraction(loaded, buildingsTotal), pages: { loaded, total: buildingsTotal } });
-    };
-    if (settlement) deps.emit({ phase: 'buildings' });
-    if (deps.loadLevel1) {
-      try {
-        const level1 = await deps.loadLevel1((loaded) => emitBuildings(Math.min(loaded, level1Total)));
-        const base = deps.getTextures();
-        if (deps.isDestroyed() || !base) return;
-        deps.setTextures(deps.merge(base, level1));
-        deps.rebuildAll();
-      } catch (err) {
-        console.warn('Level-1 building atlas failed to load; the full building atlas still loads', err);
-      }
-    }
+    if (!settlement) return;
+    deps.emit({ phase: 'buildings' });
     try {
-      // Level 1 (done, failed or empty) counts as fully loaded once static starts.
-      const buildings = await deps.loadBuildings(
-        (loaded) => emitBuildings(level1Total + Math.min(loaded, staticTotal)),
-        (partial) => {
-          const base = deps.getTextures();
-          if (deps.isDestroyed() || !base) return;
-          deps.setTextures(deps.merge(base, partial));
-          deps.redrawChangedArt();
-        },
-      );
-      const base = deps.getTextures();
-      if (deps.isDestroyed() || !base) return;
-      deps.setTextures(deps.merge(base, buildings));
-      deps.rebuildAll();
+      await deps.loadFirstFamilies((loaded, total) => {
+        if (!deps.isDestroyed()) deps.emit({ phase: 'buildings', progress: loadProgressFraction(loaded, total), pages: { loaded, total } });
+      });
     } catch (err) {
-      console.warn('Building atlas failed to load; settlement tiles stay terrain-only', err);
+      console.warn('Building art failed to load; settlement tiles stay terrain-only', err);
     } finally {
-      if (settlement) deps.emit(READY_LOAD_STATE);
+      deps.emit(READY_LOAD_STATE);
     }
   })();
 
   return { terrainReady, done };
+}
+
+/**
+ * The first static family request of a renderer, as one waitable thing for `startTextureLoad`: `begin` is called with that request's
+ * promise by `requestDrawnFamilies` (a view with nothing to load begins with `Promise.resolve()`), `wait` resolves or rejects with it
+ * and replays the page progress it missed if the request started before anyone waited.
+ */
+export function createFirstRequestGate() {
+  let begin!: (request: Promise<void>) => void;
+  let started = false;
+  let progress: ((loaded: number, total: number) => void) | undefined;
+  let last: { loaded: number; total: number } | undefined;
+  const settled = new Promise<void>((resolve, reject) => {
+    begin = (request) => {
+      started = true;
+      request.then(resolve, reject);
+    };
+  });
+  settled.catch(() => {}); // Rejected for `wait`'s caller; nobody may be waiting.
+  return {
+    /** True until the first request began. */
+    get pending() {
+      return !started;
+    },
+    begin,
+    report(loaded: number, total: number) {
+      last = { loaded, total };
+      progress?.(loaded, total);
+    },
+    wait(onProgress: (loaded: number, total: number) => void): Promise<void> {
+      progress = onProgress;
+      if (last) onProgress(last.loaded, last.total);
+      return settled;
+    },
+  };
 }
 
 /** How long an army marker takes to ease across when its leg is replaced (recall/turn-around) — see `armyPoints`. */
@@ -2986,6 +2968,20 @@ export class HexMapRenderer {
   /** The plan `redrawChangedArt` just made, handed to the `rebuildTerrain` of the rebuild it starts so the same hexes are not planned twice. */
   private freshTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; plan: TerrainPlan } | null = null;
   private animUnitsRequested = new Set<string>();
+  /** The art families the last settlement `rebuildTerrain` (and the build ghosts) need: `requestDrawnFamilies` asks the static family loader for the ones not asked yet. */
+  private drawnFamilies = new Set<string>();
+  /** Families asked of the static family loader since the last release, and those of them whose pages are not all in yet (the art of those is partial: no animation is asked for it). */
+  /**
+   * Families released by `releaseUndrawnFamilies` and not asked for again: a result built before the release (an animation request
+   * carries the static result its clips were resolved against) can arrive after it, and must not bring their destroyed textures back.
+   */
+  private familiesReleased = new Set<string>();
+  private familiesRequested = new Set<string>();
+  private familiesPending = new Set<string>();
+  /** The settlement id changed and the new view has not been drawn yet: the first rebuild once the camera has settled releases the families it does not draw. */
+  private staticReleasePending = false;
+  /** The first static family request of the map (the families the first view draws), for `startTextureLoad`'s `'buildings'` phase. */
+  private firstFamilies = createFirstRequestGate();
   private wastedAnimActive = false;
   /**
    * Bumped on every disable. A load kicked off under an older generation
@@ -3433,8 +3429,8 @@ export class HexMapRenderer {
     window.addEventListener('blur', this.clearHeldKeys);
 
     // World mode never renders tile-art sprites (see WORLD_TERRAIN_FILL
-    // above), so it has no need for the (large) building atlas at all —
-    // only settlement mode loads it. The army/route marker icons (issues
+    // above), so it has no need for building art at all — only settlement
+    // mode loads it. The army/route marker icons (issues
     // #93/#94, and the ship marker added for docs/design/ship-movement.md
     // §4-5) draw in *both* modes — a fleet's journey happens mostly on open
     // water the settlement view never shows — and load alongside the small
@@ -3443,9 +3439,10 @@ export class HexMapRenderer {
     //
     // Only the terrain atlas is awaited here — mount() (and its first
     // rebuildAll() below) can paint terrain-only tiles the moment that
-    // small atlas resolves, rather than waiting on the much larger
-    // buildings-static atlas too. Building sprites pop in once it resolves
-    // (below), via a second rebuildAll() that reuses the sprite pool.
+    // small atlas resolves, rather than waiting on building art too. That
+    // first rebuild finds the building families the view draws and asks for
+    // their pages (`requestDrawnFamilies`); building sprites pop in page by
+    // page, via redraws that reuse the sprite pool.
     // Kicked off regardless of starting mode — a world-mode mount used to
     // never load these at all (this.textures stayed null forever), which
     // was fine while mode never changed after construction, but a later
@@ -3472,20 +3469,14 @@ export class HexMapRenderer {
           console.warn('Map marker icons failed to load; falling back to plain shapes', err);
           return null;
         }),
-      loadLevel1: (onProgress) => loadLevel1Atlases(onProgress),
-      buildingPageTotals: { level1: atlasPageCount('buildings-level1'), buildings: atlasPageCount('buildings-static') },
-      loadBuildings: (onProgress, onPartial) => loadBuildingAtlases(onProgress, onPartial),
-      merge: mergeTileTextures,
+      loadFirstFamilies: (onProgress) => this.firstFamilies.wait(onProgress),
       isDestroyed: () => this.destroyed,
-      getTextures: () => this.textures,
       setTextures: (textures) => {
         this.textures = textures;
       },
       setIcons: (icons) => {
         this.icons = icons;
       },
-      rebuildAll: () => this.rebuildAll(),
-      redrawChangedArt: () => this.redrawChangedArt(),
       emit: (state) => {
         this.loadState = state;
         this.options.onLoadState?.(state);
@@ -3588,6 +3579,7 @@ export class HexMapRenderer {
     }
     this.applyCameraTransform();
     this.scheduleCull();
+    this.drawResized();
   }
 
   /** `confineCamera` clamp (identity when not confined). */
@@ -3642,6 +3634,69 @@ export class HexMapRenderer {
     this.app!.render();
   };
 
+  /** True while a resize places the markers outside the tick: their fades keep their alpha. */
+  private markerFadesHeld = false;
+
+  /** How far the markers' fades move on in this pass. */
+  private markerFadeDeltaMs(): number {
+    return this.app && !this.markerFadesHeld ? clampAnimationDeltaMs(this.app.ticker.deltaMS) : 0;
+  }
+
+  /** Places everything positioned in screen pixels (the HTML overlays, the markers, the label plane) from the current camera and viewport. */
+  private placeOverlays() {
+    // HTML overlays placed from the camera (the building HUD) follow in this same frame, so what they place is the frame Pixi
+    // presents; a tick Pixi skips (framePacing) skips them too.
+    this.frameObserver?.();
+    // After the overlays are placed for this frame, so a marker the camera moved under the mouse counts.
+    this.refreshHover();
+    this.rebuildMarkers();
+    // The label overlay carries the same camera in the same frame as the canvas.
+    // Snapped to the device's pixels, not the canvas's render resolution: the text is the browser's, at full DPR.
+    this.labelOverlay?.setPlane(this.camera, this.viewport, window.devicePixelRatio || 1);
+  }
+
+  /** Switches the dark tier's filter and the mist quad on or off for the current camera and viewport. */
+  private updateFogVisibility(): { darkTierVisible: boolean; mistVisible: boolean } {
+    // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
+    // settlement yet (settlement-mode preview) or the local player hasn't
+    // founded one (world mode) means there's nothing to fog — without this,
+    // both quads' placeholder (fully-unknown) texture would blanket a view
+    // the rest of the renderer deliberately leaves unfogged.
+    const fogActive = this.isFogActive();
+    // The dark tier is off (no filter pass at all) while a debug view shows the field's channels: the filter would grade them.
+    // No fog anywhere in view: the filter, the mist and the field render would change no pixel, so none of them runs.
+    const fogInView = fogActive && this.fogInView();
+    const darkTierVisible = fogInView && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
+    const mistVisible = fogInView && fogDebugFlags.maskUnknown;
+    this.whiteMistLayer.mesh.visible = mistVisible;
+    if (darkTierVisible !== this.darkTierFiltered) {
+      this.darkTierFiltered = darkTierVisible;
+      this.underFogLayer.filters = darkTierVisible ? [this.fogDesaturateFilter] : [];
+    }
+    return { darkTierVisible, mistVisible };
+  }
+
+  /**
+   * Draws the resized map at once, inside the ResizeObserver callback, so the browser never paints the new size with the old
+   * frame. Left to the next tick, a phone's address bar sliding in or out showed the last frame squeezed into the new height
+   * (or an empty canvas) under building markers still placed for the old one, for as long as that tick took to come.
+   */
+  private drawResized() {
+    // Nobody sees the map: behind a cover it is drawn once by the warm-up, in a hidden tab when the ticker starts again.
+    if (document.hidden || this.covered) {
+      this.coveredWarmup.request();
+      return;
+    }
+    // This frame's tick has already moved the fades on.
+    this.markerFadesHeld = true;
+    this.placeOverlays();
+    this.markerFadesHeld = false;
+    this.updateLayerCaches();
+    const { darkTierVisible, mistVisible } = this.updateFogVisibility();
+    if (darkTierVisible || mistVisible) this.fogField.update(this.app!.renderer);
+    this.renderIfChanged();
+  }
+
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
@@ -3679,15 +3734,7 @@ export class HexMapRenderer {
     this.tickKeyPan();
     this.tickCameraAnim();
     this.tickDoubleTapZoom();
-    // HTML overlays placed from the camera (the building HUD) follow in this same tick, so what they place is the frame Pixi
-    // presents; a tick Pixi skips (framePacing) skips them too.
-    this.frameObserver?.();
-    // After the overlays are placed for this frame, so a marker the camera moved under the mouse counts.
-    this.refreshHover();
-    this.rebuildMarkers();
-    // The label overlay carries the same camera in the same frame as the canvas.
-    // Snapped to the device's pixels, not the canvas's render resolution: the text is the browser's, at full DPR.
-    this.labelOverlay?.setPlane(this.camera, this.viewport, window.devicePixelRatio || 1);
+    this.placeOverlays();
     // Issue #16 "ring menu": the settlement name badge (rebuildSettlementLabels,
     // below) floats right where the ring's own bubbles/track need to sit, so the
     // ring's own CSS z-index/opacity tricks don't reach it. `interactionLocked` is
@@ -3697,7 +3744,8 @@ export class HexMapRenderer {
     // easeAlpha (alphaEase.ts) lands exactly on the target, so the map stops redrawing once the fade is done.
     const targetMarkerAlpha = this.interactionLocked ? 0 : 1;
     this.markerLayer.alpha = easeAlpha(this.markerLayer.alpha, targetMarkerAlpha, this.app!.ticker.deltaMS, MARKER_FADE_MS);
-    this.labelOverlay?.setOpacity(this.markerLayer.alpha);
+    // The labels are HTML above the canvas, so the mist cannot cover them.
+    this.labelOverlay?.setOpacity(this.fogCoversMap ? 0 : this.markerLayer.alpha);
     // Crossfade back in after a zoom-driven mode switch dropped this.world
     // to alpha 0 (see zoomBy), with zoomTransitionTuning.fadeMs as its time constant.
     if (this.world.alpha < 1) {
@@ -3716,22 +3764,7 @@ export class HexMapRenderer {
     this.waterLayer.tick(this.mapAnimMs);
     this.bogLakeLayer.tick(this.lakeClockMs);
     if (this.updateLayerCaches()) this.renderRequested = true;
-    // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
-    // settlement yet (settlement-mode preview) or the local player hasn't
-    // founded one (world mode) means there's nothing to fog — without this,
-    // both quads' placeholder (fully-unknown) texture would blanket a view
-    // the rest of the renderer deliberately leaves unfogged.
-    const fogActive = this.isFogActive();
-    // The dark tier is off (no filter pass at all) while a debug view shows the field's channels: the filter would grade them.
-    // No fog anywhere in view: the filter, the mist and the field render would change no pixel, so none of them runs.
-    const fogInView = fogActive && this.fogInView();
-    const darkTierVisible = fogInView && fogDebugFlags.maskOutOfSight && !fogDebugFlags.showRawMask && !fogDebugFlags.showEffectiveMask;
-    const mistVisible = fogInView && fogDebugFlags.maskUnknown;
-    this.whiteMistLayer.mesh.visible = mistVisible;
-    if (darkTierVisible !== this.darkTierFiltered) {
-      this.darkTierFiltered = darkTierVisible;
-      this.underFogLayer.filters = darkTierVisible ? [this.fogDesaturateFilter] : [];
-    }
+    const { darkTierVisible, mistVisible } = this.updateFogVisibility();
     if (darkTierVisible) this.fogDesaturateFilter.setTuning(
         fogDebugTuning,
         this.options.mode === 'world' ? fogDebugTuning.worldDesaturate : fogDebugTuning.desaturate,
@@ -4643,22 +4676,31 @@ export class HexMapRenderer {
   }
 
   /** The art the ghost shows for `type` on `coord`: the building's top (the ground stays the hex's own), else the whole tile as it would be drawn. */
-  private buildGhostArt(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
+  private buildGhostArt(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): Texture | null {
     const textures = this.textures;
     if (!textures || this.options.mode !== 'settlement') return null;
-    const { worldModel } = this.options;
-    const tile = { ...worldModel.getTile(coord.q, coord.r), buildingType: type, buildingLevel: 1 } as Tile;
-    if (tile.giant) return null;
-    const plan = this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r), lineWalls);
+    const plan = this.buildGhostPlan(coord, type, lineWalls);
+    if (!plan) return null;
     const base = this.baseArtOf(coord, plan);
     if (plan.kind === 'art') {
       const top = topTextureFor(textures, plan.tile, plan.art);
-      if (top) return { texture: top };
+      if (top) return top;
     }
-    return base.top ?? base;
+    return (base.top ?? base).texture;
+  }
+
+  /** How a ghost of `type` on `coord` would be drawn (the hex's own tile with the building on it), or `undefined` on a giant. */
+  private buildGhostPlan(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): TerrainArtPlan | undefined {
+    const { worldModel } = this.options;
+    const tile = { ...worldModel.getTile(coord.q, coord.r), buildingType: type, buildingLevel: 1 } as Tile;
+    if (tile.giant) return undefined;
+    return this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r), lineWalls);
   }
 
   private applyBuildGhosts() {
+    // A ghost's building may be one no hex of the view draws: ask for its family like any drawn one.
+    const wanted = this.ghostFamilies().filter((f) => !this.familiesRequested.has(f));
+    if (wanted.length > 0) this.loadFamilies([...new Set(wanted)]).catch(() => {});
     const ghosts = this.buildGhostStates;
     const outline = this.buildGhostOutline;
     outline.clear();
@@ -4682,11 +4724,10 @@ export class HexMapRenderer {
       }
       if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
       const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
-      const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
-      sprite.texture = art.texture;
+      sprite.texture = art;
       sprite.width = TILE_W;
-      sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
-      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
+      sprite.height = TILE_CANVAS_H;
+      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET };
       sprite.position.set(this.buildGhostRests[i].x, this.buildGhostRests[i].y);
       sprite.alpha = BUILD_GHOST_ALPHA;
       sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
@@ -4722,6 +4763,14 @@ export class HexMapRenderer {
   /** How many of those ticks issued a render (see `renderedFrames`). Read-only, for perf checks: an idle map holds it still. */
   get drawnFrames(): number {
     return this.drawn;
+  }
+
+  /**
+   * Whether static art of the buildings and build ghosts the map draws is still being fetched (`loadFamilies`). Its pages are drawn as they arrive, and on a
+   * device without a GPU each such draw can hold the page for seconds. Read-only, for a script that waits for the map to settle.
+   */
+  get buildingArtLoading(): boolean {
+    return this.familiesPending.size > 0;
   }
 
   /** How many times the sea and river were shaded into the cached water texture. Read-only, for perf checks. */
@@ -5502,6 +5551,97 @@ export class HexMapRenderer {
     }
   }
 
+  /**
+   * Asks the static family loader for the building families `rebuildTerrain` just drew (`drawnFamilies`, known from the tiles before
+   * their art is loaded) that no earlier call asked for: their `buildings-level1` pages, then their `buildings-static` pages, a page
+   * at a time. Run right after each `rebuildTerrain`; panning to ground with other buildings asks for those families only. Each page is
+   * merged into `this.textures` and redrawn when it changes what is drawn (`redrawChangedArt`); once a request has all its pages the
+   * map rebuilds once more, which is when the animation units of the now complete families are found (`requestDrawnAnimUnits`).
+   */
+  private requestDrawnFamilies() {
+    if (this.options.mode !== 'settlement' || !this.textures) return;
+    const fresh = [...this.drawnFamilies].filter((f) => !this.familiesRequested.has(f));
+    const first = this.firstFamilies.pending;
+    if (fresh.length === 0) {
+      if (first) this.firstFamilies.begin(Promise.resolve());
+      return;
+    }
+    const request = this.loadFamilies(fresh, first ? (loaded, total) => this.firstFamilies.report(loaded, total) : undefined);
+    if (first) this.firstFamilies.begin(request);
+  }
+
+  /** Runs one static family request: merges each page into `this.textures` and redraws what it changes, then rebuilds once when the families are complete. Resolves when the request has all its pages; rejects (after logging) when one failed. */
+  private loadFamilies(families: string[], onPage?: (loaded: number, total: number) => void): Promise<void> {
+    for (const family of families) {
+      this.familiesRequested.add(family);
+      this.familiesPending.add(family);
+      this.familiesReleased.delete(family);
+    }
+    return requestStaticFamilies(
+      families,
+      (partial) => {
+        if (this.destroyed || !this.textures) return;
+        this.textures = mergeTileTextures(this.textures, removeFamiliesFromTextures(partial, this.familiesReleased));
+        this.redrawChangedArt();
+        // A build ghost whose family just arrived has its art now.
+        if (this.buildGhostStates.length > 0) this.applyBuildGhosts();
+      },
+      onPage,
+    ).then(
+      () => {
+        for (const family of families) this.familiesPending.delete(family);
+        if (!this.destroyed && this.textures) this.rebuildAll();
+      },
+      (err) => {
+        // What was not loaded is asked for again by the next rebuild.
+        for (const family of families) {
+          this.familiesRequested.delete(family);
+          this.familiesPending.delete(family);
+        }
+        console.warn('Building art failed to load; those buildings stay terrain-only', err);
+        throw err;
+      },
+    );
+  }
+
+  /**
+   * After a settlement switch, once its first view is drawn and the camera has settled: frees the building art of every family the
+   * new view does not draw (static pages and their animation pages), so the GPU holds the art of the island on screen. The families
+   * leave `this.textures` in the same synchronous step the loader forgets them, before their pages are destroyed, so nothing drawn
+   * afterwards holds a destroyed texture. Not run while panning: the ground next door is asked for, never released.
+   */
+  private releaseUndrawnFamilies() {
+    if (!this.textures) return;
+    const keep = new Set([...this.drawnFamilies, ...this.ghostFamilies()]);
+    const released = releaseStaticFamilies(keep);
+    if (released.length === 0) return;
+    const gone = new Set(released);
+    // A transition ghost still fading out may show a texture of those pages.
+    this.finishPendingTransitionFades();
+    this.textures = removeFamiliesFromTextures(this.textures, gone);
+    for (const family of gone) {
+      this.familiesRequested.delete(family);
+      this.familiesPending.delete(family);
+      this.familiesReleased.add(family);
+    }
+    // The clips of those families: out of `animTop` with the static art above, their requests forgotten and their pages freed (a unit of a family that stays keeps its pages).
+    for (const unit of [...this.animUnitsRequested]) if (gone.has(parseAnimUnit(unit).family)) this.animUnitsRequested.delete(unit);
+    void releaseAnimPagesNotFor(this.animUnitsRequested).catch((err) => console.warn('Animation pages of released families failed to unload', err));
+  }
+
+  /** The families of the build ghosts on the map, which draw their building's art whether or not a hex of the view does. */
+  private ghostFamilies(): string[] {
+    if (this.options.mode !== 'settlement' || !this.textures) return [];
+    const lineWalls = fittingWallGhostKeys(this.buildGhostStates);
+    const families: string[] = [];
+    for (const ghost of this.buildGhostStates) {
+      const plan = this.buildGhostPlan(ghost.coord, ghost.type, lineWalls);
+      const family = plan?.kind === 'art' ? staticFamilyFor(plan.tile, plan.art) : undefined;
+      if (family) families.push(family);
+    }
+    return families;
+  }
+
   /** Runs one anim request, merging each batch of clips into `this.textures` (unless animations went off or the renderer went away meanwhile) and rebuilding. */
   private loadAnim(
     request: (
@@ -5518,7 +5658,7 @@ export class HexMapRenderer {
       units,
       (partial) => {
         if (!live()) return;
-        this.textures = mergeTileTextures(this.textures!, partial);
+        this.textures = mergeTileTextures(this.textures!, removeFamiliesFromTextures(partial, this.familiesReleased));
         this.rebuildAll();
       },
       progress ? (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }) : undefined,
@@ -5633,8 +5773,14 @@ export class HexMapRenderer {
       fogPerfStats.terrainCulledCount = 0;
     } else {
       this.rebuildTerrain(groundCoords, fogActive);
+      this.requestDrawnFamilies();
       this.requestDrawnAnimUnits();
       this.retryFailedUnitWalkClips();
+      // The first view of another island is drawn once the camera has come to rest on it (an easing camera still shows the old ground).
+      if (this.staticReleasePending && !this.cameraAnim && this.options.mode === 'settlement') {
+        this.staticReleasePending = false;
+        this.releaseUndrawnFamilies();
+      }
     }
     fogPerfStats.terrainMs = performance.now() - phaseStart;
 
@@ -6083,7 +6229,7 @@ export class HexMapRenderer {
     const peak = this.peakPlanAt(c, tile);
     if (peak) return peak;
     if (river) return { kind: 'river', river };
-    return { kind: 'art', tile, animated: true, plain: true };
+    return { kind: 'art', tile, animated: true };
   }
 
   /**
@@ -6106,7 +6252,7 @@ export class HexMapRenderer {
 
   /**
    * The base art of a planned hex (see `terrainArtPlanAt`), plus the top it comes with when it is not drawn from the plan alone: a
-   * river's top, or the top half of a code-side legacy split.
+   * river's top.
    */
   private baseArtOf(c: AxialCoord, plan: TerrainArtPlan): BaseArt {
     const textures = this.textures!;
@@ -6120,16 +6266,8 @@ export class HexMapRenderer {
         const { base, top } = this.riverTexturesAt(c, plan.river);
         return { texture: base, top: { texture: top } };
       }
-      case 'art': {
-        const texture = baseTextureFor(textures, plan.tile, plan.art);
-        // No `top` half in the pack for this family, and its art rises above the top face: cut it in code (legacyTileSplit.ts) so
-        // the overhanging part sits in terrainTop, above the water mesh, instead of being painted over by it.
-        if (plan.plain && waterDebugFlags.legacyTileSplit && LEGACY_TALL_KEYS.has(textureKeyFor(plan.tile)) && !topTextureFor(textures, plan.tile)) {
-          const split = splitLegacyTexture(texture);
-          return { texture: split.base.texture, crop: split.base, top: { texture: split.top.texture, crop: split.top } };
-        }
-        return { texture };
-      }
+      case 'art':
+        return { texture: baseTextureFor(textures, plan.tile, plan.art) };
     }
   }
 
@@ -6142,6 +6280,7 @@ export class HexMapRenderer {
     const { worldModel } = this.options;
     const textures = this.textures!;
     const animUnits = new Set<string>();
+    const families = new Set<string>();
     let drawn = 0;
     let culled = 0;
     const baseEntries = new Map<string, TerrainEntry>();
@@ -6175,9 +6314,9 @@ export class HexMapRenderer {
       const key = coordKey(c);
       const plan = this.terrainArtPlanAt(c, tile, river);
       const base = this.baseArtOf(c, plan);
-      baseEntries.set(key, { texture: base.texture, coord: c, crop: base.crop });
+      baseEntries.set(key, { texture: base.texture, coord: c });
       if (base.top) {
-        topEntries.set(key, { texture: base.top.texture, coord: c, crop: base.top.crop });
+        topEntries.set(key, { texture: base.top.texture, coord: c });
       } else if (plan.kind === 'giant') {
         // A giant tile (see giantTiles.ts) replaces only this hex's *top* sprite.
         // A giant on a wasted island's own anchor tile renders with that
@@ -6188,10 +6327,10 @@ export class HexMapRenderer {
         // has for a family with no art at all.
         // A giant that stands for a camp (Naglfar) draws the art level its camp state decides: crewed level001, beaten level000.
         const giantLevel = worldModel.giantArtLevelAt(tile);
-        const giantFamily = giantStageKey(giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false), giantLevel);
+        const giantFamily = giantArtKeyFor(tile.giant!.family, tile.wasted ?? false, giantLevel);
         const plainFamily = giantStageKey(tile.giant!.family, giantLevel);
-        // The art pack decides which camera views a giant has (Naglfar ships only NE and SE); every placement lands on one.
-        const giantOrientation = giantOrientationFor(textures, plainFamily, tile.giant!.orientation);
+        // The drawn art's pack decides which camera views a giant has (Naglfar ships only NE and SE, the wasted volcano SW and SE); every placement lands on one.
+        const giantOrientation = giantOrientationFor(textures, tile.giant!, tile.wasted ?? false, giantLevel);
         const giantAnim =
           giantTopAnimFor(textures, giantFamily, giantOrientation, tile.giant!.part) ??
           (giantFamily !== plainFamily
@@ -6213,6 +6352,7 @@ export class HexMapRenderer {
           ? giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false)
           : tile.giant!.family;
         animUnits.add(animUnit(drawnGiantFamily, giantOrientation));
+        families.add(giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false)).add(tile.giant!.family);
         if (giantTexture) {
           // Degrades gracefully when the real art hasn't landed in the
           // vendored atlas yet (giantTopTextureFor returns undefined) — the
@@ -6224,6 +6364,9 @@ export class HexMapRenderer {
         // The part depth-sorts with its own hex like any top sprite: the reference compositor's order (compose_peakstyle.py).
         topEntries.set(key, { texture: plan.top, coord: c, crop: giantCrop(plan.top.height) });
       } else if (plan.kind === 'art') {
+        // The family is known from the tile alone, so the art is asked for before it is loaded.
+        const family = staticFamilyFor(plan.tile, plan.art);
+        if (family) families.add(family);
         const top = topTextureFor(textures, plan.tile, plan.art);
         if (top) {
           const anim = plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined;
@@ -6231,14 +6374,15 @@ export class HexMapRenderer {
         }
         if (top && plan.animated) {
           const unit = animUnitFor(textures, plan.tile, plan.art);
-          if (unit) animUnits.add(unit);
+          // The level in the unit is the art index shown, which is only final once the family's pages are all in.
+          if (unit && !this.familiesPending.has(parseAnimUnit(unit).family)) animUnits.add(unit);
         }
       }
       // A river hex has never counted as drawn here (its own top is the river's).
       if (plan.kind !== 'river') drawn++;
     }
 
-    return { baseEntries, topEntries, animUnits, drawn, culled };
+    return { baseEntries, topEntries, animUnits, families, drawn, culled };
   }
 
   private rebuildTerrain(coords: AxialCoord[], fogActive: boolean) {
@@ -6251,10 +6395,11 @@ export class HexMapRenderer {
 
     const { worldModel } = this.options;
     const fresh = this.freshTerrainPlan;
-    const { baseEntries, topEntries, animUnits, drawn, culled } =
+    const { baseEntries, topEntries, animUnits, families, drawn, culled } =
       fresh && fresh.fogActive === fogActive && sameCoords(fresh.coords, coords) ? fresh.plan : this.planTerrainEntries(coords, fogActive);
     this.drawnAnimUnits.clear();
     for (const unit of animUnits) this.drawnAnimUnits.add(unit);
+    this.drawnFamilies = families;
     fogPerfStats.terrainDrawnCount = drawn;
     fogPerfStats.terrainCulledCount = culled;
     this.lastTerrainPlan = { coords, fogActive, baseEntries, topEntries };
@@ -6273,14 +6418,14 @@ export class HexMapRenderer {
     this.waterDryEntries = maskEntries(baseEntries.values(), (c) => drawsAsSea(worldModel.getTile(c.q, c.r).terrain), artOrigin);
     this.bogLakeEntries = maskEntries(baseEntries.values(), (_c, texture) => LAKE_FRAME_RE.test(texture.label ?? ''), artOrigin);
     // The flow cells drawn are the hexes within the water mask's own window of the viewport; their neighbours and downstream chain come
-    // from the same source whether in view or not. A hex drawn this rebuild reuses the base art it was drawn with (a legacy split's
-    // cropped base draws no flow); any other hex resolves it from its plan, the same one `rebuildTerrain` uses.
+    // from the same source whether in view or not. A hex drawn this rebuild reuses the base art it was drawn with;
+    // any other hex resolves it from its plan, the same one `rebuildTerrain` uses.
     const flowSource = createRiverFlowEntrySource(
       { getRiverTile: (q, r) => worldModel.getRiverTile(q, r), getBog: (q, r) => worldModel.getTile(q, r).bog, seaFacingDirectionOf: (c, d) => worldModel.seaFacingDirectionOf(c, d) },
       (c) => {
         const drawn = baseEntries.get(coordKey(c));
         const base = drawn ?? this.baseArtOf(c, this.terrainArtPlanAt(c, worldModel.getTile(c.q, c.r), worldModel.getRiverTile(c.q, c.r)));
-        return base.crop ? undefined : base.texture;
+        return base.texture;
       },
       artOrigin,
     );
@@ -6290,8 +6435,8 @@ export class HexMapRenderer {
       visibleWorldRect(this.camera, this.viewport, WATER_MASK_VIEW_MARGIN + REBUILD_MOVE_THRESHOLD),
     );
     this.riverFlowEntries = [];
-    for (const { texture, coord, crop } of baseEntries.values()) {
-      if (!texture || crop || !hexInBounds(coord, flowBounds)) continue;
+    for (const { texture, coord } of baseEntries.values()) {
+      if (!texture || !hexInBounds(coord, flowBounds)) continue;
       const entry = flowSource.entryAt(coord);
       if (entry) this.riverFlowEntries.push(entry);
     }
@@ -6598,10 +6743,8 @@ export class HexMapRenderer {
 
   private syncSpriteLayer(
     layer: SpriteLayer,
-    // `crop` carries a code-side base/top split (legacyTileSplit.ts's
-    // splitLegacyTexture) for art the pack hasn't split yet — native-pixel
-    // offset and height inside the 200x300 tile, so the piece lands exactly
-    // where the whole sprite would have.
+    // `crop` places art taller than a tile (giantCrop: giants, peak pieces): native-pixel
+    // offset and height relative to the 200x300 tile canvas.
     entries: Map<
       string,
       { texture: Texture; coord: AxialCoord; crop?: { nativeY: number; nativeH: number }; anim?: TileAnimClip; actionHeld?: boolean }
@@ -7366,7 +7509,7 @@ export class HexMapRenderer {
       covered: this.settlementBadgeCovered,
       rect: badgeScreenRect(this.toScreen(center), badge, zoomScale),
     });
-    const dtMs = this.app ? clampAnimationDeltaMs(this.app.ticker.deltaMS) : 0;
+    const dtMs = this.markerFadeDeltaMs();
     const vis = markerFadeStep(this.badgeVisibility.get(settlement.id) ?? 1, occluded, dtMs, prefersReducedMotion());
     if (vis < 1) this.badgeVisibility.set(settlement.id, vis);
     else this.badgeVisibility.delete(settlement.id);
@@ -7833,6 +7976,15 @@ export class HexMapRenderer {
   }
 
   /**
+   * Whether the mist hides the whole map, the player's own ground included (`FogField.coversAllGround`): from the moment the fog
+   * is on until the first mask has faded in. Read by the building HUD's markers and the name labels: they are HTML above the
+   * canvas, so its mist cannot cover them.
+   */
+  get fogCoversMap(): boolean {
+    return this.fogField.coversAllGround && fogDebugFlags.maskUnknown && this.isFogActive();
+  }
+
+  /**
    * The server refused a build that was shown optimistically: the "…" dial on
    * `coord` shakes, then shrinks and fades (`dialRejectFrame`) even though its
    * pending order is already gone from the queue (`rejectDialAt`).
@@ -8161,7 +8313,7 @@ export class HexMapRenderer {
   private syncTroopTopFades(faded: ReadonlySet<string>) {
     for (const key of faded) if (!this.troopTopFades.has(key)) this.troopTopFades.set(key, 1);
     if (this.troopTopFades.size === 0) return;
-    const deltaMs = clampAnimationDeltaMs(this.app?.ticker.deltaMS ?? 0);
+    const deltaMs = this.markerFadeDeltaMs();
     for (const [key, current] of this.troopTopFades) {
       const alpha = easeAlpha(current, faded.has(key) ? TROOP_TOP_FADE_ALPHA : 1, deltaMs, TROOP_TOP_FADE_MS);
       const sprite = this.terrainTop.active.get(key);
@@ -8662,6 +8814,7 @@ export class HexMapRenderer {
    */
   updateOptions(patch: Partial<HexMapRendererOptions>) {
     const wasFounded = !!this.settlement();
+    if ('settlementId' in patch && patch.settlementId !== this.options.settlementId) this.staticReleasePending = true;
     this.options = { ...this.options, ...patch };
     if ('lockCamera' in patch) this.lockCamera = !!patch.lockCamera;
     if (!this.app) return;
@@ -8698,6 +8851,7 @@ export class HexMapRenderer {
    */
   setSettlementId(settlementId: string | undefined) {
     if (this.options.settlementId === settlementId) return;
+    this.staticReleasePending = true;
     this.options = { ...this.options, settlementId };
     if (this.app) this.rebuildAll();
   }

@@ -92,6 +92,8 @@ export interface BuildingHudRenderer {
   setFrameObserver(fn: (() => void) | null): void;
   /** The open ring menu's footprint (canvas px); markers beneath it fade out like the progress dials do. */
   readonly markerOcclusionCircle: OcclusionCircle | null;
+  /** The fog hides the whole map (it is loading, or the first fog mask is fading in): no marker shows or reacts meanwhile. */
+  readonly fogCoversMap: boolean;
   /** While the building markers are shown they sit on the settlements: the renderer fades the settlement name badges out meanwhile. */
   setSettlementBadgeCovered(covered: boolean): void;
   /** The construction dials the renderer holds: the queue's, plus finishing and refused ones. Replaced on every change. */
@@ -168,6 +170,9 @@ const rendered = ref(props.buildingMarkers && markersWanted.value);
 /** Every marker's current tier (they differ while one is hovered); the placement loop writes it only when it changes. */
 const tiers = ref<Record<string, HudTier>>({});
 const tierOf = (key: string): HudTier => tiers.value[key] ?? 'mid';
+
+/** The renderer's `fogCoversMap` as of the last frame: the markers are hidden while the fog hides the map under them. */
+const fogCovered = ref(false);
 
 /** Bumped when the renderer's dial list changes (a refusal, a finish, a new order): the markers read their order dial from it. */
 const dialsVersion = ref(0);
@@ -516,7 +521,7 @@ const seeThrough = new Set<string>();
 
 /** The marker (its dial disc; the box takes no pointer) at canvas point `screen` as placed in the last frame, or null: the top-most of several. */
 function placedMarkerAt(screen: { x: number; y: number }): MarkerHitArea | null {
-  if (hudHidden.value) return null;
+  if (hudHidden.value || fogCovered.value) return null;
   const areas: MarkerHitArea[] = [];
   for (const [key, disc] of dialDiscs) areas.push({ key, hexKey: disc.key, disc, z: lastZ.get(key) ?? 0 });
   return markerAt(screen, areas);
@@ -541,7 +546,7 @@ function pointerTargetAt(screen: { x: number; y: number }): AxialCoord | null {
 
 /** A placed marker (not faded, layer not hidden) stands on hex `key`: hovering that hex hovers the marker, which shows the details. */
 function marksHex(key: string): boolean {
-  if (hudHidden.value) return false;
+  if (hudHidden.value || fogCovered.value) return false;
   for (const disc of dialDiscs.values()) if (disc.key === key) return true;
   return false;
 }
@@ -695,6 +700,11 @@ function tick() {
   const dtMs = lastFrameMs ? Math.min(100, nowMs - lastFrameMs) : 0;
   lastFrameMs = nowMs;
   if (!renderer) {
+    setMouseHovering(false);
+    return;
+  }
+  fogCovered.value = renderer.fogCoversMap;
+  if (fogCovered.value) {
     setMouseHovering(false);
     return;
   }
@@ -1036,7 +1046,7 @@ onUnmounted(() => {
 
 <template>
   <div ref="root" v-phone-hidden="hudHidden" class="building-hud">
-    <div class="building-hud__markers">
+    <div class="building-hud__markers" :class="{ 'building-hud__markers--fogged': fogCovered }">
         <div v-for="m in markers" :key="m.key" :ref="(el) => setElement(m.key, el)" class="hud-marker" :data-coord="m.key" :data-tier="tierOf(m.key)">
           <div class="hud-marker__inner" :style="innerStyle" role="img" :aria-label="t('hud.buildingHud.markerLabel', { building: m.name, level: m.level })">
             <span class="hud-marker__dial" :class="{ 'hud-marker__dial--handed-over': notOwned.has(m.key) }">
@@ -1131,6 +1141,10 @@ onUnmounted(() => {
   inset: 0;
   /* Its own stacking context: the markers' per-frame z-index (stackOrder) never lifts one above the phone switch. */
   z-index: 0;
+}
+/* Hides the markers without unmounting them; none sets an explicit `visible` (see `tick`). */
+.building-hud__markers--fogged {
+  visibility: hidden;
 }
 /* The marker is a zero-size anchor at the dial's centre; the placement loop moves and scales it (zs, like the progress dial). */
 .hud-marker {

@@ -11,7 +11,7 @@ import { ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js
 import { neighbors, type AxialCoord } from '../hex/coords';
 import { loadAtlasCategory, type LoadedAtlas } from './atlas';
 import { clipTimingOf, type ClipTiming } from './clipPlayback';
-import { createAnimLoader } from './textures';
+import { createAnimLoader, scannedAnimPages } from './textures';
 import { plainFrameName } from './unitFigures';
 import { isoGridPosition, isoTopPoints } from '../hex/geometry';
 import {
@@ -108,6 +108,7 @@ export function unitWalkClipsOf(atlas: LoadedAtlas): Map<string, UnitWalkClip> {
 const unitWalkLoader = createAnimLoader<undefined, Map<string, UnitWalkClip>>(
   'units-anim',
   () => Promise.resolve(undefined),
+  (units) => scannedAnimPages('units-anim', units),
   (_statics, atlas) => unitWalkClipsOf(atlas),
 );
 

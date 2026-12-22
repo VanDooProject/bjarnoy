@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test } from './fixtures';
 import { HEAVY_MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage, type HexCoord } from './pages';
-import { hexCenterScreen } from './support/renderer';
+import { hexCenterScreen, whenBuildingArtDrawn } from './support/renderer';
 import { palisadeTileFor } from '../src/lib/map/palisadeTiles';
 
 /**
@@ -115,6 +115,8 @@ test('a wall with a gate and a bend is placed from the ring menu and draws conne
       return placed as boolean;
     }, hex);
   expect(await placeInModel(a2)).toBe(true);
+  // The first wall hexes just asked for the palisade's art; the gate's ring opens once it is in.
+  await whenBuildingArtDrawn(page);
   await place(a1, 'Palisade Gate');
   expect(await placeInModel(a3)).toBe(true);
   expect(await placeInModel(layout.e)).toBe(true);

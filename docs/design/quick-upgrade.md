@@ -17,7 +17,7 @@ Premium only. Upgrades a building's next level without going through the ring me
 - While on: a tap on one of your own buildings orders its next level; each tap one more level. A tap on anything else opens
   the ring. Markers show the upgrade state as with Shift.
 - Off: a long-press anywhere on the map (buildings included), the ✕ on the mode chip, Esc, leaving the settlement view,
-  switching settlement, opening a modal or using any other part of the HUD (the build queue excepted).
+  switching settlement, opening a modal or using any other part of the HUD (the build queue and the ring menu excepted).
 
 ## Blocked upgrades
 - A click or tap on a building that cannot be upgraded (resources, slots, locks, max level, busy hex) sends nothing and

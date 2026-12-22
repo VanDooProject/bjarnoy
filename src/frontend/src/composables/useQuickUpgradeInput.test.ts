@@ -17,6 +17,7 @@ describe('useQuickUpgradeInput', () => {
   let wrapper: VueWrapper;
   let router: Router;
   const ringOpen = ref(false);
+  const handedOff = ref(false);
   const inSettlement = ref(true);
   const settlementId = ref<string | null>('s1');
   let map: HTMLElement;
@@ -27,6 +28,7 @@ describe('useQuickUpgradeInput', () => {
     setActivePinia(createPinia());
     useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
     ringOpen.value = false;
+    handedOff.value = false;
     inSettlement.value = true;
     settlementId.value = 's1';
     map = document.createElement('div');
@@ -43,6 +45,7 @@ describe('useQuickUpgradeInput', () => {
         useQuickUpgradeInput({
           mapElement: () => map,
           ringOpen: () => ringOpen.value,
+          handedOff: () => handedOff.value,
           inSettlement: () => inSettlement.value,
           settlementId: () => settlementId.value,
         });
@@ -96,6 +99,14 @@ describe('useQuickUpgradeInput', () => {
     expect(quick.on).toBe(true);
     ringOpen.value = false;
     key('keydown', 'Escape');
+    expect(quick.on).toBe(false);
+  });
+
+  it('a window or an order the ring hands off to ends the mode', async () => {
+    const quick = useQuickUpgradeStore();
+    quick.start();
+    handedOff.value = true;
+    await wrapper.vm.$nextTick();
     expect(quick.on).toBe(false);
   });
 

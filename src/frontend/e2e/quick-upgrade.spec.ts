@@ -159,7 +159,7 @@ test.describe('quick upgrade mode on a phone', { tag: '@g3' }, () => {
     await expect(settlement.ring.backdrop).toHaveCount(0);
   });
 
-  test('the chip\'s cross ends the mode, and a tap on an empty hex opens the ring while it is on', async ({ page, adminAuth }) => {
+  test('the chip\'s cross ends the mode, and opening and dismissing the ring leaves it on', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, true);
     const chip = page.getByTestId('quick-mode-chip');
@@ -178,6 +178,14 @@ test.describe('quick upgrade mode on a phone', { tag: '@g3' }, () => {
     await settlement.ring.waitForOpen();
     await expect(chip).toBeVisible();
 
+    // A tap beside the ring closes it and leaves the mode on.
+    await settlement.ring.backdrop.tap({ position: { x: 20, y: 420 } });
+    await expect(settlement.ring.backdrop).toHaveCount(0);
+    await expect(chip).toBeVisible();
+
+    const again = await settlement.screenOf(empty.hex);
+    await page.touchscreen.tap(box.x + again.x, box.y + again.y);
+    await settlement.ring.waitForOpen();
     // Esc is the ring's while it is open: it closes the ring and leaves the mode on.
     await page.keyboard.press('Escape');
     await expect(settlement.ring.backdrop).toHaveCount(0);

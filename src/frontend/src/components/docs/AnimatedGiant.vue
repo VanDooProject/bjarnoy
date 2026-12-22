@@ -17,7 +17,7 @@ import type { TileOrientation } from '../../lib/map/types';
 import {
   resolveIslandFrame,
   resolveIslandClip,
-  tileSpriteBox,
+  giantPlateBox,
   giantTopPartBox,
   giantClipBoxes,
   TOP_FACE_Y,
@@ -75,7 +75,7 @@ const layout = computed<PartLayout[]>(() => {
     const plateRect = resolveIslandFrame(`${props.plateFamily}_${props.orientation}`, 'showcase');
     const plate = plateRect
       ? {
-          box: tileSpriteBox(origin, plateRect),
+          box: giantPlateBox(origin, plateRect),
           style: atlasBackgroundStyle(plateRect),
         }
       : null;

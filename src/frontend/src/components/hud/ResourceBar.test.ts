@@ -112,6 +112,7 @@ describe('ResourceBar (compact / mobile)', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     isHudDrawerOpen.value = false;
   });
@@ -212,6 +213,49 @@ describe('ResourceBar (compact / mobile)', () => {
     expect(wood.find('.reserved-hint').exists()).toBe(true);
     await wood.trigger('click');
     expect(wood.find('.reserved-hint').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  // jsdom has no layout: fake one where the row has `room`, plain numbers need 300 and every rendered reserved hint adds 100.
+  function stubRowLayout(room: number) {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(room);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      const hints = this.classList.contains('resource-bar--no-reserved') ? 0 : this.querySelectorAll('.reserved-hint').length;
+      return 300 + hints * 100;
+    });
+  }
+
+  it.each([
+    { room: 390, hint: false, stock: '4,965' }, // the hint goes, the numbers stay in full
+    { room: 280, hint: false, stock: '4.9k' }, // not even the plain numbers fit
+    { room: 600, hint: true, stock: '4,965' },
+  ])('with $room px of room: reserved hint $hint, stock $stock', async ({ room, hint, stock }) => {
+    stubRowLayout(room);
+    const world = setup();
+    const wrapper = mountResourceBar();
+    await flushPromises();
+    // Reserved only after the first measurement: the row has to be judged by the numbers now showing.
+    world.hud.reserved.wood = 100;
+    await flushPromises();
+
+    const wood = wrapper.findAll('.resource--compact')[0];
+    expect(wood.find('.reserved-hint').exists()).toBe(hint);
+    expect(wood.get('.value-compact').text()).toContain(stock);
+    expect(wood.find('.fill-reserved').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('shows no reserved hint while the drawer is open, however much room there is', async () => {
+    stubRowLayout(2000);
+    const world = setup();
+    world.hud.reserved.wood = 100;
+    isHudDrawerOpen.value = true;
+    const wrapper = mountResourceBar();
+    await flushPromises();
+
+    expect(wrapper.find('.resource-bar.expanded').exists()).toBe(true);
+    expect(wrapper.find('.reserved-hint').exists()).toBe(false);
+    expect(wrapper.find('.fill-reserved').exists()).toBe(true);
     wrapper.unmount();
   });
 

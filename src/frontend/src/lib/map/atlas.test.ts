@@ -3,6 +3,8 @@ import {
   ATLAS_PACKS,
   animUnitPagesIn,
   pagesOfAnimUnit,
+  parseAnimUnit,
+  animUnit,
   categorySearchOrder,
   isPrefetchedCategory,
   findAtlasFrame,
@@ -186,7 +188,7 @@ describe('animUnitPagesIn', () => {
   const index = indexOf({
     '/atlas/buildings-anim-0.json': manifest({}, { a: clip('mill', 'SE'), b: clip('mill', 'E') }),
     '/atlas/buildings-anim-1.json': manifest({}, { c: clip('mill', 'SE'), d: clip('tree', '*') }),
-    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('hut', 'NW') }),
+    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('reindeerherder', 'NW') }),
     '/atlas/wasted-buildings-anim-0.json': manifest({}, { g: clip('mill', 'SE') }),
   });
 
@@ -194,7 +196,7 @@ describe('animUnitPagesIn', () => {
     const units = animUnitPagesIn(index, 'buildings-anim');
     expect(units.get('mill/SE')).toEqual([0, 1]);
     expect(units.get('mill/E')).toEqual([0]);
-    expect(units.get('hut/NW')).toEqual([2]);
+    expect(units.get('reindeerherder/NW')).toEqual([2]);
     expect(units.has('mill/NW')).toBe(false);
   });
 
@@ -205,6 +207,20 @@ describe('animUnitPagesIn', () => {
     // A unit with no clip of its own still finds the family's billboard pages.
     expect(pagesOfAnimUnit(units, 'tree/SW')).toEqual([1]);
     expect(pagesOfAnimUnit(units, 'unknown/SE')).toEqual([]);
+  });
+
+  it('ignores the level of a unit: a manifest scan knows none', () => {
+    const units = animUnitPagesIn(index, 'buildings-anim');
+    expect(pagesOfAnimUnit(units, 'mill/SE/3')).toEqual([0, 1]);
+    expect(pagesOfAnimUnit(units, 'tree/SW/0')).toEqual([1]);
+    expect(pagesOfAnimUnit(units, 'unknown/SE/2')).toEqual([]);
+  });
+
+  it('writes and reads a unit with and without a level', () => {
+    expect(animUnit('mill', 'SE')).toBe('mill/SE');
+    expect(animUnit('mill', 'SE', 0)).toBe('mill/SE/0');
+    expect(parseAnimUnit('mill/SE')).toEqual({ family: 'mill', orientation: 'SE' });
+    expect(parseAnimUnit('mill/SE/0')).toEqual({ family: 'mill', orientation: 'SE', level: 0 });
   });
 
   it('never mixes in another category\'s pages', () => {
@@ -238,6 +254,40 @@ describe('findFramesByPrefixIn', () => {
     const index = indexOf({ '/atlas/terrain-0.json': manifest({ grasstile_SE_base: {} }) });
 
     expect(findFramesByPrefixIn(index, 'terrain', 'peaks_pair_')).toEqual([]);
+  });
+});
+
+describe('pages packed at 2x', () => {
+  // A tile top as the 3D_assets packer writes it from a 1x tree and from a 2x (`_r100`) tree of the same render.
+  const top1x = {
+    frame: { x: 12, y: 30, w: 101, h: 87 },
+    spriteSourceSize: { x: 47, y: 91, w: 101, h: 87 },
+    sourceSize: { w: 200, h: 300 },
+  };
+  const top2x = {
+    frame: { x: 24, y: 60, w: 202, h: 174 },
+    spriteSourceSize: { x: 94, y: 182, w: 202, h: 174 },
+    sourceSize: { w: 400, h: 600 },
+  };
+  const page2x = (frames: Parameters<typeof manifest>[0]): AtlasManifest => {
+    const m = manifest(frames);
+    return { ...m, meta: { ...m.meta, size: { w: 200, h: 200 }, scale: '2' } };
+  };
+
+  it('gives a frame on a 2x page in the same 1x px as its 1x twin, page size included', () => {
+    const at1x = findFrameIn(indexOf({ '/atlas/terrain-0.json': manifest({ hut_SE: top1x }) }), 'terrain', 'hut_SE');
+    const at2x = findFrameIn(indexOf({ '/atlas/terrain-0.json': page2x({ hut_SE: top2x }) }), 'terrain', 'hut_SE');
+
+    expect(at2x).toEqual({ ...at1x, pageSize: { w: 100, h: 100 } });
+  });
+
+  it('lists frames by prefix on a 2x page in 1x px too', () => {
+    const index = indexOf({ '/atlas/terrain-0.json': page2x({ hut_SE: top2x }) });
+
+    const [found] = findFramesByPrefixIn(index, 'terrain', 'hut_');
+
+    expect(found!.rect.spriteSourceSize).toEqual(top1x.spriteSourceSize);
+    expect(found!.rect.sourceSize).toEqual(top1x.sourceSize);
   });
 });
 
