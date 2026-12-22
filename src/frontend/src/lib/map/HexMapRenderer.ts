@@ -4750,6 +4750,14 @@ export class HexMapRenderer {
     return this.drawn;
   }
 
+  /**
+   * Whether art of buildings on the map is still being fetched (`requestDrawnFamilies`). Its pages are drawn as they arrive, and on a
+   * device without a GPU each such draw can hold the page for seconds. Read-only, for a script that waits for the map to settle.
+   */
+  get buildingArtLoading(): boolean {
+    return this.familiesPending.size > 0;
+  }
+
   /** How many times the sea and river were shaded into the cached water texture. Read-only, for perf checks. */
   get waterShadeCount(): number {
     return this.waterCache.shadeCount;

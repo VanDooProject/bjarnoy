@@ -1,7 +1,7 @@
 // See RingMenuComponent.ts for why `expect` comes from here, not `../fixtures`.
 import { expect, type Locator, type Page } from '@playwright/test';
 import { captureCanvas, waitForMapReady, waitForSettlementRoute } from '../support/render';
-import { hexCenterScreen } from '../support/renderer';
+import { hexCenterScreen, whenBuildingArtDrawn } from '../support/renderer';
 import { BuildingHudComponent } from './BuildingHudComponent';
 import { OnboardingComponent } from './OnboardingComponent';
 import { RingMenuComponent } from './RingMenuComponent';
@@ -266,7 +266,7 @@ export class SettlementPage {
    * `findHex`'s `reach`.
    */
   async standTowerTowardCoast(): Promise<number> {
-    return this.page.evaluate(() => {
+    const reach = await this.page.evaluate(() => {
       const world = window.__demoWorld() as { model: any; selectedSettlementId: string; syncHud: () => void };
       const id = world.selectedSettlementId;
       const settlement = world.model.getSettlement(id);
@@ -300,6 +300,8 @@ export class SettlementPage {
       world.syncHud();
       return distance(site, settlement) + towerLevel;
     });
+    await whenBuildingArtDrawn(this.page);
+    return reach;
   }
 
   /** Where a hex is drawn on the canvas right now (canvas px, like `findHex`'s `screen`). */
@@ -415,7 +417,8 @@ export class SettlementPage {
    * the ring's lock) need another building first, the way a player would have
    * to build it, rather than weakening the gate for the test. Picks hexes from
    * the far end of the realm's scan, so `findHex` (which scans from the near
-   * end) still hands back the same target it would have otherwise.
+   * end) still hands back the same target it would have otherwise. Returns once
+   * the map has drawn them with their art.
    */
   async standBuildings(buildings: { type: string; level: number }[]): Promise<void> {
     await this.page.evaluate((wanted) => {
@@ -442,6 +445,7 @@ export class SettlementPage {
       }
       world.syncHud();
     }, buildings);
+    await whenBuildingArtDrawn(this.page);
   }
 
   /** Sets the settlement's stock outright — for the affordability gates. */

@@ -43,7 +43,10 @@ speed bands, a poll whose `Received` never changes, reproducing a slow runner lo
     renderer call: `hexCenterScreen(page, hex)`, `whenFrameRendered(page)`,
     `lastArmyOverlayFrame(page)`, `cameraZoom(page)`, `whenDoubleTapZoomDone(page)`
     (after `doubleTap`: the render loop applies that zoom, so read `cameraZoom`
-    once this resolves instead of polling it). An evaluate that mixes the
+    once this resolves instead of polling it), `whenBuildingArtDrawn(page)` (after
+    putting buildings into the model: their art is fetched on first draw, and the
+    draws that upload it can block a slow runner for seconds; the `stand...`
+    helpers call it themselves). An evaluate that mixes the
     renderer with other in-browser logic stays an `evaluate` — don't split it
     into several of these (see the cost model below).
   - `support/cdp.ts` — `cdpSessionFor(page)`: the one-CDP-session-per-page
