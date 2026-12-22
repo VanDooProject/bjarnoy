@@ -3730,7 +3730,8 @@ export class HexMapRenderer {
     // easeAlpha (alphaEase.ts) lands exactly on the target, so the map stops redrawing once the fade is done.
     const targetMarkerAlpha = this.interactionLocked ? 0 : 1;
     this.markerLayer.alpha = easeAlpha(this.markerLayer.alpha, targetMarkerAlpha, this.app!.ticker.deltaMS, MARKER_FADE_MS);
-    this.labelOverlay?.setOpacity(this.markerLayer.alpha);
+    // The labels are HTML above the canvas, so the mist cannot cover them.
+    this.labelOverlay?.setOpacity(this.fogCoversMap ? 0 : this.markerLayer.alpha);
     // Crossfade back in after a zoom-driven mode switch dropped this.world
     // to alpha 0 (see zoomBy), with zoomTransitionTuning.fadeMs as its time constant.
     if (this.world.alpha < 1) {
@@ -7957,6 +7958,15 @@ export class HexMapRenderer {
   /** The open ring menu's footprint (`setMarkerOcclusion`), read by HTML markers that fade out beneath it like the dials do. */
   get markerOcclusionCircle(): OcclusionCircle | null {
     return this.markerOcclusion;
+  }
+
+  /**
+   * Whether the mist hides the whole map, the player's own ground included (`FogField.coversAllGround`): from the moment the fog
+   * is on until the first mask has faded in. Read by the building HUD's markers and the name labels: they are HTML above the
+   * canvas, so its mist cannot cover them.
+   */
+  get fogCoversMap(): boolean {
+    return this.fogField.coversAllGround && fogDebugFlags.maskUnknown && this.isFogActive();
   }
 
   /**
