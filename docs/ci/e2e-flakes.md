@@ -74,15 +74,18 @@ Symptom: a spec that asserts an idle map does not draw (`drawnFrames`) reads one
 (`ring-hides-markers.spec.ts`, December 2026: expected 5, received 6).
 
 `getLoadState()` is `'ready'` once the building art is in. The water's masks are not part of it: a worker bakes the water mask,
-another solves the flow of the river hexes in view (118 replies in one demo run), and the mask atlases decode lazily. Each one
-draws the map once when it lands. In a local run on two cores the river flow was still out when the spec clicked the settlement, and
-its draw came after the ring's own. That CI's extra frame was this one is inferred: holding the worker's reply until the measured
-window gives the same failure, but the CI trace could not be read (last section).
+another solves the flow of the river hexes in view (118 cells in one demo run, drawn together after the last one), and the mask
+atlases decode lazily. What lands draws the map once more. In a local run on two cores the river flow was still out when the spec
+clicked the settlement, and its draw came after the ring's own. That CI's extra frame was this one is inferred: holding the worker's
+reply until the measured window gives the same failure, but the CI trace could not be read (last section).
 
-What to do: `waitForMapSettled(page)` (`e2e/support/render.ts`) before the part that must not draw. To reproduce, wrap `window.Worker`
-in an init script and hold the messages of the `riverRipple` worker until the spec is inside its measured window: the extra frame then
-comes every time. To see what asked for a draw, replace `renderRequested` on `window.__settlementRenderer()` with an accessor that
-records `new Error().stack`.
+What to do: `waitForMapSettled(page)` (`e2e/support/render.ts`) before the part that must not draw. And wait for a fade by the alpha it
+moves, not by something that hides because of it: the suite runs with reduced motion, where the settlement badge hides on the first
+tick of the ring's marker fade while the fade itself goes on drawing.
+
+To reproduce the late mask, wrap `window.Worker` in an init script and hold the messages of the `riverRipple` worker until the spec is
+inside its measured window: the extra frame then comes every time. To see what asked for a draw, replace `renderRequested` on
+`window.__settlementRenderer()` with an accessor that records `new Error().stack`.
 
 ## Reproducing a slow runner locally
 

@@ -94,17 +94,20 @@ test.describe('markers beneath the ring menu', { tag: '@g2' }, () => {
   test('an open ring stops redrawing the map once its markers have faded', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
-    // A mask that lands while the ring is open draws the map once, which has nothing to do with the ring.
+    // A water mask that lands while the ring is open draws the map once, which has nothing to do with the ring.
     await waitForMapSettled(page);
     const centre = await settlement.centreHex();
-    // The label overlay carries the marker fade's alpha, so it is 0 only once the fade has landed. The badge in it says nothing
-    // about that: under reduced motion it hides on the fade's first tick.
     const labels = page.getByTestId('map-labels');
     await expect(labels).toHaveCSS('opacity', '1');
 
     await settlement.clickHex(centre);
     await settlement.ring.waitForOpen();
-    await expect(labels).toHaveCSS('opacity', '0');
+    // The label overlay carries the marker fade's alpha, so it is 0 only once the fade has landed. The badge in it says nothing about
+    // that: under reduced motion it hides on the fade's first tick. Waited for in the page, a frame at a time: each step of the fade is
+    // a full draw, and a few of those can use up a 5 s poll on a slow runner (docs/ci/e2e-flakes.md).
+    await labels.evaluate(async (el) => {
+      while (getComputedStyle(el).opacity !== '0') await window.__settlementRenderer().whenFrameRendered();
+    });
     // Let anything else the open drew land first.
     await waitForRenderedFrames(page, 3);
 
