@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Asp.Versioning;
 using Asp.Versioning.Builder;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
@@ -31,7 +32,7 @@ public static class AdminApiKeyEndpoints
             .WithApiVersionSet(versionSet)
             .HasApiVersion(new ApiVersion(1, 0))
             .WithTags("Admin", "API keys")
-            .RequireAuthorization("Admin")
+            .RequireAdminPermission(ApiKeyFeature.AdminApiKeys)
             .ApiKeyForbidden();
 
         keys.MapGet("/", ListKeys)
@@ -58,7 +59,7 @@ public static class AdminApiKeyEndpoints
             .WithApiVersionSet(versionSet)
             .HasApiVersion(new ApiVersion(1, 0))
             .WithTags("Admin", "API keys")
-            .RequireAuthorization("Admin")
+            .RequireAdminPermission(ApiKeyFeature.AdminApiKeys)
             .ApiKeyForbidden();
 
         requests.MapGet("/", ListRequests)

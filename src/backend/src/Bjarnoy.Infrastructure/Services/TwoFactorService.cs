@@ -343,6 +343,13 @@ public sealed class TwoFactorService(
         return true;
     }
 
+    /// <summary>Revokes every live refresh token of <paramref name="userId"/>: all their sessions end within one access-token lifetime.</summary>
+    public static Task<int> RevokeAllSessionsAsync(
+        GameDbContext dbContext, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        dbContext.RefreshTokens
+            .Where(t => t.UserId == userId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+
     private Task<UserEntity?> FindUserAsync(Guid userId, CancellationToken cancellationToken) =>
         _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId && !u.IsSystem, cancellationToken);
 
@@ -363,10 +370,7 @@ public sealed class TwoFactorService(
         await _dbContext.TwoFactorFailures.Where(f => f.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         if (revokeSessions)
         {
-            var now = _timeProvider.GetUtcNow();
-            await _dbContext.RefreshTokens
-                .Where(t => t.UserId == userId && t.RevokedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+            await RevokeAllSessionsAsync(_dbContext, userId, _timeProvider.GetUtcNow(), cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);

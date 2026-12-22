@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
 import { useAdminWorldStore } from '../../stores/adminWorld';
+import { visibleAdminTabs } from '../../lib/adminTabs';
 import './adminTable.css';
 
 // Shared shell for every /admin/* tab (issue #27; #29 and #30 add their own
 // tabs to the same nav). Access itself is enforced by the router's
-// `requiresAdmin` guard — this component only renders the chrome around it.
+// `requiresAdmin` guard and each tab's `adminPermission` — this component only renders the chrome around it, with just
+// the tabs the account may open.
 const auth = useAuthStore();
 const router = useRouter();
 const adminWorld = useAdminWorldStore();
+const tabs = computed(() => visibleAdminTabs((permission) => auth.can(permission)));
 
 onMounted(() => {
   void adminWorld.loadWorlds();
@@ -27,15 +30,9 @@ async function onLogout() {
     <header class="topbar">
       <span class="brand">{{ $t('adminLayout.brand') }}</span>
       <nav class="tabs">
-        <router-link to="/admin/worlds" class="tab">{{ $t('adminLayout.tabs.worlds') }}</router-link>
-        <router-link to="/admin/users" class="tab">{{ $t('adminLayout.tabs.users') }}</router-link>
-        <router-link to="/admin/settlements" class="tab">{{ $t('adminLayout.tabs.settlements') }}</router-link>
-        <router-link to="/admin/reports" class="tab">{{ $t('adminLayout.tabs.reports') }}</router-link>
-        <router-link to="/admin/activity" class="tab">{{ $t('adminLayout.tabs.activity') }}</router-link>
-        <router-link to="/admin/economy" class="tab">{{ $t('adminLayout.tabs.economy') }}</router-link>
-        <router-link to="/admin/pacing-bench" class="tab">{{ $t('adminLayout.tabs.pacingBench') }}</router-link>
-        <router-link to="/admin/api-keys" class="tab">{{ $t('adminLayout.tabs.apiKeys') }}</router-link>
-        <router-link to="/admin/island-lab" class="tab">{{ $t('adminLayout.tabs.tools') }}</router-link>
+        <router-link v-for="tab in tabs" :key="tab.id" :to="tab.path" class="tab">
+          {{ $t(`adminLayout.tabs.${tab.labelKey}`) }}
+        </router-link>
       </nav>
       <div class="world-select">
         <select

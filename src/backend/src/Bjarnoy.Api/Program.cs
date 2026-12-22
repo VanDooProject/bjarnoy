@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using Asp.Versioning;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Auth.External;
 using Bjarnoy.Api.Endpoints;
@@ -84,6 +85,8 @@ builder.Services.AddHttpClient<SteamLoginProvider>(client => client.Timeout = Ex
 builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<SteamLoginProvider>());
 builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<AdminPermissionService>();
+builder.Services.AddScoped<AdminRoleService>();
 builder.Services.AddScoped<GuildService>();
 builder.Services.AddScoped<ConversationService>();
 builder.Services.AddScoped<ReportService>();
@@ -181,7 +184,7 @@ if (migrationCommand == MigrationCommandKind.None)
         .Bind(builder.Configuration.GetSection(ApiKeyOptions.SectionName))
         .ValidateOnStart();
     builder.Services.AddSingleton<ApiKeyRateLimiter>();
-    builder.Services.AddScoped<ApiKeyWorldResolver>();
+    builder.Services.AddScoped<RequestWorldResolver>();
     builder.Services.AddScoped<ApiKeyService>();
     builder.Services.AddScoped<ApiKeyRequestService>();
 
@@ -228,12 +231,11 @@ if (migrationCommand == MigrationCommandKind.None)
             };
         });
 
-    // One role, one policy: Admin-only endpoints (issue #27) use this. Locked/
-    // banned enforcement on existing mutating endpoints is separate — see
-    // ActiveUserEndpointFilter — because anonymous play must keep working, which
-    // rules out a policy that itself demands authentication.
-    builder.Services.AddAuthorizationBuilder()
-        .AddPolicy("Admin", policy => policy.RequireRole(nameof(UserRole.Admin)));
+    // Admin rights are not a role claim: every admin endpoint carries a permission (RequireAdminPermission) that
+    // AdminPermissionEndpointFilter checks against the caller's role assignments on each request. Authorization itself only
+    // demands a signed-in caller; locked/banned enforcement on game endpoints is separate — see ActiveUserEndpointFilter —
+    // because anonymous play must keep working, which rules out a policy that itself demands authentication.
+    builder.Services.AddAuthorization();
 
     // The one active poll in an otherwise lazy backend (issue #27's endboss
     // trigger) — the migrator never serves requests, so it has no business
@@ -448,6 +450,7 @@ app.MapActivityEndpoints(versionSet);
 app.MapSimulatorEndpoints(versionSet);
 app.MapAdminWorldEndpoints(versionSet);
 app.MapAdminUserEndpoints(versionSet);
+app.MapAdminRoleEndpoints(versionSet);
 app.MapAdminSettlementEndpoints(versionSet);
 app.MapAdminArmyEndpoints(versionSet);
 app.MapChatEndpoints(versionSet);

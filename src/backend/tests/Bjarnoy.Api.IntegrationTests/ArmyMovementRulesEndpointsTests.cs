@@ -66,8 +66,7 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            (await db.Users.SingleAsync(u => u.Id == admin.User.Id, Ct)).Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(admin.User.Id, Ct);
         }
 
         var adminToken = (await (await client.PostJsonAsync(
@@ -206,8 +205,7 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            (await db.Users.SingleAsync(u => u.Id == admin.User.Id, Ct)).Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(admin.User.Id, Ct);
         }
 
         var adminToken = (await (await client.PostJsonAsync(

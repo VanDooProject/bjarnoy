@@ -83,7 +83,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
 
         var registered = await RegisterAsync(client, userName, "correct-horse-battery");
         Assert.Equal(userName, registered.User.UserName);
-        Assert.Equal("player", registered.User.Role);
+        Assert.Empty(registered.User.Permissions);
         Assert.Equal("active", registered.User.Status);
         Assert.False(string.IsNullOrWhiteSpace(registered.AccessToken));
         Assert.False(string.IsNullOrWhiteSpace(registered.RefreshToken));

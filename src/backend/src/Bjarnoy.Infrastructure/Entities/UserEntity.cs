@@ -1,11 +1,5 @@
 namespace Bjarnoy.Infrastructure.Entities;
 
-public enum UserRole
-{
-    Player = 0,
-    Admin = 1,
-}
-
 /// <summary>
 /// A user's standing. <see cref="Locked"/> may still log in but is refused any
 /// mutating game action; <see cref="Banned"/> is refused login outright.
@@ -49,8 +43,6 @@ public class UserEntity
     /// created through an external login that has not set a password; password login then fails like a wrong password.
     /// </summary>
     public string? PasswordHash { get; set; }
-
-    public UserRole Role { get; set; } = UserRole.Player;
 
     public UserStatus Status { get; set; } = UserStatus.Active;
 

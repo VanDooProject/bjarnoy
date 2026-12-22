@@ -784,7 +784,7 @@ describe('BuildingHudLayer', () => {
 
   describe('the quick upgrade look', () => {
     function premium(on: boolean) {
-      useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: on } as never;
+      useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: on } as never;
     }
     const rich = { wood: 1e6, stone: 1e6, food: 1e6, iron: 1e6 };
 
@@ -1579,7 +1579,7 @@ describe('BuildingHudLayer', () => {
     it('swaps the dial of a marker on an order dial at once on a hide and a show: only its box folds, the dial never spins', async () => {
       // Shift released with building info off: a queued building's marker must not spin its dial away and pop back as the
       // dial-only marker; the dial stays put and only the box folds.
-      useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+      useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: true } as never;
       seedBuildings();
       const prefs = useHudPrefsStore();
       prefs.setBuildingHudMode('off');
@@ -1695,7 +1695,7 @@ describe('BuildingHudLayer', () => {
     });
 
     it('keeps the boxes of the quick upgrade look through its hide, even after levels only was switched off', async () => {
-      useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: true } as never;
+      useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: true } as never;
       const world = seedBuildings();
       world.hud.available = { wood: 1e6, stone: 1e6, food: 1e6, iron: 1e6 };
       world.hud.storageCap = { wood: 1e6, stone: 1e6, food: 1e6, iron: 1e6 };

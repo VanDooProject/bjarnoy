@@ -6,6 +6,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -35,9 +36,7 @@ public sealed class AdminActivityEndpointsTests(ApiFixture fixture) : IClassFixt
         await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
-            user.Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(auth.User.Id, Ct);
         }
 
         var loggedIn = await client.PostJsonAsync(

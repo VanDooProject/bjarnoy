@@ -111,7 +111,7 @@ describe('HudNav profile nudge', () => {
     auth.user = {
       id: 'user-1',
       userName: 'ragnar',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium: false,
@@ -131,7 +131,7 @@ function authenticate(auth: ReturnType<typeof useAuthStore>) {
   auth.user = {
     id: 'user-1',
     userName: 'ragnar',
-    role: 'player',
+    permissions: {}, adminWorldIds: {},
     status: 'active',
     displayName: null,
     isPremium: false,

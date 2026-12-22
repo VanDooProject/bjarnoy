@@ -386,7 +386,19 @@ public sealed class ExternalLoginService(
         return (AuthService.HasPassword(user), [.. links.OrderBy(l => l.LinkedAt)]);
     }
 
-    public async Task<UnlinkOutcome> UnlinkAsync(Guid userId, string provider, CancellationToken ct)
+    public async Task<UnlinkOutcome> UnlinkAsync(Guid userId, string provider, CancellationToken ct) =>
+        (await UnlinkCoreAsync(userId, provider, adminRemoval: false, ct)).Outcome;
+
+    /// <summary>
+    /// An admin removes one of a user's sign-in links, also when it is their last login method (the point is dropping a
+    /// compromised provider account; the user then recovers through a password reset by an admin or a new link). Revokes the
+    /// user's sessions in the same transaction. <c>HasLoginMethodLeft</c> says whether the account can still sign in.
+    /// </summary>
+    public Task<(UnlinkOutcome Outcome, bool HasLoginMethodLeft)> AdminUnlinkAsync(Guid userId, string provider, CancellationToken ct) =>
+        UnlinkCoreAsync(userId, provider, adminRemoval: true, ct);
+
+    private async Task<(UnlinkOutcome Outcome, bool HasLoginMethodLeft)> UnlinkCoreAsync(
+        Guid userId, string provider, bool adminRemoval, CancellationToken ct)
     {
         // The "last login method" check and the delete must not interleave with another unlink of the same account:
         // two parallel unlinks would each see the other link and remove both. The first statement of the transaction
@@ -394,7 +406,7 @@ public sealed class ExternalLoginService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.UserName, u => u.UserName), ct) == 0)
         {
-            return UnlinkOutcome.NotLinked;
+            return (UnlinkOutcome.NotLinked, false);
         }
 
         var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == userId, ct);
@@ -402,17 +414,34 @@ public sealed class ExternalLoginService(
         var link = links.FirstOrDefault(l => string.Equals(l.Provider, provider, StringComparison.OrdinalIgnoreCase));
         if (link is null)
         {
-            return UnlinkOutcome.NotLinked;
+            return (UnlinkOutcome.NotLinked, AuthService.HasPassword(user) || links.Count > 0);
         }
 
-        if (!AuthService.HasPassword(user) && links.Count == 1)
+        var hasPassword = AuthService.HasPassword(user);
+        if (!adminRemoval && !hasPassword && links.Count == 1)
         {
-            return UnlinkOutcome.LastLoginMethod;
+            return (UnlinkOutcome.LastLoginMethod, true);
         }
 
         await db.UserExternalLogins.Where(l => l.Id == link.Id).ExecuteDeleteAsync(ct);
+        if (adminRemoval)
+        {
+            await TwoFactorService.RevokeAllSessionsAsync(db, userId, time.GetUtcNow(), ct);
+        }
+
         await transaction.CommitAsync(ct);
-        return UnlinkOutcome.Success;
+        return (UnlinkOutcome.Success, hasPassword || links.Count > 1);
+    }
+
+    /// <summary>A user's sign-in links, for the admin view; null when there is no such account.</summary>
+    public async Task<IReadOnlyList<UserExternalLoginEntity>?> GetLinksForAdminAsync(Guid userId, CancellationToken ct)
+    {
+        if (!await db.Users.AnyAsync(u => u.Id == userId && !u.IsSystem, ct))
+        {
+            return null;
+        }
+
+        return [.. (await db.UserExternalLogins.AsNoTracking().Where(l => l.UserId == userId).ToListAsync(ct)).OrderBy(l => l.LinkedAt)];
     }
 
     private static UserExternalLoginEntity NewLink(Guid userId, ExternalLoginCodeEntity code, DateTimeOffset now) => new()

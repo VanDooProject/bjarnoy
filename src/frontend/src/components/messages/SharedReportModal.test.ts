@@ -78,7 +78,7 @@ async function mountModal(query: string, worldId = 'w-1', viewerId = 'viewer') {
   const pinia = createPinia();
   setActivePinia(pinia);
   useWorldStore().worldId = worldId;
-  useAuthStore().user = { id: viewerId, userName: 'viewer', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+  useAuthStore().user = { id: viewerId, userName: 'viewer', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', component: { template: '<div />' } }] });
   await router.push(`/settlement?${query}`);
   const wrapper = mount(SharedReportModal, {

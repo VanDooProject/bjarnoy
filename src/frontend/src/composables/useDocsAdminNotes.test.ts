@@ -6,7 +6,8 @@ import type { UserResponse } from '../api/types';
 import { useDocsAdminNotes } from './useDocsAdminNotes';
 
 const asRole = (role: 'admin' | 'player') => {
-  useAuthStore().user = { role } as unknown as UserResponse;
+  const permissions = role === 'admin' ? { 'admin.worlds': 'ReadWrite' } : {};
+  useAuthStore().user = { permissions, adminWorldIds: {} } as unknown as UserResponse;
 };
 
 describe('useDocsAdminNotes', () => {

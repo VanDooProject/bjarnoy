@@ -3,6 +3,7 @@ using Asp.Versioning;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Worlds;
 using Bjarnoy.Domain.Buildings;
@@ -154,12 +155,13 @@ public static class WorldEndpoints
     private static async Task<Ok<IReadOnlyList<WorldSummaryResponse>>> ListWorlds(
         ClaimsPrincipal user,
         WorldService worlds,
+        AdminPermissionService permissions,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var isAdmin = user.IsInRole(nameof(UserRole.Admin));
+        var isAdmin = await AdminWorldsAsync(user, permissions, cancellationToken);
         var entities = (await worlds.GetWorldsAsync(cancellationToken))
-            .Where(w => isAdmin || (!w.Hidden && w.IsProvisioned))
+            .Where(w => isAdmin(w.Id) || (!w.Hidden && w.IsProvisioned))
             .ToList();
         var playerCounts = await worlds.GetPlayerCountsAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
@@ -186,14 +188,15 @@ public static class WorldEndpoints
         WorldService worlds,
         SettlementService settlements,
         RealmDirectory realms,
+        AdminPermissionService permissions,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var isAdmin = httpContext.User.IsInRole(nameof(UserRole.Admin));
+        var isAdmin = await AdminWorldsAsync(httpContext.User, permissions, cancellationToken);
         var entities = new List<WorldEntity>();
         foreach (var w in await worlds.GetWorldsAsync(cancellationToken))
         {
-            if (isAdmin
+            if (isAdmin(w.Id)
                 || (!w.Hidden && w.IsProvisioned
                     && (!w.JoinsClosed || await CallerHasSettlementAsync(httpContext, w.Id, settlements, realms, cancellationToken))))
             {
@@ -210,6 +213,22 @@ public static class WorldEndpoints
         ];
 
         return TypedResults.Ok(response);
+    }
+
+    /// <summary>
+    /// Whether the caller may see a hidden or not yet provisioned world: they hold <c>admin.worlds</c> (read) for that world.
+    /// Anonymous callers hold nothing.
+    /// </summary>
+    private static async Task<Func<Guid, bool>> AdminWorldsAsync(
+        ClaimsPrincipal user, AdminPermissionService permissions, CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } id)
+        {
+            return _ => false;
+        }
+
+        var allowed = (await permissions.GetAsync(id, cancellationToken)).WorldsWith(ApiKeyFeature.AdminWorlds, ApiKeyAccess.Read);
+        return worldId => allowed is null || allowed.Contains(worldId);
     }
 
     private static async Task<bool> CallerHasSettlementAsync(

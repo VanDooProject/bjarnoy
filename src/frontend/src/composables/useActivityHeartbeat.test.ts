@@ -60,7 +60,7 @@ function authenticate() {
   useAuthStore().user = {
     id: 'user-1',
     userName: 'ragnar',
-    role: 'player',
+    permissions: {}, adminWorldIds: {},
     status: 'active',
     displayName: null,
     isPremium: false,

@@ -752,7 +752,7 @@ describe('useWorldStore addFieldOrderWaypoint (premium gate)', () => {
     auth.user = {
       id: 'u1',
       userName: 'ragnar',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium,
@@ -820,7 +820,7 @@ describe('useWorldStore dispatch waypoint limit', () => {
     useAuthStore().user = {
       id: 'u1',
       userName: 'ragnar',
-      role: 'player',
+      permissions: {}, adminWorldIds: {},
       status: 'active',
       displayName: null,
       isPremium,
@@ -1583,7 +1583,7 @@ describe('useWorldStore refreshLiveSettlement (storage capacity)', () => {
     const store = await loadStoreModule(false);
     const { ApiError: MockedApiError } = await import('../api/client');
     const { useAuthStore } = await import('./auth');
-    useAuthStore().user = { id: 'u1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
+    useAuthStore().user = { id: 'u1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
     getSettlement.mockReset().mockRejectedValue(new MockedApiError(404, { error: 'settlement_not_found' }));
     listMySettlements.mockReset().mockResolvedValue([
       { id: 'dead-settlement', realmId: 'dead-settlement', name: 'Gone', mine: true },
@@ -3189,7 +3189,7 @@ describe('useWorldStore poll failure reporting', () => {
     vi.useFakeTimers();
     const { store } = await loadWithConnection();
     const { useAuthStore } = await import('./auth');
-    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u1', userName: 'astrid', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     getRenown.mockReset().mockResolvedValue({
       total: 100,
       settlementCount: 1,
@@ -3221,7 +3221,7 @@ describe('useWorldStore poll failure reporting', () => {
     vi.useFakeTimers();
     const { store } = await loadWithConnection();
     const { useAuthStore } = await import('./auth');
-    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u1', userName: 'astrid', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     getRenown.mockReset().mockResolvedValue({
       total: 100,
       settlementCount: 1,
@@ -3271,7 +3271,7 @@ describe('useWorldStore poll failure reporting', () => {
     const { store } = await loadWithConnection();
     let answer: (value: unknown) => void = () => {};
     const { useAuthStore } = await import('./auth');
-    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u1', userName: 'astrid', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     getRenown.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
     store.worldId = 'world-1';
 
@@ -3385,7 +3385,7 @@ describe('useWorldStore claimQuest (onboarding quests)', () => {
     store.hud.quests = [{ ...quest('register', true), premiumDays: 14 }];
     const { useAuthStore } = await import('./auth');
     const auth = useAuthStore();
-    auth.user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    auth.user = { id: 'u1', userName: 'astrid', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
 
     await store.claimQuest('register');
 
@@ -4489,7 +4489,7 @@ describe('useWorldStore other realms as send sources', () => {
   // store load, so the auth store has to be the one loaded after it).
   async function loggedIn() {
     const { useAuthStore } = await import('./auth');
-    useAuthStore().user = { id: 'u1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
+    useAuthStore().user = { id: 'u1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
   }
 
   function summary(id: string, realmId: string, name: string) {

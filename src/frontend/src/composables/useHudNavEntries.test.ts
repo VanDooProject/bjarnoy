@@ -37,7 +37,7 @@ async function setup(path: string) {
 
 function login() {
   useAuthStore().user = {
-    id: 'u', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null,
+    id: 'u', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null,
   };
 }
 

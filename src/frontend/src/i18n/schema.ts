@@ -28,6 +28,7 @@ import adminPacingBench from './locales/en/adminPacingBench.json';
 import adminIslandLab from './locales/en/adminIslandLab.json';
 import adminApiKeys from './locales/en/adminApiKeys.json';
 import adminLayout from './locales/en/adminLayout.json';
+import adminRoles from './locales/en/adminRoles.json';
 import adminReports from './locales/en/adminReports.json';
 import adminSettlements from './locales/en/adminSettlements.json';
 import adminUsers from './locales/en/adminUsers.json';
@@ -76,6 +77,7 @@ export interface MessageSchema {
   adminApiKeys: typeof adminApiKeys;
   adminLayout: typeof adminLayout;
   adminReports: typeof adminReports;
+  adminRoles: typeof adminRoles;
   adminSettlements: typeof adminSettlements;
   adminUsers: typeof adminUsers;
   adminWorldReseed: typeof adminWorldReseed;

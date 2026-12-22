@@ -103,7 +103,29 @@ export const useAuthStore = defineStore('auth', {
   }),
   getters: {
     isAuthenticated: (state) => state.user !== null,
-    isAdmin: (state) => state.user?.role === 'admin',
+    /** Holds at least one admin permission: the admin area and the docs admin notes are for these accounts. */
+    hasAdminAccess: (state) => Object.keys(state.user?.permissions ?? {}).length > 0,
+    /**
+     * Whether the account holds `permission` at `level` or higher; with `worldId` also in that world (a world-scoped
+     * permission held only in some worlds). The server checks again on every call: this only shows and hides the UI.
+     */
+    can:
+      (state) =>
+      (permission: string, level: 'Read' | 'ReadWrite' = 'Read', worldId?: string): boolean => {
+        const held = state.user?.permissions?.[permission];
+        if (held !== 'Read' && held !== 'ReadWrite') return false;
+        if (level === 'ReadWrite' && held !== 'ReadWrite') return false;
+        if (worldId === undefined) return true;
+        const worlds = state.user?.adminWorldIds?.[permission];
+        return worlds === undefined || worlds === null || worlds.includes(worldId);
+      },
+    /**
+     * Whether the account may lock out `target` (lock, ban, 2FA reset, remove sign-in links, end sessions): an account that
+     * holds admin permissions itself needs `admin.sysadmin`, the same rule the server enforces.
+     */
+    canLockOut(): (target: { id: string; hasAdminPermissions: boolean }) => boolean {
+      return (target) => target.id === this.user?.id || !target.hasAdminPermissions || this.can('admin.sysadmin', 'ReadWrite');
+    },
     isPremium: (state) => state.user?.isPremium ?? false,
   },
   actions: {

@@ -36,7 +36,7 @@ describe('WastedLandsView: Naglfar', () => {
   beforeEach(() => {
     localStorage.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { role: 'player' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: {}, adminWorldIds: {} } as unknown as UserResponse;
     useDocsAdminNotes().setEnabled(false);
   });
 
@@ -75,7 +75,7 @@ describe('WastedLandsView: Naglfar', () => {
   });
 
   it('shows the placement and art notes to an admin with the notes switched on', async () => {
-    useAuthStore().user = { role: 'admin' } as unknown as UserResponse;
+    useAuthStore().user = { permissions: { 'admin.worlds': 'ReadWrite' }, adminWorldIds: { 'admin.worlds': null } } as unknown as UserResponse;
     useDocsAdminNotes().setEnabled(true);
     const wrapper = await mountPage();
 

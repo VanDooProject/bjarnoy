@@ -20,7 +20,6 @@
   "columns": {
     "userName": "Username",
     "displayName": "Display name",
-    "role": "Role",
     "status": "Status",
     "premium": "Premium",
     "renownInWorld": "Renown in {world}",
@@ -29,10 +28,6 @@
     "created": "Created",
     "lastLogin": "Last login",
     "actions": "Actions"
-  },
-  "roles": {
-    "player": "Player",
-    "admin": "Admin"
   },
   "premium": {
     "revoke": "Revoke premium",

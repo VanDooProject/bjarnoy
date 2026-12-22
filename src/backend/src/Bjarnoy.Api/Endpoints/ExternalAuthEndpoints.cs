@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Auth.External;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
@@ -105,6 +106,7 @@ public static class ExternalAuthEndpoints
         ExternalLoginService service,
         JwtTokenService tokens,
         TimeProvider time,
+        AdminPermissionService permissions,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -114,7 +116,7 @@ public static class ExternalAuthEndpoints
         {
             ExternalCompleteOutcome.SignedIn => Results.Ok(new ExternalCompleteResponse(
                 "signedIn",
-                Auth: AuthEndpoints.ToAuthResponse(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time),
+                Auth: await AuthEndpoints.ToAuthResponseAsync(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time, permissions, ct),
                 ReturnUrl: result.ReturnUrl)),
             ExternalCompleteOutcome.NameRequired => Results.Ok(new ExternalCompleteResponse(
                 "nameRequired", Provider: result.Provider, SuggestedUserName: result.SuggestedUserName)),

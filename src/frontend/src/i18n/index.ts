@@ -45,6 +45,8 @@ import enShowcase from './locales/en/showcase.json';
 import deShowcase from './locales/de/showcase.json';
 import enIntro from './locales/en/intro.json';
 import deIntro from './locales/de/intro.json';
+import deAdminLayout from './locales/de/adminLayout.json';
+import deAdminRoles from './locales/de/adminRoles.json';
 import deAdminWorldReview from './locales/de/adminWorldReview.json';
 import deAdminWorlds from './locales/de/adminWorlds.json';
 import enAdminActivityChart from './locales/en/adminActivityChart.json';
@@ -54,6 +56,7 @@ import enAdminPacingBench from './locales/en/adminPacingBench.json';
 import enAdminIslandLab from './locales/en/adminIslandLab.json';
 import enAdminApiKeys from './locales/en/adminApiKeys.json';
 import enAdminLayout from './locales/en/adminLayout.json';
+import enAdminRoles from './locales/en/adminRoles.json';
 import enAdminReports from './locales/en/adminReports.json';
 import enAdminSettlements from './locales/en/adminSettlements.json';
 import enAdminUsers from './locales/en/adminUsers.json';
@@ -124,6 +127,8 @@ export const i18n = createI18n({
       adminApiKeys: enAdminApiKeys,
       adminLayout: enAdminLayout,
       adminReports: enAdminReports,
+      // Roles and groups, and the access part of the users tab (translated: en + de).
+      adminRoles: enAdminRoles,
       adminSettlements: enAdminSettlements,
       adminUsers: enAdminUsers,
       adminWorldReseed: enAdminWorldReseed,
@@ -161,6 +166,8 @@ export const i18n = createI18n({
       intro: deIntro,
       adminWorlds: deAdminWorlds,
       adminWorldReview: deAdminWorldReview,
+      adminLayout: deAdminLayout,
+      adminRoles: deAdminRoles,
     },
   },
   datetimeFormats,

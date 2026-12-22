@@ -1,13 +1,19 @@
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Services;
 
 namespace Bjarnoy.Api.Contracts;
 
+/// <param name="IsSysadmin">The account holds <c>admin.sysadmin</c> in all worlds.</param>
+/// <param name="HasAdminPermissions">The account holds any admin permission (then only a sysadmin may lock it out).</param>
+/// <param name="Roles">Names of the roles the account holds, directly or through a group.</param>
 public sealed record AdminUserResponse(
     Guid Id,
     string UserName,
     string? DisplayName,
-    string Role,
+    bool IsSysadmin,
+    bool HasAdminPermissions,
+    IReadOnlyList<string> Roles,
     string Status,
     string? StatusReason,
     DateTimeOffset? StatusChangedAt,
@@ -18,15 +24,18 @@ public sealed record AdminUserResponse(
     bool TwoFactorEnabled,
     int ExtraQueueSlots)
 {
-    public static AdminUserResponse From(UserEntity user, int settlementCount)
+    public static AdminUserResponse From(UserEntity user, int settlementCount, UserRoleSummary roles)
     {
         ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(roles);
 
         return new AdminUserResponse(
             user.Id,
             user.UserName,
             user.DisplayName,
-            user.Role.ToString().ToLowerInvariant(),
+            roles.IsSysadmin,
+            roles.HasAdminPermissions,
+            roles.Roles,
             user.Status.ToString().ToLowerInvariant(),
             user.StatusReason,
             user.StatusChangedAt,
@@ -54,7 +63,9 @@ public sealed record AdminUserDetailResponse(
     Guid Id,
     string UserName,
     string? DisplayName,
-    string Role,
+    bool IsSysadmin,
+    bool HasAdminPermissions,
+    IReadOnlyList<string> Roles,
     string Status,
     string? StatusReason,
     DateTimeOffset? StatusChangedAt,
@@ -62,16 +73,19 @@ public sealed record AdminUserDetailResponse(
     DateTimeOffset? LastLoginAt,
     IReadOnlyList<AdminUserSettlementSummary> Settlements)
 {
-    public static AdminUserDetailResponse From(UserEntity user, IReadOnlyList<SettlementEntity> settlements)
+    public static AdminUserDetailResponse From(UserEntity user, IReadOnlyList<SettlementEntity> settlements, UserRoleSummary roles)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(settlements);
+        ArgumentNullException.ThrowIfNull(roles);
 
         return new AdminUserDetailResponse(
             user.Id,
             user.UserName,
             user.DisplayName,
-            user.Role.ToString().ToLowerInvariant(),
+            roles.IsSysadmin,
+            roles.HasAdminPermissions,
+            roles.Roles,
             user.Status.ToString().ToLowerInvariant(),
             user.StatusReason,
             user.StatusChangedAt,
@@ -91,7 +105,6 @@ public sealed record AdminUserLookupResponse(
     Guid? UserId,
     string UserName,
     string? DisplayName,
-    string? Role,
     string? Status,
     string Via,
     string? MatchedName,
@@ -106,10 +119,10 @@ public sealed record AdminUserLookupResponse(
         var via = match.Via.ToString().ToLowerInvariant();
         return match.User is { } user
             ? new AdminUserLookupResponse(
-                "user", user.Id, user.UserName, user.DisplayName, user.Role.ToString().ToLowerInvariant(),
+                "user", user.Id, user.UserName, user.DisplayName,
                 user.Status.ToString().ToLowerInvariant(), via, match.MatchedName, match.WorldName, null, null)
             : new AdminUserLookupResponse(
-                "anonymous", null, match.JarlName ?? string.Empty, null, null, null, via, match.MatchedName,
+                "anonymous", null, match.JarlName ?? string.Empty, null, null, via, match.MatchedName,
                 match.WorldName, match.SettlementId, match.SettlementName);
     }
 }
@@ -121,8 +134,7 @@ public sealed record PagedAdminUsersResponse(
     int PageSize);
 
 /// <param name="DisplayName">Omit to leave unchanged.</param>
-/// <param name="Role">Omit to leave unchanged. One of <c>player</c>, <c>admin</c>.</param>
-public sealed record UpdateAdminUserRequest(string? DisplayName = null, string? Role = null);
+public sealed record UpdateAdminUserRequest(string? DisplayName = null);
 
 /// <param name="Status">One of <c>active</c>, <c>locked</c>, <c>banned</c>.</param>
 /// <param name="Reason">Stored on the user for moderators; optional.</param>
@@ -140,3 +152,16 @@ public sealed record AdminWorldRenownEntry(Guid UserId, double Renown);
 
 /// <param name="ExtraQueueSlots">Extra places in the waiting build queue of each settlement the account owns; zero or more.</param>
 public sealed record SetUserExtraQueueSlotsRequest(int ExtraQueueSlots);
+
+/// <summary>One of a user's sign-in links (a Steam or Discord account), as an admin sees it.</summary>
+public sealed record AdminExternalLoginResponse(string Provider, string DisplayName, DateTimeOffset CreatedAt)
+{
+    public static AdminExternalLoginResponse From(UserExternalLoginEntity link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        return new AdminExternalLoginResponse(link.Provider, link.DisplayName, link.LinkedAt);
+    }
+}
+
+/// <param name="HasLoginMethodLeft">False when the account can no longer sign in (no password and no other link left).</param>
+public sealed record AdminUnlinkResponse(bool HasLoginMethodLeft);

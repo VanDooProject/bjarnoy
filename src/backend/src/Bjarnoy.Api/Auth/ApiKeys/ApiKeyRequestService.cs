@@ -736,8 +736,7 @@ public sealed class ApiKeyRequestService(
                         r.AutoRenewUntil,
                         [.. r.ApprovedAdditionalUserIds
                             .Where(users.ContainsKey)
-                            .Select(id => new ApiKeyAccountResponse(
-                                id, users[id].UserName, users[id].Role.ToString().ToLowerInvariant()))],
+                            .Select(id => new ApiKeyAccountResponse(id, users[id].UserName))],
                         r.ApprovedOwnerCanAct,
                         [.. r.ApprovedAnonymousAccounts.Select(a => new ApprovedAnonymousAccountResponse(a.SourceSettlementId, a.Label, a.IsPrimary))])
                     : null)),

@@ -8,7 +8,7 @@ import { useAuthStore } from '../../stores/auth';
 const props = defineProps<{ page: DocsPageEntry }>();
 
 const auth = useAuthStore();
-const neighbours = () => docsNeighbours(props.page.id, auth.isAdmin);
+const neighbours = () => docsNeighbours(props.page.id, auth.hasAdminAccess);
 const related = () => props.page.related.map((r) => ({ ...r, target: docsPageById(r.page) }));
 </script>
 

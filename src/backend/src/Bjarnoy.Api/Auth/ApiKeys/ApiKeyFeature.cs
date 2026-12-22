@@ -5,9 +5,13 @@ namespace Bjarnoy.Api.Auth.ApiKeys;
 /// <summary>One entry of the feature catalogue, as <c>GET /api/v1/api-keys/features</c> lists it.</summary>
 /// <param name="Id">The string id used in JSON and storage.</param>
 /// <param name="WorldScoped">Whether a key with a world allow-list is checked against the world a request touches.</param>
-/// <param name="Admin">Whether the feature opens an admin surface (only a key owned by an admin may carry it).</param>
+/// <param name="Admin">
+/// Whether the feature opens an admin surface. These entries are also the admin permission catalogue: a person holds them
+/// through roles, and a key carries one only up to what its acting account holds.
+/// </param>
 /// <param name="Description">What the feature covers, for the person or agent choosing.</param>
-public sealed record ApiKeyFeatureInfo(string Id, bool WorldScoped, bool Admin, string Description);
+/// <param name="KeyGrantable">False for a permission whose endpoints no key may call (API key and role management).</param>
+public sealed record ApiKeyFeatureInfo(string Id, bool WorldScoped, bool Admin, string Description, bool KeyGrantable = true);
 
 /// <summary>
 /// The catalogue of things an API key can be allowed to do. Each endpoint group is wired to exactly one feature (or to
@@ -30,8 +34,14 @@ public static class ApiKeyFeature
     public const string AdminSettlements = "admin.settlements";
     public const string AdminArmies = "admin.armies";
     public const string AdminUsers = "admin.users";
+    public const string AdminUsersModeration = "admin.users.moderation";
+    public const string AdminUsersEntitlements = "admin.users.entitlements";
+    public const string AdminUsersSecurity = "admin.users.security";
     public const string AdminReports = "admin.reports";
     public const string AdminActivity = "admin.activity";
+    public const string AdminApiKeys = "admin.apikeys";
+    public const string AdminRoles = "admin.roles";
+    public const string AdminSysadmin = "admin.sysadmin";
 
     /// <summary>Every feature, in the order the admin UI shows them.</summary>
     public static IReadOnlyList<ApiKeyFeatureInfo> Catalogue { get; } =
@@ -48,9 +58,15 @@ public static class ApiKeyFeature
         new(AdminWorlds, true, true, "Admin: create, configure, reseed and run-state of worlds."),
         new(AdminSettlements, true, true, "Admin: search settlements, grant resources, edit layouts and garrisons."),
         new(AdminArmies, true, true, "Admin: list and edit armies."),
-        new(AdminUsers, false, true, "Admin: list, edit, lock/ban and grant premium to users."),
+        new(AdminUsers, false, true, "Admin: list, look up and read users, edit their display name."),
+        new(AdminUsersModeration, false, true, "Admin: lock, unlock, ban and unban users."),
+        new(AdminUsersEntitlements, false, true, "Admin: grant premium, extra queue slots and renown."),
+        new(AdminUsersSecurity, false, true, "Admin: reset two-factor, list and remove sign-in links, end all sessions of a user."),
         new(AdminReports, false, true, "Admin: moderation reports (messages and profiles)."),
         new(AdminActivity, false, true, "Admin: user activity summaries and sessions."),
+        new(AdminApiKeys, false, true, "Admin: create, approve, deny and revoke API keys and key requests.", KeyGrantable: false),
+        new(AdminRoles, false, true, "Admin: manage roles, groups and role assignments.", KeyGrantable: false),
+        new(AdminSysadmin, false, true, "Sysadmin: lock, ban, reset two-factor, remove sign-in links and end sessions of accounts that hold admin permissions themselves.", KeyGrantable: false),
     ];
 
     private static readonly Dictionary<string, ApiKeyFeatureInfo> ById =

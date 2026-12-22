@@ -9,7 +9,8 @@
     "economy": "Economy",
     "pacingBench": "Pacing bench",
     "apiKeys": "API keys",
-    "tools": "Tools"
+    "tools": "Tools",
+    "roles": "Roles"
   },
   "noWorlds": "No worlds yet — create one",
   "logout": "Log out"

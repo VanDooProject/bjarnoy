@@ -19,7 +19,7 @@ vi.stubGlobal('window', { location: { assign } });
 vi.mock('../config', () => ({ API_BASE_URL: '/api/v1', DEMO_MODE: false }));
 vi.mock('../i18n', () => ({ setLocale: () => {} }));
 
-const user = { id: 'u1', userName: 'ragnar', role: 'player', preferredLocale: null };
+const user = { id: 'u1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, preferredLocale: null };
 const auth = { user, accessToken: 'access-1', refreshToken: 'refresh-1' };
 
 function json(status: number, body?: unknown): Response {

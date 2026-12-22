@@ -3,13 +3,15 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAdminWorldStore } from './adminWorld';
 import type { AdminWorldResponse } from '../api/types';
+import { useAuthStore } from './auth';
+import { userWithPermissions } from '../test/adminUser';
 import { generationSettings } from '../lib/map/testing/generationFixture';
 
-const { adminListWorlds } = vi.hoisted(() => ({ adminListWorlds: vi.fn() }));
+const { adminListWorlds, listWorlds } = vi.hoisted(() => ({ adminListWorlds: vi.fn(), listWorlds: vi.fn() }));
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
-  return { ...actual, api: { adminListWorlds } };
+  return { ...actual, api: { adminListWorlds, listWorlds } };
 });
 
 const SELECTED_WORLD_KEY = 'bjarnoy.admin.selectedWorldId';
@@ -51,6 +53,7 @@ beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
   vi.clearAllMocks();
+  useAuthStore().user = userWithPermissions({ 'admin.worlds': 'ReadWrite' });
 });
 
 describe('useAdminWorldStore', () => {
@@ -101,6 +104,18 @@ describe('useAdminWorldStore', () => {
 
     expect(store.selectedWorldId).toBeNull();
     expect(localStorage.getItem(SELECTED_WORLD_KEY)).toBeNull();
+  });
+
+  it('lists the public worlds for an account without admin.worlds, such as a settlements-only moderator', async () => {
+    useAuthStore().user = userWithPermissions({ 'admin.settlements': 'Read' });
+    listWorlds.mockResolvedValue([{ id: 'world-7', name: 'Public' }]);
+    const store = useAdminWorldStore();
+
+    await store.loadWorlds();
+
+    expect(adminListWorlds).not.toHaveBeenCalled();
+    expect(store.worlds.map((w) => w.id)).toEqual(['world-7']);
+    expect(store.selectedWorldId).toBe('world-7');
   });
 
   it('persists an explicit selection', () => {

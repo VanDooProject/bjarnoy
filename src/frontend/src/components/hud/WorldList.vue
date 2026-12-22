@@ -117,7 +117,7 @@ async function joinOrReturn(w: JoinableWorldResponse) {
         <span v-if="!isCurrent(w) && !hasRealm(w) && !w.joinable" class="blocked" data-testid="world-picker-blocked">
           {{ blockedLabel(w) }}
         </span>
-        <span v-if="auth.isAdmin && w.hidden" class="admin-note" data-testid="world-picker-hidden">
+        <span v-if="auth.can('admin.worlds', 'Read', w.id) && w.hidden" class="admin-note" data-testid="world-picker-hidden">
           {{ t('worlds.hiddenAdmin') }}
         </span>
       </div>

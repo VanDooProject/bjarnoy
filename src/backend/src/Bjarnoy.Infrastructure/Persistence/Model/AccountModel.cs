@@ -17,7 +17,6 @@ internal static class AccountModel
             user.Property(u => u.Id).ValueGeneratedNever();
             user.Property(u => u.UserName).HasMaxLength(50).IsRequired();
             user.Property(u => u.NormalizedUserName).HasMaxLength(50).IsRequired();
-            user.Property(u => u.Role).HasConversion<int>();
             user.Property(u => u.Status).HasConversion<int>();
             user.Property(u => u.DisplayName).HasMaxLength(100);
             user.Property(u => u.TotpSecretEncrypted).HasMaxLength(500);
@@ -54,7 +53,6 @@ internal static class AccountModel
                     UserName = "Abandoned",
                     NormalizedUserName = "abandoned",
                     PasswordHash = "SYSTEM-ACCOUNT-NO-LOGIN",
-                    Role = UserRole.Player,
                     Status = UserStatus.Active,
                     IsSystem = true,
                     CreatedAt = systemSeededAt,
@@ -65,7 +63,6 @@ internal static class AccountModel
                     UserName = "Barbarians",
                     NormalizedUserName = "barbarians",
                     PasswordHash = "SYSTEM-ACCOUNT-NO-LOGIN",
-                    Role = UserRole.Player,
                     Status = UserStatus.Active,
                     IsSystem = true,
                     CreatedAt = systemSeededAt,
@@ -76,7 +73,6 @@ internal static class AccountModel
                     UserName = "Endboss",
                     NormalizedUserName = "endboss",
                     PasswordHash = "SYSTEM-ACCOUNT-NO-LOGIN",
-                    Role = UserRole.Player,
                     Status = UserStatus.Active,
                     IsSystem = true,
                     CreatedAt = systemSeededAt,
@@ -310,6 +306,8 @@ internal static class AccountModel
             request.HasIndex(r => r.Status);
         });
 
+        ConfigureAdminRoles(modelBuilder);
+
         modelBuilder.Entity<ReportEntity>(report =>
         {
             report.ToTable("reports");
@@ -386,6 +384,97 @@ internal static class AccountModel
 
             // Retention (a later PR) sweeps by age.
             session.HasIndex(s => s.StartedAtUtc);
+        });
+    }
+    /// <summary>Roles, groups, memberships and assignments (docs/tech/admin-permissions.md).</summary>
+    private static void ConfigureAdminRoles(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<RoleEntity>(role =>
+        {
+            role.ToTable("roles");
+            role.HasKey(r => r.Id);
+            role.Property(r => r.Id).ValueGeneratedNever();
+            role.Property(r => r.Name).HasMaxLength(50).IsRequired();
+            role.Property(r => r.Description).HasMaxLength(300);
+            role.Property(r => r.Permissions)
+                .HasMaxLength(1000)
+                .IsRequired()
+                .HasConversion(new ApiKeyFeaturesConverter())
+                .Metadata.SetValueComparer(ApiKeyFeaturesConverter.Comparer);
+            role.HasIndex(r => r.Name).IsUnique();
+
+            var seededAt = DateTimeOffset.UnixEpoch;
+            RoleEntity Seed(Guid id, string name, string description, bool isSystem, params (string Permission, ApiKeyAccess Level)[] grants) => new()
+            {
+                Id = id,
+                Name = name,
+                Description = description,
+                IsSystem = isSystem,
+                Permissions = grants.ToDictionary(g => g.Permission, g => g.Level),
+                CreatedAt = seededAt,
+                UpdatedAt = seededAt,
+            };
+
+            const ApiKeyAccess rw = ApiKeyAccess.ReadWrite;
+            const ApiKeyAccess ro = ApiKeyAccess.Read;
+            role.HasData(
+                Seed(SystemRoleIds.Sysadmin, "Sysadmin", "Every permission, in every world. Locked.", true),
+                Seed(
+                    SystemRoleIds.Admin, "Admin", "Every area except API keys and roles.", false,
+                    ("admin.worlds", rw), ("admin.settlements", rw), ("admin.armies", rw), ("admin.users", rw),
+                    ("admin.users.moderation", rw), ("admin.users.entitlements", rw), ("admin.users.security", rw),
+                    ("admin.reports", rw), ("admin.activity", rw)),
+                Seed(
+                    SystemRoleIds.Moderator, "Moderator", "Looks up users and locks or bans them; reads settlements, armies and activity.", false,
+                    ("admin.users", ro), ("admin.users.moderation", rw), ("admin.settlements", ro), ("admin.armies", ro),
+                    ("admin.activity", ro)),
+                Seed(
+                    SystemRoleIds.ChatModerator, "Chat moderator", "Handles chat and profile reports and locks or bans the users involved.", false,
+                    ("admin.reports", rw), ("admin.users", ro), ("admin.users.moderation", rw)));
+        });
+
+        modelBuilder.Entity<GroupEntity>(group =>
+        {
+            group.ToTable("groups");
+            group.HasKey(g => g.Id);
+            group.Property(g => g.Id).ValueGeneratedNever();
+            group.Property(g => g.Name).HasMaxLength(50).IsRequired();
+            group.Property(g => g.Description).HasMaxLength(300);
+            group.HasIndex(g => g.Name).IsUnique();
+        });
+
+        modelBuilder.Entity<GroupMemberEntity>(member =>
+        {
+            member.ToTable("group_members");
+            member.HasKey(m => new { m.GroupId, m.UserId });
+            member.HasIndex(m => m.UserId);
+            member.HasOne(m => m.Group).WithMany().HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);
+            member.HasOne(m => m.User).WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RoleAssignmentEntity>(assignment =>
+        {
+            assignment.ToTable("role_assignments", t => t.HasCheckConstraint(
+                "CK_role_assignments_one_subject", "(\"UserId\" IS NULL) <> (\"GroupId\" IS NULL)"));
+            assignment.HasKey(a => a.Id);
+            assignment.Property(a => a.Id).ValueGeneratedNever();
+            assignment.Property(a => a.WorldIds)
+                .IsRequired()
+                .HasConversion(new GuidListConverter())
+                .Metadata.SetValueComparer(GuidListConverter.Comparer);
+            assignment.Property(a => a.WorldPatterns)
+                .IsRequired()
+                .HasConversion(new StringListConverter())
+                .Metadata.SetValueComparer(StringListConverter.Comparer);
+
+            assignment.HasIndex(a => a.UserId);
+            assignment.HasIndex(a => a.GroupId);
+            assignment.HasIndex(a => new { a.RoleId, a.UserId }).IsUnique();
+            assignment.HasIndex(a => new { a.RoleId, a.GroupId }).IsUnique();
+
+            assignment.HasOne(a => a.Role).WithMany().HasForeignKey(a => a.RoleId).OnDelete(DeleteBehavior.Cascade);
+            assignment.HasOne(a => a.User).WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Cascade);
+            assignment.HasOne(a => a.Group).WithMany().HasForeignKey(a => a.GroupId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

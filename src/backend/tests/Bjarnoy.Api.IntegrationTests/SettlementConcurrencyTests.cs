@@ -151,9 +151,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         await using (var scope = _baseFactory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var user = await db.Users.SingleAsync(u => u.Id == registered.User.Id, Ct);
-            user.Role = UserRole.Admin;
-            await db.SaveChangesAsync(Ct);
+            await db.GrantSysadminAsync(registered.User.Id, Ct);
         }
 
         var loggedIn = await client.PostJsonAsync(

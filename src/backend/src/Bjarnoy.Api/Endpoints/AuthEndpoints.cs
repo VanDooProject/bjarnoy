@@ -3,6 +3,7 @@ using Asp.Versioning;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -89,6 +90,7 @@ public static class AuthEndpoints
         AuthService authService,
         JwtTokenService tokens,
         TimeProvider time,
+        AdminPermissionService permissions,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -107,7 +109,7 @@ public static class AuthEndpoints
             return Results.Conflict(problem);
         }
 
-        return Results.Ok(ToAuthResponse(result.User!, result.RefreshToken!, tokens, time));
+        return Results.Ok(await ToAuthResponseAsync(result.User!, result.RefreshToken!, tokens, time, permissions, cancellationToken));
     }
 
     private static async Task<IResult> Login(
@@ -116,6 +118,7 @@ public static class AuthEndpoints
         TwoFactorService twoFactor,
         JwtTokenService tokens,
         TimeProvider time,
+        AdminPermissionService permissions,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -132,7 +135,7 @@ public static class AuthEndpoints
         {
             AuthOutcome.InvalidCredentials => InvalidCredentials(),
             AuthOutcome.Banned => Banned(),
-            _ => Results.Ok(ToAuthResponse(result.User!, result.RefreshToken!, tokens, time)),
+            _ => Results.Ok(await ToAuthResponseAsync(result.User!, result.RefreshToken!, tokens, time, permissions, cancellationToken)),
         };
     }
 
@@ -141,6 +144,7 @@ public static class AuthEndpoints
         TwoFactorService twoFactor,
         JwtTokenService tokens,
         TimeProvider time,
+        AdminPermissionService permissions,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -156,7 +160,7 @@ public static class AuthEndpoints
             TwoFactorLoginOutcome.TooManyAttempts =>
                 Results.Json(new AuthErrorResponse("tooManyAttempts"), statusCode: StatusCodes.Status429TooManyRequests),
             TwoFactorLoginOutcome.Banned => Banned(),
-            _ => Results.Ok(ToAuthResponse(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time)),
+            _ => Results.Ok(await ToAuthResponseAsync(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time, permissions, cancellationToken)),
         };
     }
 
@@ -165,6 +169,7 @@ public static class AuthEndpoints
         AuthService authService,
         JwtTokenService tokens,
         TimeProvider time,
+        AdminPermissionService permissions,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -175,7 +180,7 @@ public static class AuthEndpoints
         {
             RefreshOutcome.Invalid => InvalidRefreshToken(),
             RefreshOutcome.Banned => Banned(),
-            _ => Results.Ok(ToAuthResponse(result.User!, result.RefreshToken!, tokens, time)),
+            _ => Results.Ok(await ToAuthResponseAsync(result.User!, result.RefreshToken!, tokens, time, permissions, cancellationToken)),
         };
     }
 
@@ -193,6 +198,7 @@ public static class AuthEndpoints
     private static async Task<IResult> Me(
         ClaimsPrincipal principal,
         AuthService authService,
+        AdminPermissionService permissions,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -205,7 +211,7 @@ public static class AuthEndpoints
         // change (locked/banned) shows up here immediately rather than only
         // once the access token expires.
         var user = await authService.GetByIdAsync(id, cancellationToken);
-        return user is null ? Unauthenticated() : Results.Ok(UserResponse.From(user, time));
+        return user is null ? Unauthenticated() : Results.Ok(UserResponse.From(user, time, await permissions.GetAsync(id, cancellationToken)));
     }
 
     private static IResult Banned() =>
@@ -220,7 +226,15 @@ public static class AuthEndpoints
     private static IResult Unauthenticated() =>
         Results.Json(new AuthErrorResponse("authentication_required"), statusCode: StatusCodes.Status401Unauthorized);
 
-    internal static AuthResponse ToAuthResponse(
-        Bjarnoy.Infrastructure.Entities.UserEntity user, string refreshToken, JwtTokenService tokens, TimeProvider time) =>
-        new(tokens.CreateAccessToken(user), refreshToken, UserResponse.From(user, time));
+    internal static async Task<AuthResponse> ToAuthResponseAsync(
+        Bjarnoy.Infrastructure.Entities.UserEntity user,
+        string refreshToken,
+        JwtTokenService tokens,
+        TimeProvider time,
+        AdminPermissionService permissions,
+        CancellationToken cancellationToken) =>
+        new(
+            tokens.CreateAccessToken(user),
+            refreshToken,
+            UserResponse.From(user, time, await permissions.GetAsync(user.Id, cancellationToken)));
 }

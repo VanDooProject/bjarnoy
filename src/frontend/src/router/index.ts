@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { updateNavigationGuard } from '../lib/appUpdate';
+import { adminTabMeta } from '../lib/adminTabs';
 import { resolveAuthGuard } from './authGuard';
 import { resolveFoundingGuard } from './foundingGuard';
 import { awaitShowcaseManifests, startAtlasManifestLoad } from './atlasGuard';
@@ -239,10 +240,13 @@ export const router = createRouter({
       component: () => import('../views/admin/AdminLayout.vue'),
       meta: { requiresAdmin: true },
       children: [
-        { path: '', redirect: '/admin/worlds' },
+        // Never rendered: `resolveAuthGuard` sends it to the first tab the account may open (a fixed redirect would bounce
+        // an account without that tab, and a redirect function runs before the session is restored on a reload).
+        { path: '', name: 'admin-index', component: { render: () => null } },
         {
           path: 'worlds',
           name: 'admin-worlds',
+          meta: adminTabMeta('worlds'),
           component: () => import('../views/admin/AdminWorldsView.vue'),
         },
         {
@@ -251,11 +255,13 @@ export const router = createRouter({
           // list because the preview wants the whole viewport.
           path: 'worlds/:worldId/reseed',
           name: 'admin-world-reseed',
+          meta: adminTabMeta('worlds'),
           component: () => import('../views/admin/AdminWorldReseedView.vue'),
         },
         {
           path: 'users',
           name: 'admin-users',
+          meta: adminTabMeta('users'),
           component: () => import('../views/admin/AdminUsersView.vue'),
         },
         {
@@ -263,21 +269,32 @@ export const router = createRouter({
           // link an agent hands out is /admin/api-keys?request=<userCode>.
           path: 'api-keys',
           name: 'admin-api-keys',
+          meta: adminTabMeta('api-keys'),
           component: () => import('../views/admin/AdminApiKeysView.vue'),
+        },
+        {
+          // Roles, groups and who holds which role in which worlds (docs/tech/admin-permissions.md).
+          path: 'roles',
+          name: 'admin-roles',
+          meta: adminTabMeta('roles'),
+          component: () => import('../views/admin/AdminRolesView.vue'),
         },
         {
           path: 'settlements',
           name: 'admin-settlements',
+          meta: adminTabMeta('settlements'),
           component: () => import('../views/admin/AdminSettlementsView.vue'),
         },
         {
           path: 'reports',
           name: 'admin-reports',
+          meta: adminTabMeta('reports'),
           component: () => import('../views/admin/AdminReportsView.vue'),
         },
         {
           path: 'activity',
           name: 'admin-activity',
+          meta: adminTabMeta('activity'),
           component: () => import('../views/admin/AdminActivityView.vue'),
         },
         {
@@ -285,12 +302,14 @@ export const router = createRouter({
           // production/payback curves, the unlock ladder and a pacing sim.
           path: 'economy',
           name: 'admin-economy',
+          meta: adminTabMeta('economy'),
           component: () => import('../views/admin/AdminEconomyView.vue'),
         },
         {
           // The knob-driven pacing simulator: milestones and charts per player profile against a pinned reference.
           path: 'pacing-bench',
           name: 'admin-pacing-bench',
+          meta: adminTabMeta('pacing-bench'),
           component: () => import('../views/admin/AdminPacingBenchView.vue'),
         },
         {
@@ -300,6 +319,7 @@ export const router = createRouter({
           // side by side without touching a real world via reseed.
           path: 'island-lab',
           name: 'admin-island-lab',
+          meta: adminTabMeta('island-lab'),
           component: () => import('../views/admin/AdminIslandLabView.vue'),
         },
       ],

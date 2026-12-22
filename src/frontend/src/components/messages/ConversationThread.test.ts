@@ -54,7 +54,7 @@ beforeEach(() => {
   listConversations.mockImplementation(() => Promise.resolve({ items: [...useMessagesStore().items], page: 1, pageSize: 20 }));
   getConversationsUnreadCount.mockResolvedValue({ unread: 0 });
   getConversation.mockResolvedValue(direct());
-  useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+  useAuthStore().user = { id: 'user-1', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
 });
 
 describe('ConversationThread', () => {

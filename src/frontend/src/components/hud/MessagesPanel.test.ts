@@ -58,7 +58,7 @@ describe('MessagesPanel', () => {
     markConversationRead.mockResolvedValue({ markedRead: 1 });
     // The server's list is whatever the store holds: a poll must not make rows disappear.
     listConversations.mockImplementation(() => Promise.resolve({ items: [...useMessagesStore().items], page: 1, pageSize: 20 }));
-    useAuthStore().user = { id: 'me', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'me', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
   });
 
   it('lists only the newest conversations with name, last message and unread pill, and the unread total in the header', () => {

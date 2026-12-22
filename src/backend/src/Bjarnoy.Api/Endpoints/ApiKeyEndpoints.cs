@@ -46,7 +46,7 @@ public static class ApiKeyEndpoints
 
     private static Ok<IReadOnlyList<ApiKeyFeatureResponse>> ListFeatures() =>
         TypedResults.Ok<IReadOnlyList<ApiKeyFeatureResponse>>(
-            [.. ApiKeyFeature.Catalogue.Select(f => new ApiKeyFeatureResponse(f.Id, f.WorldScoped, f.Admin, f.Description))]);
+            [.. ApiKeyFeature.Catalogue.Where(f => f.KeyGrantable).Select(f => new ApiKeyFeatureResponse(f.Id, f.WorldScoped, f.Admin, f.Description))]);
 
     private static async Task<Results<Ok<ApiKeyResponse>, UnauthorizedHttpResult>> GetSelf(
         HttpContext http,

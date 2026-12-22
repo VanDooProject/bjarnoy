@@ -1,9 +1,9 @@
 # API keys
 
 API keys let scripts and agents (e.g. a Claude Code session debugging a world)
-call the API without a browser session. They are a debug tool: only admins
-create keys and approve key requests, on the admin page *API keys*
-(`/admin/api-keys`).
+call the API without a browser session. They are a debug tool: only accounts
+holding the `admin.apikeys` permission (write) create keys and approve key
+requests, on the admin page *API keys* (`/admin/api-keys`).
 
 ## Usage
 
@@ -26,9 +26,12 @@ curl -H "Authorization: Bearer bjk_…" -H "X-Act-As: testplayer2" https://<host
 ```
 
 Every request is evaluated as exactly one account, never as a union: the key's
-features and worlds are narrowed by that account's rights. `admin.*` features
-need an admin **owner**, and the `Admin` role is only granted while acting as an
-admin, so on a mixed key an admin route answers 403 when acting as a player.
+features and worlds are narrowed by that account's rights. An `admin.*` feature
+is only as wide as the **acting account's** admin permissions
+(`docs/tech/admin-permissions.md`): the same permission filter runs for a key
+request, so a key can never do more than its account, and an admin route answers
+403 when the key acts as a player. Creating or approving a key checks the owner
+against each requested admin feature (level and worlds).
 Naming an account the key does not list (or one that does not exist) is a 403;
 a banned acting account is a 401, the key's other accounts keep working. A key
 counts against the active-key cap of every account it can act as. Recreate and
@@ -74,7 +77,7 @@ A key's effective rights are the intersection of:
 |---|---|
 | Owner | banned owner → 401; locked owner → mutating game actions refused (`ActiveUserEndpointFilter`) |
 | Features | per feature `None` / `Read` (GET/HEAD/OPTIONS) / `ReadWrite` (also POST/PUT/PATCH/DELETE); missing → 403 |
-| Admin features | `admin.*` features only on an admin-owned key; the key carries the `Admin` role only if it has one |
+| Admin features | each `admin.*` feature must be held by the owner at the level asked (world-scoped ones in every world the key covers); on every request the acting account's permissions apply again |
 | Worlds | all worlds, or a list; world-scoped features are checked against the world of the request |
 | Rate limit | requests per minute per key → 429 with `Retry-After` |
 | Expiry | mandatory, at most `ApiKeys:MaxLifetime` |
@@ -104,9 +107,16 @@ count as the owner's activity (`UserActivityEndpointFilter` skips them).
 | `admin.worlds` | admin worlds | yes |
 | `admin.settlements` | admin settlements | yes |
 | `admin.armies` | admin armies | yes |
-| `admin.users` | admin users | no |
+| `admin.users` | admin users: list, look up, read, display name | no |
+| `admin.users.moderation` | lock, unlock, ban, unban | no |
+| `admin.users.entitlements` | premium, extra queue slots, renown | no |
+| `admin.users.security` | list sign-in links; (not for keys) 2FA reset, remove a link, end sessions | no |
 | `admin.reports` | admin player reports | no |
 | `admin.activity` | admin activity | no |
+
+`admin.apikeys` (key and key request management) and `admin.roles` (roles, groups,
+assignments) are admin permissions but never key features: their endpoints are
+closed to keys, and a key cannot be given them.
 
 Every endpoint carries exactly one key marker (a feature, *public*, or
 *forbidden*); an endpoint without one is closed to keys, and

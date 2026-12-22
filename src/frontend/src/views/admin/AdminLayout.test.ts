@@ -5,6 +5,8 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminLayout from './AdminLayout.vue';
 import { useAdminWorldStore } from '../../stores/adminWorld';
+import { useAuthStore } from '../../stores/auth';
+import { userWithPermissions } from '../../test/adminUser';
 import type { AdminWorldResponse } from '../../api/types';
 import { createTestI18n } from '../../test/i18n';
 import adminLayout from '../../i18n/locales/en/adminLayout.json';
@@ -19,18 +21,28 @@ import { generationSettings } from '../../lib/map/testing/generationFixture';
 function testRouter() {
   return createRouter({
     history: createMemoryHistory(),
-    routes: ['worlds', 'users', 'settlements', 'reports', 'activity', 'economy', 'pacing-bench', 'api-keys', 'island-lab'].map((tab) => ({
+    routes: ['worlds', 'users', 'settlements', 'reports', 'activity', 'economy', 'pacing-bench', 'api-keys', 'roles', 'island-lab'].map((tab) => ({
       path: `/admin/${tab}`,
       component: { template: '<div />' },
     })),
   });
 }
 
-const { adminListWorlds } = vi.hoisted(() => ({ adminListWorlds: vi.fn() }));
+const ALL_PERMISSIONS = {
+  'admin.worlds': 'ReadWrite',
+  'admin.users': 'ReadWrite',
+  'admin.settlements': 'ReadWrite',
+  'admin.reports': 'ReadWrite',
+  'admin.activity': 'ReadWrite',
+  'admin.apikeys': 'ReadWrite',
+  'admin.roles': 'ReadWrite',
+} as const;
+
+const { adminListWorlds, listWorlds } = vi.hoisted(() => ({ adminListWorlds: vi.fn(), listWorlds: vi.fn() }));
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, api: { adminListWorlds } };
+  return { ...actual, api: { adminListWorlds, listWorlds } };
 });
 
 function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse {
@@ -70,6 +82,7 @@ beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
   vi.clearAllMocks();
+  useAuthStore().user = userWithPermissions(ALL_PERMISSIONS);
 });
 
 async function mountLayout() {
@@ -80,6 +93,30 @@ async function mountLayout() {
 }
 
 describe('AdminLayout', () => {
+  it('shows a tab for every area the account holds, the tools tabs among them', async () => {
+    adminListWorlds.mockResolvedValue([]);
+
+    const wrapper = await mountLayout();
+    await flushPromises();
+
+    expect(wrapper.findAll('.tab').map((t) => t.text())).toEqual([
+      'Worlds', 'Users', 'Settlements', 'Reports', 'Activity', 'Economy', 'Pacing bench', 'API keys', 'Roles', 'Tools',
+    ]);
+  });
+
+  it('shows only the tabs the account may open', async () => {
+    useAuthStore().user = userWithPermissions({ 'admin.users': 'Read', 'admin.reports': 'ReadWrite' });
+    listWorlds.mockResolvedValue([]);
+
+    const wrapper = await mountLayout();
+    await flushPromises();
+
+    const tabs = wrapper.findAll('.tab').map((t) => t.text());
+    expect(tabs).toEqual(['Users', 'Reports', 'Economy', 'Pacing bench', 'Tools']);
+    // Without admin.worlds the worlds list is not requested.
+    expect(adminListWorlds).not.toHaveBeenCalled();
+  });
+
   it('lists worlds in the header selector', async () => {
     adminListWorlds.mockResolvedValue([world({ id: 'world-1', name: 'Midgard' }), world({ id: 'world-2', name: 'Jotunheim' })]);
 

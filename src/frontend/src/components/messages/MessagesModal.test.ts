@@ -55,7 +55,7 @@ beforeEach(() => {
   getConversationMessages.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
   getConversationsUnreadCount.mockResolvedValue({ unread: 2 });
   markConversationRead.mockResolvedValue({ markedRead: 0 });
-  useAuthStore().user = { id: 'me', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+  useAuthStore().user = { id: 'me', userName: 'ragnar', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
 });
 
 describe('MessagesModal on desktop', () => {

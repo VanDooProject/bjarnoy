@@ -128,8 +128,8 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
 export const DOCS_PAGES: DocsPageEntry[] = DOCS_GROUPS.flatMap((g) => g.pages);
 
 /** The groups as a reader sees them: an admin-only page is left out for everyone else, and a group left empty with it. */
-export function visibleDocsGroups(isAdmin: boolean): DocsGroupEntry[] {
-  if (isAdmin) return DOCS_GROUPS;
+export function visibleDocsGroups(hasAdminAccess: boolean): DocsGroupEntry[] {
+  if (hasAdminAccess) return DOCS_GROUPS;
   return DOCS_GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => !p.adminOnly) })).filter((g) => g.pages.length > 0);
 }
 
@@ -147,8 +147,8 @@ export function docsGroupOf(id: DocsPageId): DocsGroupEntry {
 }
 
 /** The neighbours in hub order across groups, among the pages the reader may see; the first page has no previous, the last no next. */
-export function docsNeighbours(id: DocsPageId, isAdmin = false): { previous?: DocsPageEntry; next?: DocsPageEntry } {
-  const pages = visibleDocsGroups(isAdmin).flatMap((g) => g.pages);
+export function docsNeighbours(id: DocsPageId, hasAdminAccess = false): { previous?: DocsPageEntry; next?: DocsPageEntry } {
+  const pages = visibleDocsGroups(hasAdminAccess).flatMap((g) => g.pages);
   const i = pages.findIndex((p) => p.id === id);
   return { previous: pages[i - 1], next: pages[i + 1] };
 }

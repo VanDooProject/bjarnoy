@@ -8,9 +8,6 @@ public enum UserEditOutcome
 {
     Success,
     NotFound,
-
-    /// <summary>The edit would demote the last remaining Admin.</summary>
-    WouldRemoveLastAdmin,
 }
 
 public enum UserStatusChangeOutcome
@@ -223,11 +220,24 @@ public sealed class UserService(GameDbContext dbContext, WorldDbContext worldDb,
         return new UserDetail(user, settlements);
     }
 
+    /// <summary>Ends every session of a user (revokes their refresh tokens); false when there is no such account.</summary>
+    public async Task<bool> RevokeSessionsAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (!await _dbContext.Users.AnyAsync(u => u.Id == id && !u.IsSystem, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        await TwoFactorService.RevokeAllSessionsAsync(_dbContext, id, _timeProvider.GetUtcNow(), cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
     public Task<int> GetSettlementCountAsync(Guid userId, CancellationToken cancellationToken = default) =>
         _worldDb.Settlements.CountAsync(s => s.UserId == userId, cancellationToken);
 
     public async Task<(UserEditOutcome Outcome, UserEntity? User)> UpdateUserAsync(
-        Guid id, string? displayName, UserRole? role, CancellationToken cancellationToken = default)
+        Guid id, string? displayName, CancellationToken cancellationToken = default)
     {
         var user = await _dbContext.Users
             .FirstOrDefaultAsync(u => u.Id == id && !u.IsSystem, cancellationToken)
@@ -238,26 +248,9 @@ public sealed class UserService(GameDbContext dbContext, WorldDbContext worldDb,
             return (UserEditOutcome.NotFound, null);
         }
 
-        if (role is { } newRole && newRole != UserRole.Admin && user.Role == UserRole.Admin)
-        {
-            var otherAdmins = await _dbContext.Users
-                .CountAsync(u => u.Role == UserRole.Admin && u.Id != id, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (otherAdmins == 0)
-            {
-                return (UserEditOutcome.WouldRemoveLastAdmin, null);
-            }
-        }
-
         if (displayName is not null)
         {
             user.DisplayName = displayName;
-        }
-
-        if (role is { } roleToSet)
-        {
-            user.Role = roleToSet;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

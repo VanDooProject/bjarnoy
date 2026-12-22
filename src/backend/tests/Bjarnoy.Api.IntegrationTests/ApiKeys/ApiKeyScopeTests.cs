@@ -78,7 +78,7 @@ public sealed class ApiKeyScopeTests : ApiKeyTestBase
     public async Task Forbidden_endpoints_refuse_even_an_admin_owned_key_with_every_feature()
     {
         var (admin, _, _) = await Harness.CreateAdminAsync();
-        var everything = Bjarnoy.Api.Auth.ApiKeys.ApiKeyFeature.Catalogue
+        var everything = Bjarnoy.Api.Auth.ApiKeys.ApiKeyFeature.Catalogue.Where(f => f.KeyGrantable)
             .ToDictionary(f => f.Id, _ => ApiKeyAccess.ReadWrite);
         var created = await Harness.CreateKeyAsync(admin, everything);
         using var client = Harness.KeyClient(created.Token);

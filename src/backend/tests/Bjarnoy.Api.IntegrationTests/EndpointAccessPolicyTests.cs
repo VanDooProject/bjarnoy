@@ -1,4 +1,6 @@
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.Admin;
+using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -195,26 +197,14 @@ public sealed class EndpointAccessPolicyTests
         return mapped;
     }
 
-    /// <summary>Whether any of <paramref name="endpoint"/>'s <see cref="IAuthorizeData"/> requires the "Admin" policy, by name or by role.</summary>
-    private static bool RequiresAdminPolicy(RouteEndpoint endpoint)
-    {
-        foreach (var authorizeData in endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>())
-        {
-            if (string.Equals(authorizeData.Policy, "Admin", StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            var roles = authorizeData.Roles?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                ?? [];
-            if (roles.Contains("Admin", StringComparer.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    /// <summary>
+    /// Whether <paramref name="endpoint"/> needs a signed-in caller and names an admin permission that is a real
+    /// <c>admin.*</c> catalogue entry (<see cref="AdminPermissionMarker"/>, at endpoint or group level).
+    /// </summary>
+    private static bool RequiresAdminPermission(RouteEndpoint endpoint) =>
+        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0
+        && endpoint.Metadata.GetMetadata<AdminPermissionMarker>() is { } marker
+        && ApiKeyFeature.Find(marker.Permission) is { Admin: true };
 
     [Fact]
     public async Task Every_mapped_endpoint_requires_authorization_or_carries_an_access_marker_or_is_explicitly_allowlisted()
@@ -282,34 +272,29 @@ public sealed class EndpointAccessPolicyTests
     }
 
     /// <summary>
-    /// The product owner's follow-up ask: every admin surface must actually
-    /// sit behind the "Admin" policy, not just behind *some* authorization
-    /// (which the test above already requires but does not itself
-    /// distinguish "Admin" from "any logged-in player"). Deliberately
-    /// one-directional — an endpoint requiring "Admin" without living under
-    /// /api/v1/admin/ (e.g. <c>GET /api/v1/info</c>, admin-only only in
-    /// production builds — see InfoEndpoints.cs/DiagnosticsOptions) is not a
-    /// naming-convention violation this suite polices.
+    /// Every admin surface must sit behind an admin permission (<c>RequireAdminPermission</c>), not just behind *some*
+    /// authorization: a signed-in player without admin rights must not pass. Deliberately one-directional: an endpoint
+    /// gated by a permission without living under /api/v1/admin/ (e.g. <c>GET /api/v1/info</c>, admin-only only in
+    /// production builds, see InfoEndpoints.cs) is not a naming-convention violation this suite polices.
     /// </summary>
     [Fact]
-    public async Task Every_admin_route_requires_the_admin_policy()
+    public async Task Every_admin_route_requires_an_admin_permission()
     {
         var mapped = await MapEndpointsAsync();
 
         var offenders = mapped
             .Where(kv => (kv.Value.RoutePattern.RawText ?? string.Empty)
                 .StartsWith("/api/v1/admin/", StringComparison.Ordinal))
-            .Where(kv => !RequiresAdminPolicy(kv.Value))
+            .Where(kv => !RequiresAdminPermission(kv.Value))
             .Select(kv => kv.Key)
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToList();
 
         Assert.True(
             offenders.Count == 0,
-            "The following /api/v1/admin/ endpoints do not require the \"Admin\" authorization policy "
-                + "(by IAuthorizeData.Policy == \"Admin\" or a Roles list containing Admin), at either "
-                + "endpoint or group level — add .RequireAuthorization(\"Admin\") (see the other Admin* "
-                + "endpoint groups):\n"
+            "The following /api/v1/admin/ endpoints do not require an admin permission (an AdminPermissionMarker with "
+                + "an admin.* id, plus authorization), at either endpoint or group level — add "
+                + ".RequireAdminPermission(ApiKeyFeature.AdminX) (see the other Admin* endpoint groups):\n"
                 + string.Join('\n', offenders));
     }
 

@@ -112,7 +112,7 @@ describe('MapView quick upgrade', () => {
   }
 
   function seedWorld({ premium }: { premium: boolean }) {
-    useAuthStore().user = { id: 'u1', userName: 'p', role: 'player', preferredLocale: null, isPremium: premium } as never;
+    useAuthStore().user = { id: 'u1', userName: 'p', permissions: {}, adminWorldIds: {}, preferredLocale: null, isPremium: premium } as never;
     const world = useWorldStore();
     world.selectedSettlementId = 's1';
     world.hud.buildings = [

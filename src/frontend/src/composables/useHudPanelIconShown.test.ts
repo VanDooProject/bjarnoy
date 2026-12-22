@@ -59,14 +59,14 @@ describe('Reports and Messages icons', () => {
   it('has the Messages icon only for a signed-in player', () => {
     const { icons } = setup();
     expect(icons.messages.value).toBe(false);
-    useAuthStore().user = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u', userName: 'r', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     expect(icons.messages.value).toBe(true);
   });
 
   it('has no Messages icon in the demo, even when signed in', () => {
     config.demo = true;
     const { icons } = setup();
-    useAuthStore().user = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    useAuthStore().user = { id: 'u', userName: 'r', permissions: {}, adminWorldIds: {}, status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     expect(icons.messages.value).toBe(false);
   });
 

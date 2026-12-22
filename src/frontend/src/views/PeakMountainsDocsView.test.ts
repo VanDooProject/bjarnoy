@@ -43,7 +43,8 @@ async function mountPage() {
 }
 
 function asRole(role: 'player' | 'admin', notes: boolean) {
-  useAuthStore().user = { role } as unknown as UserResponse;
+  const permissions = role === 'admin' ? { 'admin.worlds': 'ReadWrite' } : {};
+  useAuthStore().user = { permissions, adminWorldIds: {} } as unknown as UserResponse;
   useDocsAdminNotes().setEnabled(notes);
 }
 
