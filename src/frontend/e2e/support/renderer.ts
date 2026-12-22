@@ -63,10 +63,11 @@ export function whenBuildingArtDrawn(page: Page): Promise<void> {
 }
 
 /**
- * Resolves once the map's DOM labels (the settlement name badge) stand at their final opacity: gone while a ring menu is open, else
- * fully back. The renderer fades them from its render loop when a ring opens or closes (`easeAlpha`), so `document.getAnimations()`
- * does not know about the fade, and it lasts longer on a slow runner. A see-through window over the map shows them: a badge at
- * 99.8 % behind the training window is a different screenshot. At least one frame is waited for first, since a fade only starts with it.
+ * Resolves once the map's label overlay (the settlement name badge) stands at its final opacity: gone while a ring menu or a phone
+ * drawer is open, else fully back. The renderer fades the overlay from its render loop (`easeAlpha`), so `document.getAnimations()`
+ * does not know about the fade, and it lasts longer on a slow runner. A see-through window over the map shows it: a badge at 99.8 %
+ * behind the training window is a different screenshot. At least one frame is waited for first, since a fade only starts with it.
+ * For specs with HUD motion off or reduced: with it on, a badge under the ring also fades on its own, which this does not wait for.
  */
 export function whenMapLabelsSettled(page: Page): Promise<void> {
   return page.evaluate(async () => {

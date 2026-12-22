@@ -31,7 +31,7 @@ are folded into the tokens in `src/frontend/src/style.css`, and stay afterwards.
   one arrives, so an earlier shot catches fallbacks or missing pictures.
 - HUD screens wait for the map's label fade as well as for CSS animations (`settle` in `hud.visual.spec.ts`,
   `whenMapLabelsSettled`). Closing a ring menu fades the settlement badge back in from the render loop, and the badge
-  shows through a window over the map: at 99.7-99.9 % opacity the phone `training-modal` differed by 285 pixels.
+  shows through a window over the map: at 99.7-99.8 % opacity the phone `training-modal` differed by 285 pixels.
 - Water and fog are off (`mapLayers`), HUD motion off. `e2eWaterOptOut.test.ts` allows this for `e2e/visual/` because
   the canvas is never in the shot, and checks every visual spec goes through `expectScreen`.
 
