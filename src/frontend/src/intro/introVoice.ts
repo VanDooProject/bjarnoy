@@ -1,4 +1,5 @@
 import type { BeatId, BeatMeta } from './beats/types';
+import { ClipTrack, type ClipAudio } from './clipTrack';
 import type { IntroLocale } from './introText';
 
 /** Length of each voice clip in ms (ffprobe of `audio/<locale>/<n>-<beat>.mp3`); `introVoice.test.ts` checks them against the files. */
@@ -21,22 +22,34 @@ export function holdMinMs(locale: IntroLocale): number {
   return CLIP_MS[locale].hold + VOICE_TAIL_MS;
 }
 
+/** Length of each piece of music in ms: its beat plus `MUSIC_RING_MS`, except the landfall, which ends with its beat. The hold
+ * has one loop of the scene. `introVoice.test.ts` checks them against the files and the beats. */
+export const MUSIC_MS: Record<IntroLocale, Record<BeatId, number>> = {
+  en: { fire: 8413, prophecy: 8909, sending: 12498, ravens: 10267, hold: 13500, landfall: 6000 },
+  de: { fire: 9066, prophecy: 9693, sending: 14013, ravens: 10973, hold: 13500, landfall: 6000 },
+};
+
+/** A piece of music rings out over the next one for this long. */
+export const MUSIC_RING_MS = 1500;
+
 const BEAT_ORDER: BeatId[] = ['fire', 'prophecy', 'sending', 'ravens', 'hold', 'landfall'];
+
+type Urls = Partial<Record<BeatId, string>>;
 
 // Hashed by Vite: `audio/<locale>/<n>-<beat>.mp3`.
 const files = import.meta.glob<string>('./audio/*/*.mp3', { query: '?url', import: 'default', eager: true });
-const CLIP_URLS: Partial<Record<IntroLocale, Partial<Record<BeatId, string>>>> = {};
+const CLIP_URLS: Partial<Record<IntroLocale, Urls>> = {};
 for (const [path, url] of Object.entries(files)) {
   const m = /\/(en|de)\/\d+-([a-z]+)\.mp3$/.exec(path);
   if (!m) continue;
   (CLIP_URLS[m[1] as IntroLocale] ??= {})[m[2] as BeatId] = url;
 }
 
-/** The part of HTMLAudioElement the voice uses (so tests can inject a fake). */
-export type VoiceAudio = Pick<
-  HTMLAudioElement,
-  'preload' | 'muted' | 'currentTime' | 'readyState' | 'src' | 'play' | 'pause' | 'load' | 'addEventListener' | 'removeEventListener'
->;
+// `music/<locale>/music-<beat>.mp3` for the beats that last as long as their voice clip, `music/music-<beat>.mp3` for the others.
+const musicFiles = import.meta.glob<string>('./music/**/*.mp3', { query: '?url', import: 'default', eager: true });
+const musicUrl = (locale: IntroLocale, beat: BeatId) => musicFiles[`./music/${locale}/music-${beat}.mp3`] ?? musicFiles[`./music/music-${beat}.mp3`];
+
+export type VoiceAudio = ClipAudio;
 
 export type VoiceState = 'playing' | 'paused' | 'stopped';
 
@@ -68,165 +81,86 @@ export interface IntroVoiceOptions {
   createAudioContext?: () => VoiceAudioContext;
 }
 
-interface Clip {
-  audio: VoiceAudio;
-  loadStarted: boolean;
-}
-
-const HAVE_FUTURE_DATA = 3;
+/** The hold's music has two players, so one loop rings out over the start of the next. */
+type MusicKey = BeatId | 'holdAgain';
 
 /**
- * The narration clips of the landing intro. Framework-free. A clip starts with its beat and plays on while the
- * sound is off (muted), so turning the sound on simply unmutes it at the point the beat has reached.
+ * The sound of the landing intro: the narration clips and the music under them. Framework-free. Both start with their
+ * beat and play on while the sound is off (muted), so turning the sound on simply unmutes them at the point the beat
+ * has reached.
  */
 export class IntroVoice {
-  private readonly clips = new Map<BeatId, Clip>();
+  private readonly voice: ClipTrack<BeatId>;
+  private readonly music: ClipTrack<MusicKey>;
   private sound: boolean;
   private current: BeatId | null = null;
   private state: VoiceState = 'stopped';
-  private beatStartedAt = 0;
-  private pausedAt = 0;
-  private cancelWait: (() => void) | null = null;
-  private loadQueue: BeatId[] = [];
+  private holdPlayer: MusicKey = 'hold';
   private disposed = false;
   private volume = 1;
   private audioContext: VoiceAudioContext | null = null;
   private gain: VoiceGain | null = null;
-  private readonly settled = new Set<BeatId>();
   private readonly opts: IntroVoiceOptions;
-  private readonly create: (url: string) => VoiceAudio;
 
   constructor(opts: IntroVoiceOptions) {
     this.opts = opts;
     this.sound = opts.sound;
-    this.create = opts.createAudio ?? ((url) => {
-      const a = new Audio(url);
-      return a;
-    });
+    const create = opts.createAudio ?? ((url: string): VoiceAudio => new Audio(url));
+    const onBlocked = () => this.blocked();
+    let loaded = 0;
+    this.voice = new ClipTrack({ onBlocked, onSettled: () => opts.onLoadProgress?.(++loaded, this.voice.keys.length) });
+    this.music = new ClipTrack({ onBlocked, ringMs: MUSIC_RING_MS });
     for (const beat of BEAT_ORDER) {
       const url = CLIP_URLS[opts.locale]?.[beat];
-      if (!url) continue;
-      const audio = this.create(url);
-      audio.preload = 'none';
-      audio.muted = !this.sound;
-      this.clips.set(beat, { audio, loadStarted: false });
-      this.loadQueue.push(beat);
+      if (url) this.voice.add(beat, create(url), CLIP_MS[opts.locale][beat]);
     }
-    opts.onLoadProgress?.(0, this.clips.size);
-    this.loadNext();
+    for (const beat of BEAT_ORDER) {
+      const url = musicUrl(opts.locale, beat);
+      if (!url) continue;
+      this.music.add(beat, create(url), MUSIC_MS[opts.locale][beat]);
+      if (beat === 'hold') this.music.add('holdAgain', create(url), MUSIC_MS[opts.locale].hold);
+    }
+    this.applyLevel();
+    opts.onLoadProgress?.(0, this.voice.keys.length);
+    // One after another, so they do not compete with each other (and the map tiles); the voice first, since the landfall waits for it.
+    loadInOrder(this.voice, () => loadInOrder(this.music));
   }
 
   get soundOn(): boolean {
     return this.sound;
   }
 
-  /** Loads the clips one after another so they do not compete with each other (and the map tiles). */
-  private loadNext(): void {
-    const beat = this.loadQueue.shift();
-    if (beat === undefined || this.disposed) return;
-    this.startLoad(beat, () => this.loadNext());
-  }
-
-  private startLoad(beat: BeatId, onDone?: () => void): void {
-    const clip = this.clips.get(beat);
-    if (!clip) return onDone?.();
-    if (clip.loadStarted) return onDone?.();
-    clip.loadStarted = true;
-    const { audio } = clip;
-    const done = () => {
-      audio.removeEventListener('canplaythrough', done);
-      audio.removeEventListener('error', done);
-      if (!this.settled.has(beat)) {
-        this.settled.add(beat);
-        this.opts.onLoadProgress?.(this.settled.size, this.clips.size);
-      }
-      onDone?.();
-    };
-    audio.addEventListener('canplaythrough', done);
-    audio.addEventListener('error', done);
-    audio.preload = 'auto';
-    audio.load();
-    if (audio.readyState >= 4) done();
-  }
-
   private emitState(): void {
     this.opts.onStateChange?.(this.current, this.state);
   }
 
-  private seekTo(audio: VoiceAudio, ms: number): void {
-    try {
-      audio.currentTime = ms / 1000;
-    } catch {
-      // not seekable before its metadata is there; it starts at 0 anyway
-    }
-  }
-
-  private halt(): void {
-    this.cancelWait?.();
-    this.cancelWait = null;
-    if (this.current === null) return;
-    const clip = this.clips.get(this.current);
-    if (clip) {
-      clip.audio.pause();
-      this.seekTo(clip.audio, 0);
-    }
-  }
-
-  /** The beat started `offsetMs` ago (after a seek): its clip plays from there, muted while the sound is off. */
+  /** The beat started `offsetMs` ago (after a seek): its clip and its music play from there, muted while the sound is off. */
   enterBeat(beat: BeatId, offsetMs = 0): void {
     if (this.disposed) return;
-    this.halt();
     this.current = beat;
-    this.beatStartedAt = Date.now() - offsetMs;
     this.state = 'playing';
     this.emitState();
-    const clip = this.clips.get(beat);
-    if (!clip) return;
-    const { audio } = clip;
-    if (!this.gain) audio.muted = !this.sound;
-    this.startLoad(beat);
-    if (offsetMs >= CLIP_MS[this.opts.locale][beat]) return; // the clip is over by then
-    if (audio.readyState >= HAVE_FUTURE_DATA) {
-      this.seekTo(audio, offsetMs);
-      this.play(audio);
-      return;
-    }
-    // not loaded yet: join at the point the beat has reached once it is
-    const ready = () => {
-      audio.removeEventListener('canplay', ready);
-      this.cancelWait = null;
-      if (this.current !== beat) return;
-      const elapsed = (this.state === 'paused' ? this.pausedAt : Date.now()) - this.beatStartedAt;
-      if (elapsed >= CLIP_MS[this.opts.locale][beat]) return;
-      try {
-        audio.currentTime = elapsed / 1000;
-      } catch {
-        // see rewind
-      }
-      if (this.state === 'paused') return; // resume() plays it
-      this.play(audio);
-    };
-    audio.addEventListener('canplay', ready);
-    this.cancelWait = () => audio.removeEventListener('canplay', ready);
+    this.voice.enter(beat, offsetMs);
+    this.holdPlayer = 'hold';
+    this.music.enter(beat, offsetMs);
   }
 
-  private play(audio: VoiceAudio): void {
-    const started = audio.play();
-    if (!started) return;
-    started.catch((error: unknown) => {
-      if (this.disposed || !(error instanceof Error) || error.name !== 'NotAllowedError') return;
-      if (!this.sound) return;
-      // sound before any click: carry on muted
-      this.sound = false;
-      this.applyLevel();
-      this.opts.onSoundBlocked?.();
-      if (this.current !== null && this.clips.get(this.current)?.audio === audio && this.state === 'playing') {
-        audio.play()?.catch(() => undefined);
-      }
-    });
+  /** The hold's scene starts its loop again: so does the music. The narration is spoken once. */
+  loopHold(): void {
+    if (this.disposed || this.current !== 'hold') return;
+    this.holdPlayer = this.holdPlayer === 'hold' ? 'holdAgain' : 'hold';
+    this.music.enter(this.holdPlayer);
   }
 
-  /** Sound on/off: the clip is already running in sync, so this only (un)mutes it. */
+  /** The browser only plays sound after a click: carry on muted. */
+  private blocked(): void {
+    if (this.disposed || !this.sound) return;
+    this.sound = false;
+    this.applyLevel();
+    this.opts.onSoundBlocked?.();
+  }
+
+  /** Sound on/off: clip and music are already running in sync, so this only (un)mutes them. */
   setSound(on: boolean): void {
     this.sound = on;
     if (on) this.ensureGain();
@@ -240,14 +174,18 @@ export class IntroVoice {
     this.applyLevel();
   }
 
+  private get audios(): VoiceAudio[] {
+    return [...this.voice.audios, ...this.music.audios];
+  }
+
   private applyLevel(): void {
     if (this.gain) this.gain.gain.value = this.sound ? this.volume : 0;
-    else for (const c of this.clips.values()) c.audio.muted = !this.sound;
+    else for (const audio of this.audios) audio.muted = !this.sound;
   }
 
   /**
-   * The first call happens in a user gesture, which is when an AudioContext may start: every clip is routed through
-   * one gain node from then on (their own `muted` stays off, since a muted element feeds the context silence).
+   * The first call happens in a user gesture, which is when an AudioContext may start: every clip and piece of music is
+   * routed through one gain node from then on (their own `muted` stays off, since a muted element feeds the context silence).
    */
   private ensureGain(): void {
     if (this.disposed) return;
@@ -257,14 +195,14 @@ export class IntroVoice {
         const ctx = create();
         const gain = ctx.createGain();
         gain.connect(ctx.destination);
-        for (const c of this.clips.values()) {
-          ctx.createMediaElementSource(c.audio as never).connect(gain);
-          c.audio.muted = false;
+        for (const audio of this.audios) {
+          ctx.createMediaElementSource(audio as never).connect(gain);
+          audio.muted = false;
         }
         this.audioContext = ctx;
         this.gain = gain;
       } catch {
-        return; // no Web Audio: the clips keep the muted switch and the volume has no effect
+        return; // no Web Audio: the players keep the muted switch and the volume has no effect
       }
     }
     if (this.audioContext?.state === 'suspended') this.audioContext.resume?.()?.catch(() => undefined);
@@ -273,27 +211,23 @@ export class IntroVoice {
   pause(): void {
     if (this.state !== 'playing') return;
     this.state = 'paused';
-    this.pausedAt = Date.now();
-    if (this.current !== null) this.clips.get(this.current)?.audio.pause();
+    this.voice.pause();
+    this.music.pause();
     this.emitState();
   }
 
   resume(): void {
     if (this.state !== 'paused') return;
     this.state = 'playing';
-    this.beatStartedAt += Date.now() - this.pausedAt;
-    if (this.current !== null) {
-      const audio = this.clips.get(this.current)?.audio;
-      // a clip still loading starts by itself once ready
-      const over = Date.now() - this.beatStartedAt >= CLIP_MS[this.opts.locale][this.current];
-      if (audio && !over && audio.readyState >= HAVE_FUTURE_DATA && !this.cancelWait) this.play(audio);
-    }
+    this.voice.resume();
+    this.music.resume();
     this.emitState();
   }
 
-  /** Stops the current clip; the next `enterBeat` plays again. */
+  /** Stops the current clip and the music; the next `enterBeat` plays again. */
   stop(): void {
-    this.halt();
+    this.voice.stop();
+    this.music.stop();
     this.current = null;
     this.state = 'stopped';
     this.emitState();
@@ -303,16 +237,22 @@ export class IntroVoice {
     if (this.disposed) return;
     this.stop();
     this.disposed = true;
-    this.loadQueue = [];
-    for (const c of this.clips.values()) {
-      c.audio.pause();
-      c.audio.src = '';
-    }
-    this.clips.clear();
+    this.voice.dispose();
+    this.music.dispose();
     this.audioContext?.close?.()?.catch(() => undefined);
     this.audioContext = null;
     this.gain = null;
   }
+}
+
+function loadInOrder<K extends string>(track: ClipTrack<K>, onDone?: () => void): void {
+  const queue = track.keys;
+  const next = (): void => {
+    const key = queue.shift();
+    if (key === undefined) onDone?.();
+    else track.load(key, next);
+  };
+  next();
 }
 
 function defaultAudioContext(): VoiceAudioContext {

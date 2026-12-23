@@ -90,7 +90,7 @@ const shownMeta = computed(() => metaOf(shownBeat.value));
 provide(INTRO_BEAT, shownBeat);
 provide(INTRO_BEAT_MS, (id: BeatId) => beats.find((b) => b.id === id)!.durationMs);
 
-// The voice loads its clips now, before the map tiles; each clip starts with its beat (muted while the sound is off).
+// The voice loads its clips now, before the map tiles, and then the music; each starts with its beat (muted while the sound is off).
 const sound = ref(props.soundOn);
 const voiceBeat = ref<BeatId | null>(null);
 const voiceState = ref<VoiceState>('stopped');
@@ -107,11 +107,12 @@ const voice = new IntroVoice({
   },
 });
 let voicedKey: string | null = null;
+let voicedCycle = 0;
 // Set while the playhead is dragged (see the timeline section below).
 const scrubbing = ref(false);
 watch(
-  () => [state.value.phase, state.value.beat, state.value.round, state.value.seq, state.value.paused, scrubbing.value] as const,
-  ([phase, beat, round, seq, paused, scrub]) => {
+  () => [state.value.phase, state.value.beat, state.value.round, state.value.seq, state.value.paused, scrubbing.value, state.value.cycle] as const,
+  ([phase, beat, round, seq, paused, scrub, cycle]) => {
     if (phase === 'done' || phase === 'ended') {
       voice.stop();
       voicedKey = null;
@@ -127,7 +128,8 @@ watch(
     if (key !== voicedKey) {
       voicedKey = key;
       voice.enterBeat(beat, state.value.offsetMs);
-    }
+    } else if (cycle !== voicedCycle) voice.loopHold();
+    voicedCycle = cycle;
     if (paused) voice.pause();
     else voice.resume();
   },

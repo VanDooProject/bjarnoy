@@ -3,9 +3,20 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BEATS } from './beats/registry';
 import type { BeatId } from './beats/types';
-import { beatsFor, CLIP_MS, holdMinMs, IntroVoice, VOICE_TAIL_MS, type VoiceAudio, type VoiceAudioContext } from './introVoice';
+import {
+  beatsFor,
+  CLIP_MS,
+  holdMinMs,
+  IntroVoice,
+  MUSIC_MS,
+  MUSIC_RING_MS,
+  VOICE_TAIL_MS,
+  type VoiceAudio,
+  type VoiceAudioContext,
+} from './introVoice';
 
 const AUDIO_DIR = join(__dirname, 'audio');
+const MUSIC_DIR = join(__dirname, 'music');
 const BEAT_IDS: BeatId[] = ['fire', 'prophecy', 'sending', 'ravens', 'hold', 'landfall'];
 
 /** Duration of an MP3 in ms: walks the frame headers (MPEG-1 Layer III), skipping an ID3v2 tag. */
@@ -54,6 +65,23 @@ describe('voice clip lengths', () => {
   }
 });
 
+describe('music lengths', () => {
+  // a voice clip that gets a new length needs its piece of music made again (scripts/shorts/saga_music.py in 3D_assets)
+  for (const locale of ['en', 'de'] as const) {
+    it(`${locale}: every piece lasts its beat plus the ring, the hold one loop plus the ring, the landfall its beat`, () => {
+      for (const b of beatsFor(locale, BEATS)) {
+        const part = b.role === 'hold' ? b.loopMs! : b.durationMs;
+        expect(MUSIC_MS[locale][b.id], b.id).toBe(part + (b.role === 'exit' ? 0 : MUSIC_RING_MS));
+        const file = join(MUSIC_DIR, b.role === 'intro' ? locale : '', `music-${b.id}.mp3`);
+        // the encoder pads a file by up to three frames of 26 ms
+        const over = mp3DurationMs(file) - MUSIC_MS[locale][b.id];
+        expect(over, file).toBeGreaterThanOrEqual(0);
+        expect(over, file).toBeLessThan(110);
+      }
+    });
+  }
+});
+
 describe('beatsFor / holdMinMs', () => {
   it('intro beats last clip + tail (their own tail where they set one), hold and landfall keep their meta', () => {
     for (const locale of ['en', 'de'] as const) {
@@ -77,7 +105,17 @@ describe('beatsFor / holdMinMs', () => {
 class FakeAudio {
   preload = 'none';
   muted = false;
-  currentTime = 0;
+  volume = 1;
+  ended = false;
+  seeks = 0;
+  private time = 0;
+  get currentTime() {
+    return this.time;
+  }
+  set currentTime(value: number) {
+    this.seeks++;
+    this.time = value;
+  }
   readyState = 0;
   paused = true;
   loaded = false;
@@ -124,6 +162,9 @@ class FakeAudio {
 describe('IntroVoice', () => {
   let made: FakeAudio[];
   const byBeat = (beat: BeatId) => made[BEAT_IDS.indexOf(beat)];
+  // the music's players come after the six voice clips; the hold has two
+  const MUSIC_KEYS = ['fire', 'prophecy', 'sending', 'ravens', 'hold', 'holdAgain', 'landfall'] as const;
+  const music = (key: (typeof MUSIC_KEYS)[number]) => made[BEAT_IDS.length + MUSIC_KEYS.indexOf(key)];
   const make = (sound = false, extra: Partial<ConstructorParameters<typeof IntroVoice>[0]> = {}) =>
     new IntroVoice({
       locale: 'en',
@@ -144,8 +185,8 @@ describe('IntroVoice', () => {
 
   it('loads the clips of its language one after another in beat order, starting at once', () => {
     make();
-    expect(made.map((a) => /\/(\d)-/.exec(a.src)![1])).toEqual(['1', '2', '3', '4', '5', '6']);
-    expect(made.map((a) => a.loaded)).toEqual([true, false, false, false, false, false]);
+    expect(made.slice(0, 6).map((a) => /\/(\d)-/.exec(a.src)![1])).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(made.map((a) => a.loaded)).toEqual(made.map((_, i) => i === 0));
     byBeat('fire').fire('canplaythrough');
     expect(byBeat('prophecy').loaded).toBe(true);
     expect(byBeat('sending').loaded).toBe(false);
@@ -161,6 +202,15 @@ describe('IntroVoice', () => {
     v.enterBeat('fire');
     expect(byBeat('fire').plays).toEqual([0]);
     expect(byBeat('fire').muted).toBe(true);
+  });
+
+  // a seek makes the element buffer again, so the first moments of the clip would be missing
+  it('does not seek a clip that is at its start already', () => {
+    const v = make(true);
+    for (const a of made) a.ready();
+    v.enterBeat('fire');
+    expect(byBeat('fire').seeks).toBe(0);
+    expect(music('fire').seeks).toBe(0);
   });
 
   it('setSound flips muted on the running clip without restarting it', () => {
@@ -306,6 +356,146 @@ describe('IntroVoice', () => {
     expect(byBeat('prophecy').paused).toBe(false);
   });
 
+  describe('music', () => {
+    const ready = () => made.forEach((a) => a.ready());
+    /** The beat runs out and the next one starts. */
+    const playOut = (v: IntroVoice, ms: number, next: () => void) => {
+      vi.advanceTimersByTime(ms);
+      next();
+      return v;
+    };
+    const FIRE_MS = CLIP_MS.en.fire + VOICE_TAIL_MS;
+
+    it('has the pieces of its language, and loads them once the voice has loaded', () => {
+      make();
+      expect(made.slice(6).map((a) => /music\/(.*)\.mp3/.exec(a.src)![1])).toEqual([
+        'en/music-fire',
+        'en/music-prophecy',
+        'en/music-sending',
+        'en/music-ravens',
+        'music-hold',
+        'music-hold',
+        'music-landfall',
+      ]);
+      for (const a of made.slice(0, 6)) {
+        expect(music('fire').loaded).toBe(false);
+        a.fire('canplaythrough');
+      }
+      expect(music('fire').loaded).toBe(true);
+      expect(music('prophecy').loaded).toBe(false);
+    });
+
+    it('starts with its beat, and at the offset of a seek', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('fire');
+      expect(music('fire').plays).toEqual([0]);
+      v.enterBeat('sending', 4000);
+      expect(music('sending').plays).toEqual([4]);
+    });
+
+    it('a piece that has played its beat rings out over the next one', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('fire');
+      playOut(v, FIRE_MS, () => v.enterBeat('prophecy'));
+      expect(byBeat('fire').paused).toBe(true);
+      vi.advanceTimersByTime(MUSIC_RING_MS);
+      expect(music('fire').paused).toBe(false); // ends by itself
+      expect(music('fire').volume).toBe(1);
+      expect(music('prophecy').paused).toBe(false);
+    });
+
+    it('a piece that is cut short fades out, and is back at full volume when it plays again', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('hold');
+      vi.advanceTimersByTime(5000);
+      v.enterBeat('landfall');
+      vi.advanceTimersByTime(200);
+      expect(music('hold').volume).toBeCloseTo(0.5);
+      expect(music('hold').paused).toBe(false);
+      vi.advanceTimersByTime(200);
+      expect(music('hold').paused).toBe(true);
+      v.enterBeat('hold');
+      expect(music('hold').volume).toBe(1);
+      expect(music('hold').paused).toBe(false);
+    });
+
+    it('a seek back into the running beat restarts its piece at once, without the fade catching up with it', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('sending');
+      vi.advanceTimersByTime(3000);
+      v.enterBeat('sending', 1000);
+      vi.advanceTimersByTime(1000);
+      expect(music('sending').plays).toEqual([0, 1]);
+      expect(music('sending').paused).toBe(false);
+      expect(music('sending').volume).toBe(1);
+    });
+
+    it('the hold plays its piece again with every loop, on the other player, and does not repeat the narration', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('hold');
+      playOut(v, 12_000, () => v.loopHold());
+      expect(music('holdAgain').plays).toEqual([0]);
+      expect(music('hold').paused).toBe(false); // ringing out
+      playOut(v, 12_000, () => v.loopHold());
+      expect(music('hold').plays).toEqual([0, 0]);
+      expect(music('holdAgain').paused).toBe(false);
+      expect(byBeat('hold').plays).toEqual([0]);
+    });
+
+    it('pause holds the piece and the one ringing out; resume continues both, but not one that has ended', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('fire');
+      playOut(v, FIRE_MS, () => v.enterBeat('prophecy'));
+      v.pause();
+      expect(music('fire').paused).toBe(true);
+      expect(music('prophecy').paused).toBe(true);
+      v.resume();
+      expect(music('fire').paused).toBe(false);
+      expect(music('prophecy').paused).toBe(false);
+      music('fire').ended = true;
+      v.pause();
+      v.resume();
+      expect(music('fire').paused).toBe(true);
+    });
+
+    it('a seek while paused drops the piece that was ringing out', () => {
+      const v = make(true);
+      ready();
+      v.enterBeat('fire');
+      playOut(v, FIRE_MS, () => v.enterBeat('prophecy'));
+      v.pause();
+      v.enterBeat('ravens', 2000);
+      v.pause();
+      v.resume();
+      expect(music('fire').paused).toBe(true);
+      expect(music('prophecy').paused).toBe(true);
+      expect(music('ravens').paused).toBe(false);
+    });
+
+    it('is muted with the voice, also when the browser blocks sound, and stops with it', async () => {
+      const onSoundBlocked = vi.fn();
+      const v = make(true, { onSoundBlocked });
+      ready();
+      byBeat('fire').rejectWith = 'NotAllowedError';
+      music('fire').rejectWith = 'NotAllowedError';
+      v.enterBeat('fire');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onSoundBlocked).toHaveBeenCalledTimes(1);
+      expect(music('fire').muted).toBe(true);
+      expect(music('fire').paused).toBe(false);
+      v.setSound(true);
+      expect(music('fire').muted).toBe(false);
+      v.stop();
+      expect(music('fire').paused).toBe(true);
+    });
+  });
+
   describe('load progress', () => {
     it('reports 0 of 6 at the start, then one more as each clip finishes loading or fails', () => {
       const seen: string[] = [];
@@ -374,7 +564,7 @@ describe('IntroVoice', () => {
       const v = withContext(false);
       v.setSound(true);
       expect(contexts).toHaveLength(1);
-      expect(contexts[0].sources).toHaveLength(6);
+      expect(contexts[0].sources).toEqual(made);
       expect(contexts[0].gain.connect).toHaveBeenCalledWith(contexts[0].destination);
       expect(made.every((a) => !a.muted)).toBe(true); // a muted element would feed the context silence
       expect(contexts[0].gain.gain.value).toBe(1);
