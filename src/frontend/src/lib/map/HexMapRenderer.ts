@@ -3151,6 +3151,7 @@ export class HexMapRenderer {
     this.realmWashLayer.addChild(this.realmWashFill, this.realmWashFade.container);
     this.borderLayer.addChild(this.borderLines, this.borderFade.container);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
+    this.waterLayer.setIce(activeAssetPack() === 'snow');
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
     // place of its own under the fringe. It is empty in world mode.
@@ -5580,6 +5581,7 @@ export class HexMapRenderer {
     this.familiesRequested = new Set(families.filter((family) => !this.familiesReleased.has(family)));
     this.familiesPending.clear();
     this.lastTerrainPlan = null;
+    this.waterLayer.setIce(activeAssetPack() === 'snow');
     this.rebuildAll();
     this.applyBuildGhosts();
   }

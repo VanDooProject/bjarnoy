@@ -61,7 +61,8 @@ old art and nothing is freed. During step 3 both packs' pages of the view are in
 - 3D_assets: a theme (its README, "Asset packs"), rendered and packed into `atlas-<name>/`.
 - `ASSET_PACKS` in `lib/map/assetPack.ts`.
 - The folder in the globs of `atlasManifests.ts`, `atlasIndex.ts` and `atlas.ts` (a glob has to be a literal).
-- The colours the map draws itself to match the art: the world map's ground (`WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`) and the bog
-  borders (`BOG_EDGE_COLORS` in `bogEdge.ts`).
+- What the map draws itself to match the art: the world map's ground (`WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`), the bog borders
+  (`BOG_EDGE_COLORS` in `bogEdge.ts`) and the sea (`WaterLayer.setIce`: the snow pack's ice along the coast,
+  [`water-shader.md`](../design/water-shader.md) §4.4f).
 - `AssetPack` and `AssetPacks` (the wire names) in the backend's `Bjarnoy.Domain.World`.
 - Its name in `adminWorlds.assetPacks`, English and German. The admin form's date labels say "Snow from/until"; reword them.

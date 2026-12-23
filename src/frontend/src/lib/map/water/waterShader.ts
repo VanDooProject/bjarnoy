@@ -154,6 +154,16 @@ uniform float uFarReach;
 uniform vec3 uTaintShallowColor;
 uniform vec3 uTaintDeepColor;
 uniform vec3 uTaintFoamColor;
+uniform float uIce;
+uniform float uIcePlates;
+uniform vec2 uMaskSize;
+uniform float uIceScale;
+uniform float uIceTile;
+uniform vec2 uIceSheet;
+uniform float uIceReach;
+uniform vec3 uIceSnowColor;
+uniform vec3 uIceColor;
+uniform vec3 uIceSideColor;
 
 // The same value noise fogShader.ts uses (shaderNoise.ts), so the two shaders'
 // fields have the same character. Its lattice is a texture lookup, so \`hash\`
@@ -504,6 +514,78 @@ vec4 maskDebugColor(vec4 m, float dry) {
   return vec4(col, 0.85);
 }
 
+// --- §4.4f coast ice ---------------------------------------------------------
+//
+// The snow pack's sea: a shelf of plates along the shore, split by cracks, that
+// breaks up into floes further out. One Voronoi field is both: a plate is a
+// cell, and how far its middle is from land decides the width of the gap round
+// it and whether it is there at all. Asking for the middle and not for the
+// pixel is what keeps a plate whole: cut off by the pixel's own distance, every
+// floe would end on the same line parallel to the coast.
+
+// Distance from land in tile widths: the signed near channel where it is exact,
+// the far one past it.
+float offshoreOf(vec4 m) {
+  float close = (m.r - 0.5) * uNearSpan * 2.0;
+  return close < uNearSpan * 0.9 ? close : max(close, m.g * uFarReach);
+}
+
+// The world map's ice: one pale band with a soft, uneven edge. Plates would be
+// a few pixels each there and flicker.
+vec4 coastIceBand(vec2 ground, vec4 m) {
+  float reach = uIceSheet.x + uIceSheet.y * noise(ground / uIceTile * 0.9);
+  float a = 0.85 * (1.0 - smoothstep(reach * 0.7, reach + 0.3, offshoreOf(m)));
+  return vec4(mix(uIceColor, uIceSnowColor, a) * a, a);
+}
+
+// The settlement view's plates at this pixel, premultiplied.
+vec4 coastIce(vec2 ground, float t) {
+  vec2 p = ground * uIceScale;
+  vec2 base = floor(p);
+  vec2 near1 = vec2(9.0), near2 = vec2(9.0), id = vec2(0.0);
+  float d1 = 99.0, d2 = 99.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec2 cell = base + vec2(float(dx), float(dy));
+      vec2 to = cell + 0.5 + 0.8 * (vec2(cellHash(cell, 6.0), cellHash(cell, 7.0)) - 0.5) - p;
+      float d = dot(to, to);
+      if (d < d1) {
+        d2 = d1; near2 = near1;
+        d1 = d; near1 = to; id = cell;
+      } else if (d < d2) {
+        d2 = d; near2 = to;
+      }
+    }
+  }
+  vec2 away = normalize(near2 - near1);              // from this plate towards the next one
+  float edge = dot(0.5 * (near1 + near2), away);     // distance to the line between the two
+
+  vec2 toMiddle = near1 / uIceScale * vec2(1.0, uGroundSquash);
+  float offshore = offshoreOf(texture(uWaterMask, vUV + toMiddle / uMaskSize));
+  float sheet = uIceSheet.x + uIceSheet.y * noise(id * 0.23 + 5.0);
+  float loose = smoothstep(sheet, uIceReach, offshore);
+  float own = cellHash(id, 8.0);
+  if (own < loose * sqrt(loose) * 1.05) return vec4(0.0);
+
+  float rock = 0.03 * loose * sin(t * 0.7 + own * 40.0);
+  float gap = 0.028 + loose * (0.10 + 0.16 * cellHash(id, 9.0)) + rock;
+  // A torn outline: straight Voronoi edges read as paving.
+  edge += (noise(p * 5.0) - 0.5) * 0.10;
+  float soft = 0.022;
+  float top = smoothstep(gap - soft, gap + soft, edge);
+  // The plate's thickness: its side shows on the edges that face the viewer.
+  float thick = 0.085 * max(away.y, 0.0) * step(0.02, loose);
+  float side = smoothstep(gap - thick - soft, gap - thick + soft, edge) * (1.0 - top);
+
+  float snow = smoothstep(0.30, 0.62, fbm(p * 1.3 + own * 7.0) + 0.30 * (1.0 - smoothstep(0.0, uIceSheet.x * 2.0, offshore)) + 0.06 * (1.0 - loose));
+  vec3 col = mix(uIceColor, uIceSnowColor, snow) * (0.95 + 0.07 * own);
+  // the wet rim, where the plate is bare
+  col = mix(uIceColor * 0.96, col, smoothstep(gap, gap + 0.09, edge));
+  float crack = (1.0 - loose) * (1.0 - top) * (1.0 - side) * 0.55;
+  float alpha = top + side + crack;
+  return vec4(col * top + uIceSideColor * (side + crack), alpha);
+}
+
 void main() {
   // The mesh's hexes may reach past the baked rect; the mask says nothing out there.
   if (outsideMask(vUV)) discard;
@@ -611,7 +693,8 @@ void main() {
       // art dry mask rather than picking one.
       // Kept faintly rather than switched off: with the taint wash under them
       // a few dim ribbons stop tainted water reading as a flat fill.
-      float quiet = (1.0 - dry) * (1.0 - 0.75 * taint);
+      // Half as bright on a winter sea: full sun on clear shallows is a summer look.
+      float quiet = (1.0 - dry) * (1.0 - 0.75 * taint) * (1.0 - 0.5 * uIce);
 
       // Three layers, dark to light, in that order: the shadows are depth *in*
       // the water, so both light nets draw over them, and the fine net is the
@@ -685,6 +768,8 @@ void main() {
   // field has fully suppressed it, and scale the result by what is left of it
   // in the fade-out ring below.
   float noFoam = sampleNoFoam();
+  // How frozen the sea is here. Tainted water never is: the wasted lands have no winter.
+  float freeze = uIce * (1.0 - smoothstep(0.1, 0.5, taint));
   if (uShorelineFoam > 0.5 && dist < foamReach && noFoam < 0.999) {
     // World-anchored, slowly drifting — the same reasoning as fog's cloud
     // field: anchored to the world rather than the screen, the pattern neither
@@ -756,8 +841,18 @@ void main() {
     // to begin with, so it needs more of a pull to stop reading as clean surf
     // against a dead coast.
     vec3 foamColor = mix(uFoamColor, uTaintFoamColor, taint);
-    float foam = max(inner * uFoamAlpha.x, outer * uFoamAlpha.y) * mix(1.0, 0.55, taint) * (1.0 - noFoam) * (1.0 - dry);
+    float foam = max(inner * uFoamAlpha.x, outer * uFoamAlpha.y) * mix(1.0, 0.55, taint) * (1.0 - noFoam) * (1.0 - dry) * (1.0 - freeze);
     acc = vec4(foamColor * foam, foam) + acc * (1.0 - foam);
+  }
+
+  // --- §4.4f coast ice ------------------------------------------------------
+  // Last, over the ribbons and the foam. Open where the foam is too: round what
+  // the tile art paints in the water, and off a river's mouth. Only near a
+  // coast: past the last floe (and half a plate) there is nothing to work out.
+  if (freeze > 0.0 && water && m.g * uFarReach < uIceReach + 0.5 / (uIceScale * uIceTile)) {
+    vec4 ice = uIcePlates > 0.5 ? coastIce(vGround, uWaveTime) : coastIceBand(vGround, m);
+    ice *= freeze * (1.0 - dry) * (1.0 - noFoam);
+    acc = ice + acc * (1.0 - ice.a);
   }
 
   if (acc.a < 0.004) discard;

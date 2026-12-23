@@ -16,6 +16,7 @@ vi.mock('./textures', async (importOriginal) => ({
 const { HexMapRenderer } = await import('./HexMapRenderer');
 const { WorldModel } = await import('./WorldModel');
 const { buildTileTextures } = await import('./textures');
+const { setActiveAssetPack } = await import('./assetPack');
 
 interface Internals {
   textures: TileTextures;
@@ -25,6 +26,7 @@ interface Internals {
   topAnimState: Map<string, unknown>;
   wastedPackLoading: Promise<void> | null;
   drawnFamilies: Set<string>;
+  waterLayer: { setIce(ice: boolean): void };
   requestDrawnFamilies(): void;
   rebuildAll(): void;
   reloadArt(): Promise<void>;
@@ -74,6 +76,19 @@ describe('HexMapRenderer.reloadArt (the asset pack changed)', () => {
     expect(requestStaticFamilies.mock.calls[0][0]).toEqual(['farm']);
     expect(renderer.rebuilds).toEqual([['newTerrain', 'newBuildings', 'new_wasted']]);
     expect([...renderer.familiesRequested]).toEqual(['farm']);
+  });
+
+  it('freezes the coast with the snow art, not before it, and thaws it with the default art', async () => {
+    const renderer = setup();
+    const setIce = vi.spyOn(renderer.waterLayer, 'setIce');
+    setActiveAssetPack('snow');
+    const done = renderer.reloadArt();
+    expect(setIce).not.toHaveBeenCalled();
+    await done;
+    expect(setIce).toHaveBeenLastCalledWith(true);
+    setActiveAssetPack('default');
+    await renderer.reloadArt();
+    expect(setIce).toHaveBeenLastCalledWith(false);
   });
 
   it('takes every clip of the old pack off the map before its pages are freed', async () => {

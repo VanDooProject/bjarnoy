@@ -268,6 +268,19 @@ const CAUSTIC_BLOB_SOFT = 0.18;
 const CAUSTIC_BLOB_ALPHA = 0.42;
 const CAUSTIC_BLOB_COLOR = 0x0d1728;
 
+/**
+ * Coast ice (§4.4f), the snow asset pack's sea. `PLATE_TILES` is how wide a plate is, `SHEET` how far the closed shelf reaches from
+ * the shore (at least, and how much further at most) and `REACH` where the last floe is, all in tile widths. The world map draws the
+ * shelf as one band: at its zoom a plate would be a few pixels.
+ */
+const ICE_PLATE_TILES = 0.2;
+const ICE_SHEET: [number, number] = [0.16, 0.42];
+const ICE_REACH = 1.3;
+/** Snow on the ice, the bare ice and its side: the first is the snow pack's ground as rendered, the others a step bluer each. */
+const ICE_SNOW_COLOR = 0xd3dbe1;
+const ICE_COLOR = 0xa9c6d6;
+const ICE_SIDE_COLOR = 0x5d8ba6;
+
 let sharedGlProgram: GlProgram | null = null;
 function waterGlProgram(): GlProgram {
   sharedGlProgram ??= new GlProgram({ vertex: WATER_VERTEX, fragment: WATER_FRAGMENT, name: 'water' });
@@ -359,6 +372,9 @@ export class WaterLayer {
     const [taintDeepR, taintDeepG, taintDeepB] = hexToRgb01(TAINT_DEEP_COLOR);
     const [taintFoamR, taintFoamG, taintFoamB] = hexToRgb01(TAINT_FOAM_COLOR);
     const [blobR, blobG, blobB] = hexToRgb01(CAUSTIC_BLOB_COLOR);
+    const [iceSnowR, iceSnowG, iceSnowB] = hexToRgb01(ICE_SNOW_COLOR);
+    const [iceR, iceG, iceB] = hexToRgb01(ICE_COLOR);
+    const [iceSideR, iceSideG, iceSideB] = hexToRgb01(ICE_SIDE_COLOR);
 
     this.uniforms = new UniformGroup({
       uTime: { value: 0, type: 'f32' },
@@ -422,6 +438,18 @@ export class WaterLayer {
       uTaintShallowColor: { value: new Float32Array([taintShallowR, taintShallowG, taintShallowB]), type: 'vec3<f32>' },
       uTaintDeepColor: { value: new Float32Array([taintDeepR, taintDeepG, taintDeepB]), type: 'vec3<f32>' },
       uTaintFoamColor: { value: new Float32Array([taintFoamR, taintFoamG, taintFoamB]), type: 'vec3<f32>' },
+      uIce: { value: 0, type: 'f32' },
+      // The world size of the mask's rect, to look the mask up at a plate's middle.
+      uMaskSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+      uIcePlates: { value: world ? 0 : 1, type: 'f32' },
+      // Plates per world unit.
+      uIceScale: { value: 1 / (ICE_PLATE_TILES * tileWidth), type: 'f32' },
+      uIceTile: { value: tileWidth, type: 'f32' },
+      uIceSheet: { value: new Float32Array(ICE_SHEET), type: 'vec2<f32>' },
+      uIceReach: { value: ICE_REACH, type: 'f32' },
+      uIceSnowColor: { value: new Float32Array([iceSnowR, iceSnowG, iceSnowB]), type: 'vec3<f32>' },
+      uIceColor: { value: new Float32Array([iceR, iceG, iceB]), type: 'vec3<f32>' },
+      uIceSideColor: { value: new Float32Array([iceSideR, iceSideG, iceSideB]), type: 'vec3<f32>' },
     });
 
     this.geometry = new MeshGeometry({
@@ -551,6 +579,9 @@ export class WaterLayer {
 
     this.river.setMask(this.texture!.source, mask.region.rect);
 
+    const { minX, minY, maxX, maxY } = mask.region.rect;
+    this.uniforms.uniforms.uMaskSize = new Float32Array([maxX - minX, maxY - minY]);
+
     // The mesh covers only the hexes the shader can draw on (waterCoverage.ts), not the whole baked rect.
     const hexes = seaAndShoreHexes(mask, this.tileWidth, this.tileHeight);
     const { positions, uvs, indices } = this.meshBuffers.fill(hexes, this.tileWidth, this.tileHeight, mask.region.rect);
@@ -585,6 +616,11 @@ export class WaterLayer {
    */
   setSuppressed(suppressed: boolean): void {
     this.suppressed = suppressed;
+  }
+
+  /** Whether the sea is frozen along the coast: the snow asset pack's look. */
+  setIce(ice: boolean): void {
+    this.uniforms.uniforms.uIce = ice ? 1 : 0;
   }
 
   /** Freezes (or resumes) the water's motion: the layer keeps drawing, its animation clocks just stop. */
@@ -671,6 +707,7 @@ export class WaterLayer {
     u.uFoamInner = world ? FOAM_INNER_WORLD : FOAM_INNER_FRACTION;
     u.uFoamLandReach = world ? FOAM_LAND_REACH_WORLD : FOAM_LAND_REACH;
     u.uFoamAlpha = new Float32Array(world ? FOAM_ALPHA_WORLD : FOAM_ALPHA);
+    u.uIcePlates = world ? 0 : 1;
   }
 
   destroy(): void {
