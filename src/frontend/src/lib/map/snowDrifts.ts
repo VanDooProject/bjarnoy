@@ -133,7 +133,9 @@ void main() {
   float high = max(colour.r, max(colour.g, colour.b));
   // Snow is what is bright and nearly without colour: not water, sand, moss or earth.
   float snow = smoothstep(0.52, 0.72, low) * (1.0 - smoothstep(0.12, 0.24, high - low));
-  if (snow <= 0.0) return;
+  // Sand is what is bright and yellow: more red than green, and much more than blue. Grass has more green than red.
+  float sand = smoothstep(0.66, 0.82, colour.r) * smoothstep(0.03, 0.07, colour.r - colour.g) * smoothstep(0.12, 0.24, colour.r - colour.b);
+  if (snow + sand <= 0.0) return;
 
   vec2 world = (vTextureCoord * uInputSize.xy + uOutputFrame.xy - uView.xy) / uView.z;
   vec2 hex = vec2((world.x / uTile.x - 0.5) / 0.75, world.y / (uTile.y * 0.8660254) - 0.5);
@@ -148,6 +150,7 @@ void main() {
   else if (off.y > off.z) near.y = -near.x - near.z;
   colour *= 1.0 - ${SHELTER_SHADOW} * snow * (1.0 - open) * texture(uOpen, (near.xy + 0.5) / ${OPEN_TEXTURE_SIZE}.0).r;
   snow *= open;
+  sand *= open;
 
   vec2 ground = world / uTile;
   float c = cos(${WIND_RADIANS.toFixed(6)});
@@ -157,6 +160,10 @@ void main() {
   colour = lit > 0.0
     ? mix(colour, uLitColor, snow * min(lit / 0.30, 1.0))
     : colour * mix(vec3(1.0), uShadeColor, snow * min(-lit / 0.42, 1.0));
+  lit = texture(uDrifts, wind * 2.0 / ${DRIFT_SPAN_TILES}.0).r - 0.5;
+  colour = lit > 0.0
+    ? mix(colour, vec3(1.0, 0.955, 0.70), sand * min(lit / 0.30, 1.0))
+    : colour * mix(vec3(1.0), vec3(0.83, 0.75, 0.70), sand * min(-lit / 0.42, 1.0));
   finalColor = vec4(colour * art.a, art.a);
 }
 `;

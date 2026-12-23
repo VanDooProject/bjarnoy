@@ -3646,7 +3646,7 @@ export class HexMapRenderer {
   /** Lays the wind drifts over the settlement view's ground while the snow art is on it, under the camera that ground is shaded with. */
   private updateSnowDrifts(renderer: Renderer): void {
     const container = this.terrainBase.container;
-    const on = this.winter && this.options.mode === 'settlement';
+    const on = !(window as { __noDrifts?: boolean }).__noDrifts && this.options.mode === 'settlement';
     if (on) {
       const { world, viewport } = this;
       const cached = waterDebugFlags.groundCache;
