@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasesIn, animPagesIn, bundledFamiliesIn, familyPagesIn, type AtlasIndex } from './atlasIndex';
+import { aliasesIn, animPagesIn, bundledFamiliesIn, familyPagesIn, mergeAssetPackIndex, type AtlasIndex } from './atlasIndex';
 
 const index: AtlasIndex = {
   version: 1,
@@ -28,6 +28,26 @@ const index: AtlasIndex = {
     },
   },
 };
+
+describe('mergeAssetPackIndex', () => {
+  const alias = (frame: string) => ({ category: 'terrain', frame, family: 'farm', layer: 'base' as const });
+  const base: AtlasIndex = {
+    version: 1,
+    categories: { 'buildings-level1': { families: { farm: { pages: [0] }, tower: { pages: [1] } } }, 'buildings-anim': { families: { farm: { pages: [4] } } } },
+    aliases: { 'buildings-level1': { farm_E_base: alias('a'), farm_W_base: alias('b') }, 'buildings-anim': { farm_E_rest: alias('c') } },
+  };
+
+  it('replaces a category the pack has whole, with its aliases, and keeps the others', () => {
+    const merged = mergeAssetPackIndex(base, {
+      version: 1,
+      categories: { 'buildings-level1': { families: { farm: { pages: [7] } } } },
+      aliases: { 'buildings-level1': { farm_E_base: alias('snowy') } },
+    });
+    expect(merged.categories['buildings-level1'].families).toEqual({ farm: { pages: [7] } });
+    expect(merged.categories['buildings-anim']).toBe(base.categories['buildings-anim']);
+    expect(merged.aliases).toEqual({ 'buildings-level1': { farm_E_base: alias('snowy') }, 'buildings-anim': { farm_E_rest: alias('c') } });
+  });
+});
 
 describe('familyPagesIn', () => {
   it('lists the pages of the requested families in one category, ascending and without duplicates', () => {

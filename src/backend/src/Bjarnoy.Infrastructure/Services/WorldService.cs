@@ -964,6 +964,11 @@ public sealed class WorldService(
         TimeSpan? bifrostLeadTime = null,
         bool hasMidgameAt = false,
         DateTimeOffset? midgameAt = null,
+        AssetPack? assetPack = null,
+        bool hasAssetPackFrom = false,
+        DateTimeOffset? assetPackFrom = null,
+        bool hasAssetPackUntil = false,
+        DateTimeOffset? assetPackUntil = null,
         CancellationToken cancellationToken = default)
     {
         var world = await _dbContext.Worlds
@@ -1033,6 +1038,21 @@ public sealed class WorldService(
         if (renownFollowsSpeed is { } followsSpeed)
         {
             world.RenownFollowsSpeed = followsSpeed;
+        }
+
+        if (assetPack is { } pack)
+        {
+            world.AssetPack = pack;
+        }
+
+        if (hasAssetPackFrom)
+        {
+            world.AssetPackFrom = assetPackFrom;
+        }
+
+        if (hasAssetPackUntil)
+        {
+            world.AssetPackUntil = assetPackUntil;
         }
 
         if (hasEndbossAt)

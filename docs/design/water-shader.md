@@ -1222,6 +1222,27 @@ that the bands cross the channel and are continuous across seams. `riverFlow` of
 - A faint horizontal line at some seams is in the painted art (it shows with the overlay off).
 - Water that no edge's distance field reaches gets no marks.
 
+### 4.4f Coast ice (the snow asset pack) — `uIce`
+
+With the snow pack ([`asset-packs.md`](../tech/asset-packs.md)) the sea is frozen along the coast. The ice is a term of this shader and
+not part of the tile art: it follows the coastline and not the hex, like the foam, and the painted water tiles stay as they are, so the
+dry mask and the water masks serve both packs. `WaterLayer.setIce` switches it, `HexMapRenderer.reloadArt` calls that in the same step as
+it swaps the art.
+
+- **Settlement view: a sheet that breaks up.** Against the shore lies one closed sheet under snow (`uIceSheet`, 0.22 to 0.84 tiles wide by
+  a slow noise). Out to `uIceReach` (1.22 tiles) it breaks into floes, fewer and further apart the further out, with grey new ice between
+  them. All of it is one Voronoi field over ground space (`uIceScale`, cells 0.36 tiles wide): inside the sheet only some of the cell
+  edges show, as cracks that come and go; outside, a cell is one large floe or, by its own random number, a heap of small ones (a second
+  field, 2.7 times finer). Which of these a cell is goes by the mask read at the cell's middle, not at the pixel, or every floe would be
+  cut off along one line parallel to the coast.
+- **What makes it ice and not paving:** the lookup is bent by two noises, so the edges are torn; a floe is lit on the side facing the
+  light and bare on the other, shows its thickness towards the viewer and the part of it under water all round; the snow on it lies in
+  wind streaks, closed by the shore, with blue ice between them further out.
+- **World map: a band.** A floe would be a few pixels there and flicker, so it is one pale band with an uneven edge (`uIcePlates` 0).
+- It is drawn last, over ribbons and foam, and keeps off what the foam keeps off: the art dry mask, river mouths (`uWaterNoFoam`) and
+  tainted water. Where it is frozen there is no foam, and the caustic ribbons are half as bright everywhere.
+- Cost: nine cells of the noise lattice, eighteen where the ice is broken up, and only within `uIceReach` of a coast.
+
 ### 4.4 Uniforms
 
 (The bog lake shader's own uniforms are in §4.4d.)
@@ -1241,6 +1262,11 @@ float uShowRiverFlow               0/1 debug: colour the river by ripple phase (
 float uRiverSpeed, uRiverArc       ripple phase rotation, radians per second; periods the crests lag at the banks (style 0)
 float uRiverAlpha, uRiverScale;  vec3 uRiverColor   overlay opacity; noise cells per world unit; crest colour
 vec3  uTaintShallowColor, uTaintDeepColor, uTaintFoamColor
+float uIce, uIcePlates            0/1: coast ice (§4.4f); as sheet and floes, else as one band
+vec2  uMaskSize                   the mask rect's world size, to look the mask up at a floe's middle
+float uIceScale, uIceTile         large floes per tile width; a tile's width in world units
+vec2  uIceSheet;  float uIceReach   the closed sheet's reach (least, plus at most) and the last floe's, in tile widths
+vec3  uIceSnowColor, uIceColor, uIceSideColor
 float uTime, uWaveTime            base clock; wave clock, scaled by waveSpeed
 float uSeaBody, uMidWaterWaves, uShorelineFoam, uCaustics   0/1
 float uShowMask                   debug: render the mask channels raw

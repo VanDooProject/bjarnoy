@@ -8,6 +8,7 @@
 // the ground.
 import type { AxialCoord } from '../hex/coords';
 import type { Point } from '../hex/geometry';
+import type { AssetPack } from './assetPack';
 import { TILE_ORIENTATIONS, type RiverTile, type Tile } from './types';
 
 /** What a bordered bog edge faces: grass gets moss pushed out over it, forest pushes its own ground into the bog. */
@@ -21,6 +22,18 @@ export const BOG_PEAT = 0x5e4a34;
  * more saturated than the moss, which is why moss pushed out over it reads as the wrong colour.
  */
 export const FOREST_GROUND = 0x52822a;
+
+/** The border's colours: the ground colours of the art it joins, so each asset pack has its own. */
+export interface BogEdgeColors {
+  moss: number;
+  peat: number;
+  forestGround: number;
+}
+export const BOG_EDGE_COLORS: Record<AssetPack, BogEdgeColors> = {
+  default: { moss: BOG_MOSS, peat: BOG_PEAT, forestGround: FOREST_GROUND },
+  // Moss half under snow, and the shaded snow between the trees.
+  snow: { moss: 0xd3d7ce, peat: 0x9d988b, forestGround: 0xc2c9cf },
+};
 /**
  * The peat rim around moss pushed onto grass: half of the stroke shows outside the moss, so 1.5 world units of a
  * half-transparent brown — about as strong as the plain colour step of the forest side.
@@ -186,11 +199,12 @@ export function bogEdgeShapes(
   gap?: readonly [number, number],
   flushStart = false,
   flushEnd = false,
+  colors: BogEdgeColors = BOG_EDGE_COLORS.default,
 ): BogEdgeShape[] {
   const shapes = (from: Point, to: Point, rangeSeed: [number, number, number], startCorner: boolean, endCorner: boolean) =>
     neighbour === 'grass'
-      ? lobeShapes(from, to, outward, rangeSeed, startCorner, endCorner, BOG_MOSS, true)
-      : lobeShapes(from, to, { x: -outward.x, y: -outward.y }, rangeSeed, startCorner, endCorner, FOREST_GROUND, false);
+      ? lobeShapes(from, to, outward, rangeSeed, startCorner, endCorner, colors.moss, colors.peat)
+      : lobeShapes(from, to, { x: -outward.x, y: -outward.y }, rangeSeed, startCorner, endCorner, colors.forestGround);
   if (!gap) return shapes(a, b, seed, !flushStart, !flushEnd);
   const lerp = (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
   // Two banks, each running from its corner to the water.
@@ -202,8 +216,8 @@ export function bogEdgeShapes(
 
 /**
  * Organic tongues of `fill` pushed out along `normal` from one unbroken stretch of edge, so the edge stops being a
- * ruler line. An end at a corner gets a round cap, an end at a river's water tapers to nothing. With `rim`, a peat
- * outline goes with them.
+ * ruler line. An end at a corner gets a round cap, an end at a river's water tapers to nothing. With a `rim`
+ * colour, an outline goes with them.
  */
 function lobeShapes(
   a: Point,
@@ -213,7 +227,7 @@ function lobeShapes(
   startCorner: boolean,
   endCorner: boolean,
   fill: number,
-  rim: boolean,
+  rim?: number,
 ): BogEdgeShape[] {
   const at = (t: number, off: number): Point => ({
     x: a.x + (b.x - a.x) * t + normal.x * off,
@@ -232,17 +246,17 @@ function lobeShapes(
   const capR = reach * CORNER_REACH;
   const corners = [startCorner ? a : null, endCorner ? b : null].filter((p): p is Point => p !== null);
   const caps = corners.map((p) => ({ points: fan(p, capR, normal), fill: { color: fill, alpha: 1 } }));
-  if (!rim) return [...caps, lobe];
+  if (rim === undefined) return [...caps, lobe];
   // The rim is drawn *under* the moss of every edge (`under`): a wide stroke along the outline and a slightly larger
   // cap at each corner, with all the moss on top, so only the outer half shows and it follows the outline of the
   // whole bog instead of each edge's own shape.
   return [
     { under: true, points: outer, stroke: { color: 0x000000, alpha: 0.06, width: 6 } },
-    { under: true, points: outer, stroke: { color: BOG_PEAT, alpha: RIM_ALPHA, width: RIM_WIDTH } },
+    { under: true, points: outer, stroke: { color: rim, alpha: RIM_ALPHA, width: RIM_WIDTH } },
     ...corners.map((p) => ({
       under: true,
       points: fan(p, capR + RIM_WIDTH / 2, normal),
-      fill: { color: BOG_PEAT, alpha: RIM_ALPHA },
+      fill: { color: rim, alpha: RIM_ALPHA },
     })),
     ...caps,
     lobe,

@@ -26,6 +26,7 @@
     "endboss": "Endboss",
     "frozenIsles": "Eisinseln",
     "mountainStyle": "Bergstil",
+    "assetPack": "Landschaft",
     "generationVersion": "Generierungsversion",
     "renownFollowsSpeed": "Ruhm folgt Tempo",
     "hidden": "Ausgeblendet",
@@ -56,6 +57,14 @@
     "singleTile": "Einzelfeld",
     "peak": "Gipfel"
   },
+  "assetPacks": {
+    "default": "Standard",
+    "snow": "Schnee"
+  },
+  "assetPackState": {
+    "from": "{pack} ab {date}",
+    "until": "{pack} bis {date}"
+  },
   "yes": "Ja",
   "no": "Nein",
   "fields": {
@@ -65,6 +74,11 @@
     "closedToNewPlayers": "Für neue Spieler geschlossen",
     "frozenIslesEnabled": "Eisinseln aktiv",
     "mountainStyle": "Bergstil",
+    "assetPack": "Landschaft",
+    "assetPackFrom": "Schnee ab",
+    "assetPackFromHint": "Leer: sofort.",
+    "assetPackUntil": "Schnee bis",
+    "assetPackUntilHint": "Leer: ohne Ende.",
     "renownFollowsSpeed": "Ruhm folgt der Weltgeschwindigkeit",
     "hidden": "Für Spieler ausgeblendet",
     "endbossAt": "Endboss am"

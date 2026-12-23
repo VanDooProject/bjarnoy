@@ -32,6 +32,12 @@
     "auto": "Automatisch",
     "on": "An",
     "off": "Aus",
+    "landscape": "Landschaft",
+    "landscapes": {
+      "world": "Wie in der Welt",
+      "default": "Standard"
+    },
+    "landscapeHint": "Eine Welt kann eine Zeit lang verschneit sein. Mit „Standard“ siehst du immer die gewohnte Landschaft.",
     "device": {
       "label": "Dein Gerät: „Bewegung reduzieren“",
       "on": "AN",

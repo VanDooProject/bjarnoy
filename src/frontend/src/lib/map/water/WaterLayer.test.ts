@@ -568,6 +568,40 @@ describe('WaterLayer', () => {
     expect(layer.mesh.shader!.resources.uWaterTaint).toBe(afterFirstBake);
   });
 
+  describe('coast ice (the snow asset pack)', () => {
+    it('is off until it is asked for, and goes away again', () => {
+      const layer = new WaterLayer('settlement', TILE_W, TILE_H);
+      expect(uniformsOf(layer).uIce).toBe(0);
+      layer.setIce(true);
+      expect(uniformsOf(layer).uIce).toBe(1);
+      layer.setIce(false);
+      expect(uniformsOf(layer).uIce).toBe(0);
+    });
+
+    it('draws floes up close and one band on the world map, across a mode switch too', () => {
+      const layer = new WaterLayer('settlement', TILE_W, TILE_H);
+      expect(uniformsOf(layer).uIcePlates).toBe(1);
+      layer.setMode('world');
+      expect(uniformsOf(layer).uIcePlates).toBe(0);
+      layer.setMode('settlement');
+      expect(uniformsOf(layer).uIcePlates).toBe(1);
+    });
+
+    it('knows the size of the baked rect, to look the mask up at the middle of a floe', () => {
+      const layer = new WaterLayer('settlement', TILE_W, TILE_H);
+      const mask = seaMaskOver(0, 0, 600, 400);
+      layer.setMask(mask);
+      const { minX, minY, maxX, maxY } = mask.region.rect;
+      expect([...(uniformsOf(layer).uMaskSize as Float32Array)]).toEqual([maxX - minX, maxY - minY].map(Math.fround));
+    });
+
+    it('ends its last floe, whose far edge lies past its reach, within the range the mask can express', () => {
+      // Else the shader's distance gate would never close, and the floes be worked out for the whole open sea.
+      const u = uniformsOf(new WaterLayer('settlement', TILE_W, TILE_H));
+      expect((u.uIceReach as number) + 0.7 / (u.uIceScale as number)).toBeLessThan(FOAM_REACH_TILES);
+    });
+  });
+
   // docs/design/zoom-transition.md §4: the zoom-driven mode switch flips the
   // layer's mode in place rather than reconstructing it, so the three
   // uniforms baked at construction (see "draws a crisp rim..." above) must

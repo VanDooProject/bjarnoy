@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminWorldsView from './AdminWorldsView.vue';
 import type { AdminWorldResponse } from '../../api/types';
 import { ApiError } from '../../api/client';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 import { createTestI18n } from '../../test/i18n';
 import adminWorlds from '../../i18n/locales/en/adminWorlds.json';
 import { DEFAULT_GENERATION } from '../../lib/map/worldGenerator';
@@ -43,6 +44,9 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     startsAt: null,
     joinsClosed: false,
     frozenIslesEnabled: false,
+    assetPack: 'default',
+    assetPackFrom: null,
+    assetPackUntil: null,
     mountainStyle: 'singleTile',
     renownFollowsSpeed: false,
     hidden: false,
@@ -399,6 +403,72 @@ describe('AdminWorldsView', () => {
 
     expect(adminUpdateWorldSettings).not.toHaveBeenCalled();
     expect(wrapper.find('.panel .error').exists()).toBe(true);
+  });
+
+  it('shows the snow dates only while Snow is picked, and saves the landscape with them', async () => {
+    const wrapper = await mountView();
+    adminUpdateWorldSettings.mockResolvedValue(world());
+
+    expect(wrapper.find('input#asset-pack-from-world-1').exists()).toBe(false);
+    await wrapper.find('select#asset-pack-world-1').setValue('snow');
+    expect(wrapper.text()).toContain(adminWorlds.fields.assetPackFromHint);
+    await wrapper.find('input#asset-pack-from-world-1').setValue('2026-12-01 00:00');
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).toHaveBeenCalledWith(
+      'world-1',
+      expect.objectContaining({ assetPack: 'snow', assetPackFrom: new Date(2026, 11, 1).toISOString(), assetPackUntil: null }),
+    );
+  });
+
+  it('sends no snow dates for the standard landscape', async () => {
+    const wrapper = await mountView([
+      world({ assetPack: 'snow', assetPackFrom: '2026-12-01T00:00:00Z', assetPackUntil: '2027-01-07T00:00:00Z' }),
+    ]);
+    adminUpdateWorldSettings.mockResolvedValue(world());
+
+    await wrapper.find('select#asset-pack-world-1').setValue('default');
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).toHaveBeenCalledWith(
+      'world-1',
+      expect.objectContaining({ assetPack: 'default', assetPackFrom: null, assetPackUntil: null }),
+    );
+  });
+
+  it('does not save an unreadable snow date', async () => {
+    const wrapper = await mountView([world({ assetPack: 'snow' })]);
+
+    await wrapper.find('input#asset-pack-until-world-1').setValue('soon');
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).not.toHaveBeenCalled();
+    expect(wrapper.find('.panel .error').exists()).toBe(true);
+  });
+
+  it('shows in the world table what landscape each world has now', async () => {
+    const past = '2000-01-01T00:00:00.000Z';
+    const future = '2999-01-01T00:00:00.000Z';
+    const date = (iso: string) => formatDateTime(iso, 'en');
+    const wrapper = await mountView([
+      world({ id: 'w1' }),
+      world({ id: 'w2', assetPack: 'snow' }),
+      world({ id: 'w3', assetPack: 'snow', assetPackFrom: future }),
+      world({ id: 'w4', assetPack: 'snow', assetPackFrom: past, assetPackUntil: future }),
+      world({ id: 'w5', assetPack: 'snow', assetPackUntil: past }),
+    ]);
+
+    const column = wrapper.findAll('thead th').findIndex((th) => th.text() === adminWorlds.columns.assetPack);
+    expect(wrapper.findAll('tbody tr').map((row) => row.findAll('td')[column].text())).toEqual([
+      'Standard',
+      'Snow',
+      `Snow from ${date(future)}`,
+      `Snow until ${date(future)}`,
+      'Standard',
+    ]);
   });
 
   it('edits the world name and the hidden flag alongside the other settings', async () => {

@@ -32,6 +32,12 @@
     "auto": "Auto",
     "on": "On",
     "off": "Off",
+    "landscape": "Landscape",
+    "landscapes": {
+      "world": "As in the world",
+      "default": "Standard"
+    },
+    "landscapeHint": "A world can be set in winter for a while. “Standard” always shows you the usual landscape.",
     "device": {
       "label": "Your device: “Reduce motion”",
       "on": "ON",

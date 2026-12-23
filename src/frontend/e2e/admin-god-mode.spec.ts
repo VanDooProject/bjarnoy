@@ -351,6 +351,9 @@ test.describe('admin god mode', { tag: '@g2' }, () => {
       runStateSince: '2026-01-01T00:00:00Z',
       createdAt: '2026-01-01T00:00:00Z',
       mountainStyle: 'singleTile',
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       generation: { generationVersion: 1 },
     };
 

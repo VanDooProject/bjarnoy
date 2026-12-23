@@ -56,6 +56,7 @@ import {
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
+import { activeAssetPack, type AssetPack } from './assetPack';
 import { animUnit, parseAnimUnit } from './atlas';
 import { attachFramePacing } from './framePacing';
 import { easeAlpha } from './alphaEase';
@@ -84,14 +85,15 @@ import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
-import { LayerCache } from './layerCache';
+import { LayerCache, cacheMargin, coveredWorldRect, viewportWorldRect } from './layerCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
 import { RiverFlowLayer, type RiverFlowEntry } from './water/riverFlowLayer';
 import { createRiverFlowEntrySource } from './water/riverFlowEntries';
 import { waterDebugFlags, waterDebugTuning, waterPerfStats } from './water/waterDebug';
-import type { TerrainLookup, WaterMask } from './water/waterMask';
+import { groundSquash, type TerrainLookup, type WaterMask } from './water/waterMask';
+import { SnowDrifts } from './snowDrifts';
 import { WaterMaskBaker } from './water/waterMaskBaker';
 import { waterMaskCovers, waterMaskRegion, type WaterMaskRegion } from './water/waterMaskLayout';
 import { fogMaskPlacement, type MaskBounds } from './fog/fogMaskLayout';
@@ -141,7 +143,7 @@ import { isWallBuilding } from './ringCatalogue';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
 import type { PeakCoverage } from './peakPieces';
-import { bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
+import { BOG_EDGE_COLORS, bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
 import { transitionForZoom, zoomTransitionTuning } from './zoomTransition';
 import { PinchTracker } from './pinchGesture';
 import { DOUBLE_TAP_MS, DOUBLE_TAP_ZOOM_MS, doubleTapZoomLog, isDoubleTap, type Tap } from './doubleTap';
@@ -252,9 +254,24 @@ const WORLD_WASTED_FILL: Partial<Record<Terrain, number>> = {
   mountain: 0x6b625a,
 };
 
-/** A world-map hex's flat fill: the wasted palette on a revealed wasted island, else the terrain's own. */
-export function worldHexFill(terrain: Terrain, wasted: boolean): number {
-  return (wasted ? WORLD_WASTED_FILL[terrain] : undefined) ?? WORLD_TERRAIN_FILL[terrain];
+/**
+ * The living lands' flat world-map colours in the asset packs that look different from the default (assetPack.ts), picked from their
+ * tile art's top faces like the wasted ones. The wasted lands look the same in every pack.
+ */
+const WORLD_ASSET_PACK_FILL: Record<Exclude<AssetPack, 'default'>, Partial<Record<Terrain, number>>> = {
+  snow: {
+    sand: 0xc9c5b8,
+    grass: 0xdde5ec,
+    forest: 0xa3b2b0,
+    mountain: 0x969fa6,
+    bog: 0xb3b6a4,
+  },
+};
+
+/** A world-map hex's flat fill: the wasted palette on a revealed wasted island, else the terrain's own in the asset pack in use. */
+export function worldHexFill(terrain: Terrain, wasted: boolean, assetPack: AssetPack = 'default'): number {
+  const packFill = assetPack === 'default' ? undefined : WORLD_ASSET_PACK_FILL[assetPack][terrain];
+  return (wasted ? WORLD_WASTED_FILL[terrain] : undefined) ?? packFill ?? WORLD_TERRAIN_FILL[terrain];
 }
 
 // zip 7's own prototype (prototypes/worldmap/Viking Realm.dc.html, sea()
@@ -1276,9 +1293,16 @@ type TerrainPlan = {
   animUnits: Set<string>;
   /** The art families whose static pages the drawn hexes need (`staticFamilyFor`), known before that art is loaded. */
   families: Set<string>;
+  /** The hexes with something standing on their ground: no snow drift runs over them (snowDrifts.ts). */
+  sheltered: AxialCoord[];
   drawn: number;
   culled: number;
 };
+
+/** Whether something stands on the hex: a building or a wall, a camp, trees, a mountain. */
+function standsOnGround(tile: Tile): boolean {
+  return tile.terrain === 'forest' || tile.terrain === 'mountain' || !!tile.buildingType || !!drawnCampOf(tile) || !!endgameDrawTile(tile);
+}
 
 /**
  * Whether two terrain sprite sets draw the same art: same hexes, and per hex the same texture and animation clip (by reference)
@@ -2605,6 +2629,10 @@ export class HexMapRenderer {
   // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
   // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
   private groundCache: LayerCache;
+  /** The snow pack's wind drifts over the ground art (snowDrifts.ts); made when the pack is first drawn. */
+  private snowDrifts: SnowDrifts | null = null;
+  /** Whether the art on the map is the snow pack's (`setWinter`). */
+  private winter = false;
   // The realm wash, the borders, the troop figures' ground pools and the buildings/toppings above the water (the figures among them,
   // troopFigureLayer.ts), shaded into one texture. The clips (6 fps, all on the
   // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
@@ -2920,6 +2948,10 @@ export class HexMapRenderer {
    * triggering while the settlement view is already open) still picks it up.
    */
   private wastedPackLoading: Promise<void> | null = null;
+  /** Bumped by every `reloadArt`: art asked for before it belongs to the asset pack that was in use then and is not merged any more. */
+  private artGeneration = 0;
+  /** Settles when the terrain atlas `mount` asked for is in (or failed); null until mount asks for it. */
+  private terrainReady: Promise<void> | null = null;
   /**
    * Set once the frozen atlas pack's load has been kicked off — same
    * once-per-instance guard as `wastedPackLoading`, see `maybeLoadFrozenPack`.
@@ -2951,7 +2983,7 @@ export class HexMapRenderer {
   private fogMotion = true;
   private drawnAnimUnits = new Set<string>();
   /** What the last settlement `rebuildTerrain` drew: `redrawChangedArt` plans the same hexes again to see whether newly merged art changes any of it. */
-  private lastTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; baseEntries: Map<string, TerrainEntry>; topEntries: Map<string, TerrainEntry> } | null = null;
+  private lastTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; baseEntries: Map<string, TerrainEntry>; topEntries: Map<string, TerrainEntry>; sheltered: AxialCoord[] } | null = null;
   /** The plan `redrawChangedArt` just made, handed to the `rebuildTerrain` of the rebuild it starts so the same hexes are not planned twice. */
   private freshTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; plan: TerrainPlan } | null = null;
   private animUnitsRequested = new Set<string>();
@@ -3131,6 +3163,7 @@ export class HexMapRenderer {
     this.realmWashLayer.addChild(this.realmWashFill, this.realmWashFade.container);
     this.borderLayer.addChild(this.borderLines, this.borderFade.container);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
+    this.setWinter(activeAssetPack() === 'snow');
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
     // place of its own under the fringe. It is empty in world mode.
@@ -3475,6 +3508,7 @@ export class HexMapRenderer {
     // `terrainReady` directly — this is only to avoid a second, unhandled
     // "rejection" warning for the same failure.
     done.catch(() => {});
+    this.terrainReady = terrainReady;
 
     if (this.options.mode === 'settlement') {
       await terrainReady;
@@ -3597,9 +3631,35 @@ export class HexMapRenderer {
     const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
     // Every cache updates, whatever the others return.
     const water = this.waterCache.update(frame);
+    this.updateSnowDrifts(this.app.renderer);
     const ground = this.groundCache.update(frame);
     const top = this.topCache.update(frame);
     return water || ground || top;
+  }
+
+  /** What the snow pack changes besides the art: ice along the coast, wind drifts over the ground. Called in the step that swaps the art. */
+  private setWinter(winter: boolean): void {
+    this.winter = winter;
+    this.waterLayer.setIce(winter);
+  }
+
+  /** Lays the wind drifts over the settlement view's ground while the snow art is on it, under the camera that ground is shaded with. */
+  private updateSnowDrifts(renderer: Renderer): void {
+    const container = this.terrainBase.container;
+    const on = this.winter && this.options.mode === 'settlement';
+    if (on) {
+      const { world, viewport } = this;
+      const cached = waterDebugFlags.groundCache;
+      const margin = cached ? cacheMargin(viewport.width, viewport.height) : 0;
+      const t = { x: world.position.x, y: world.position.y, scale: world.scale.x };
+      this.snowDrifts ??= new SnowDrifts(TILE_W, groundSquash(TILE_W, TILE_H));
+      this.snowDrifts.bake(renderer);
+      if (this.lastTerrainPlan && this.snowDrifts.setSheltered(this.lastTerrainPlan.sheltered)) this.groundCache.invalidate();
+      this.snowDrifts.setView(container, { x: t.x + margin, y: t.y + margin, scale: t.scale }, (cached ? coveredWorldRect : viewportWorldRect)(t, viewport.width, viewport.height));
+    }
+    if (on === !!container.filters?.length) return;
+    container.filters = on ? [this.snowDrifts!.filter] : [];
+    this.groundCache.invalidate();
   }
 
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
@@ -5417,9 +5477,10 @@ export class HexMapRenderer {
     if (this.wastedPackLoading) return;
     if (!this.options.worldModel.isWastedRevealed()) return;
 
+    const generation = this.artGeneration;
     this.wastedPackLoading = loadPackAtlases('wasted')
       .then((wasted) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, wasted);
         this.rebuildAll();
       })
@@ -5491,20 +5552,8 @@ export class HexMapRenderer {
     if (this.animationsEnabled) return;
 
     if (this.animUnitsRequested.size > 0 || this.wastedAnimActive) {
-      this.animUnitsRequested.clear();
-      this.wastedAnimActive = false;
-      this.animGeneration++;
+      this.stopTopAnimations();
       this.textures = { ...this.textures, animTop: {} };
-      // The rebuild below only re-syncs the top sprites it actually redraws
-      // (a deep-fog-only viewport redraws none), so drop every clip's
-      // playback state here: `advanceTopAnimations` must never assign one of
-      // the anim textures about to be unloaded to a sprite again.
-      // A released sprite goes blank until that rebuild hands it its static
-      // texture — never left on a frame that is about to be destroyed.
-      for (const [key, state] of [...this.topAnimState]) {
-        state.sprite.texture = Texture.EMPTY;
-        this.releaseTopAnim(key);
-      }
       // The next rebuildAll (this method's own callers already trigger one)
       // re-syncs every currently-animated sprite back to static via
       // syncTopAnim before this releases the atlas's GPU memory below —
@@ -5514,6 +5563,65 @@ export class HexMapRenderer {
         unloadPackAnimAtlases('wasted');
       });
     }
+  }
+
+  /**
+   * Forgets every clip on the map and every animation request, for the callers that are about to free the clips' textures. The rebuild
+   * that follows only re-syncs the top sprites it actually redraws (a deep-fog-only viewport redraws none), so every clip's playback
+   * state is dropped here: `advanceTopAnimations` must never assign one of those textures to a sprite again. A released sprite goes
+   * blank until that rebuild hands it its static texture — never left on a frame that is about to be destroyed.
+   */
+  private stopTopAnimations() {
+    this.animUnitsRequested.clear();
+    this.wastedAnimActive = false;
+    this.animGeneration++;
+    for (const [key, state] of [...this.topAnimState]) {
+      state.sprite.texture = Texture.EMPTY;
+      this.releaseTopAnim(key);
+    }
+  }
+
+  /**
+   * Draws the map from the asset pack that is active now (assetPack.ts), after a switch. The old art stays on screen until the new
+   * pack's ground, the buildings asked for so far and the parts of the world in view (wasted, frozen, peak) are loaded; then all of it
+   * is swapped in one rebuild. The clips follow as on a first load. Rejects when art fails to load: the map then still shows the old
+   * art, so the caller must not free it. Resolves without drawing when a later call took over or the renderer went away.
+   */
+  async reloadArt(): Promise<void> {
+    // Mount has not asked for art yet: it will ask for the active pack's.
+    if (!this.terrainReady) return;
+    const generation = ++this.artGeneration;
+    // Mount's own first load may still be coming in from the old pack; it writes `this.textures` when it does.
+    await this.terrainReady.catch(() => {});
+    const families = [...this.familiesRequested];
+    const packs = [
+      ...(this.wastedPackLoading ? (['wasted'] as const) : []),
+      ...(this.frozenPackLoading ? (['frozen'] as const) : []),
+      ...(this.peakPackLoading ? (['peak'] as const) : []),
+    ];
+    let buildings: TileTextures | undefined;
+    const [terrain, ...packArt] = await Promise.all([
+      loadTerrainAtlas(),
+      ...packs.map((pack) => loadPackAtlases(pack)),
+      requestStaticFamilies(families, (textures) => {
+        buildings = textures;
+      }),
+    ]);
+    if (this.destroyed || generation !== this.artGeneration) return;
+
+    // Nothing may hold a texture of the old pack after this: the caller frees its pages.
+    this.finishPendingTransitionFades();
+    this.stopTopAnimations();
+    // A family released while its new art was on the way is out of the loader again.
+    const buildingArt = buildings && removeFamiliesFromTextures(buildings, this.familiesReleased);
+    this.textures = [buildingArt, ...packArt].reduce<TileTextures>((all, art) => (art ? mergeTileTextures(all, art) : all), terrain);
+    if (packs.includes('peak')) this.peakPackLoaded = true;
+    this.familiesRequested = new Set(families.filter((family) => !this.familiesReleased.has(family)));
+    this.familiesPending.clear();
+    this.lastTerrainPlan = null;
+    this.setWinter(activeAssetPack() === 'snow');
+    this.rebuildAll();
+    this.applyBuildGhosts();
   }
 
   /**
@@ -5563,10 +5671,11 @@ export class HexMapRenderer {
       this.familiesPending.add(family);
       this.familiesReleased.delete(family);
     }
+    const generation = this.artGeneration;
     return requestStaticFamilies(
       families,
       (partial) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, removeFamiliesFromTextures(partial, this.familiesReleased));
         this.redrawChangedArt();
         // A build ghost whose family just arrived has its art now.
@@ -5575,10 +5684,12 @@ export class HexMapRenderer {
       onPage,
     ).then(
       () => {
+        if (generation !== this.artGeneration) return;
         for (const family of families) this.familiesPending.delete(family);
         if (!this.destroyed && this.textures) this.rebuildAll();
       },
       (err) => {
+        if (generation !== this.artGeneration) return;
         // What was not loaded is asked for again by the next rebuild.
         for (const family of families) {
           this.familiesRequested.delete(family);
@@ -5670,9 +5781,10 @@ export class HexMapRenderer {
     if (this.frozenPackLoading) return;
     if (!this.options.worldModel.isFrozenEnabled()) return;
 
+    const generation = this.artGeneration;
     this.frozenPackLoading = loadPackAtlases('frozen')
       .then((frozen) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, frozen);
         this.rebuildAll();
       })
@@ -5691,9 +5803,10 @@ export class HexMapRenderer {
     if (this.peakPackLoading) return;
     if (this.options.worldModel.getMountainStyle() !== 'peak') return;
 
+    const generation = this.artGeneration;
     this.peakPackLoading = loadPackAtlases('peak')
       .then((peak) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, peak);
         this.peakPackLoaded = true;
         this.rebuildAll();
@@ -6266,6 +6379,7 @@ export class HexMapRenderer {
     const textures = this.textures!;
     const animUnits = new Set<string>();
     const families = new Set<string>();
+    const sheltered: AxialCoord[] = [];
     let drawn = 0;
     let culled = 0;
     const baseEntries = new Map<string, TerrainEntry>();
@@ -6300,6 +6414,7 @@ export class HexMapRenderer {
       const plan = this.terrainArtPlanAt(c, tile, river);
       const base = this.baseArtOf(c, plan);
       baseEntries.set(key, { texture: base.texture, coord: c });
+      if (plan.kind === 'giant' || plan.kind === 'peak' || (plan.kind === 'art' && standsOnGround(tile))) sheltered.push(c);
       if (base.top) {
         topEntries.set(key, { texture: base.top.texture, coord: c });
       } else if (plan.kind === 'giant') {
@@ -6367,7 +6482,7 @@ export class HexMapRenderer {
       if (plan.kind !== 'river') drawn++;
     }
 
-    return { baseEntries, topEntries, animUnits, families, drawn, culled };
+    return { baseEntries, topEntries, animUnits, families, sheltered, drawn, culled };
   }
 
   private rebuildTerrain(coords: AxialCoord[], fogActive: boolean) {
@@ -6380,14 +6495,14 @@ export class HexMapRenderer {
 
     const { worldModel } = this.options;
     const fresh = this.freshTerrainPlan;
-    const { baseEntries, topEntries, animUnits, families, drawn, culled } =
+    const { baseEntries, topEntries, animUnits, families, sheltered, drawn, culled } =
       fresh && fresh.fogActive === fogActive && sameCoords(fresh.coords, coords) ? fresh.plan : this.planTerrainEntries(coords, fogActive);
     this.drawnAnimUnits.clear();
     for (const unit of animUnits) this.drawnAnimUnits.add(unit);
     this.drawnFamilies = families;
     fogPerfStats.terrainDrawnCount = drawn;
     fogPerfStats.terrainCulledCount = culled;
-    this.lastTerrainPlan = { coords, fogActive, baseEntries, topEntries };
+    this.lastTerrainPlan = { coords, fogActive, baseEntries, topEntries, sheltered };
 
     this.syncSpriteLayer(this.terrainBase, baseEntries);
     this.syncSpriteLayer(this.terrainTop, topEntries);
@@ -6480,7 +6595,7 @@ export class HexMapRenderer {
 
       const grid = isoGridPosition(c, TILE_W, TILE_H);
       const flat = inflated.flatMap((p) => [grid.x + p.x, grid.y + p.y]);
-      this.terrainFlat.poly(flat).fill({ color: worldHexFill(terrain, worldModel.isWastedLandAt(c.q, c.r)) });
+      this.terrainFlat.poly(flat).fill({ color: worldHexFill(terrain, worldModel.isWastedLandAt(c.q, c.r), activeAssetPack()) });
       // A giant's footprint gets outlined once all fills are down (few hexes, so the Tile lookup for its family is cheap).
       const anchor = worldModel.giantAnchorAt(c);
       const family = anchor ? (worldModel.getTile(c.q, c.r).giant?.family as GiantFamily | undefined) : undefined;
@@ -7070,8 +7185,9 @@ export class HexMapRenderer {
       return;
     }
     // The geometry depends on nothing but the hex and its neighbours (bog, giant, river), so it is built once per hex
-    // and only thrown away when one of those changes (or the cache has grown past a few screens of bog).
-    const cacheKey = `${worldModel.riverRevision}|${worldModel.overlayRevision}`;
+    // and only thrown away when one of those or the asset pack changes (or the cache has grown past a few screens of bog).
+    const assetPack = activeAssetPack();
+    const cacheKey = `${worldModel.riverRevision}|${worldModel.overlayRevision}|${assetPack}`;
     if (cacheKey !== this.bogEdgeCacheKey || this.bogEdgeCache.size > 4000) {
       this.clearBogEdgeCache();
       this.bogEdgeCacheKey = cacheKey;
@@ -7107,6 +7223,7 @@ export class HexMapRenderer {
             gap,
             flushStart,
             flushEnd,
+            BOG_EDGE_COLORS[assetPack],
           );
           for (const shape of shapes) (shape.under ? under : over).push(shape);
         }
@@ -8949,6 +9066,8 @@ export class HexMapRenderer {
     this.fogField.destroy();
     this.waterCache.destroy();
     this.groundCache.destroy();
+    this.terrainBase.container.filters = [];
+    this.snowDrifts?.destroy();
     this.topCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();

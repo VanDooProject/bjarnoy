@@ -1328,6 +1328,15 @@ describe('world-map wasted lands', () => {
     expect(new Set(fills).size).toBe(4);
   });
 
+  it('looks the same in the snow pack, while every living ground changes', () => {
+    for (const terrain of ['grass', 'forest', 'sand', 'mountain', 'bog'] as const) {
+      expect(worldHexFill(terrain, false, 'snow')).not.toBe(worldHexFill(terrain, false));
+    }
+    for (const terrain of ['grass', 'forest', 'sand', 'mountain'] as const) {
+      expect(worldHexFill(terrain, true, 'snow')).toBe(worldHexFill(terrain, true));
+    }
+  });
+
   it('draws a lava stream in another colour than a river', () => {
     expect(worldRiverColor({ wasted: true })).not.toBe(worldRiverColor({ wasted: false }));
     expect(worldRiverColor({})).toBe(worldRiverColor({ wasted: false }));

@@ -1285,6 +1285,27 @@ What loads when:
   family, so this is exact), and the animation pages no remaining unit needs are destroyed with them.
 - **Not changed.** The docs pages and the showcase read art through the manifests and CSS images, not through these loaders.
 
+## Snow pack: drifts and coast ice (measured 2026-12-23)
+
+Software rasteriser (SwiftShader, headless Chromium), demo settlement at 1440 x 900 and DPR 1, zoom 0.38, the median of nine shades
+of one cached layer, each read back. These are upper bounds to compare with each other, not frame times of a real GPU.
+
+| | without | with |
+| --- | ---: | ---: |
+| Shade of the ground layer, wind drifts (`snowDrifts.ts`) | 111 ms | 205 ms |
+| Shade of the water layer, coast ice before (even plates) | 434 ms | 446 ms |
+| Shade of the water layer, coast ice now (sheet and floes) | 412 ms | 456 ms |
+
+- The drifts cost a second pass over the ground layer. It runs when that layer is shaded again (a pan past the margin, a zoom step), not
+  on the frames between, and only with the snow pack.
+- Their texture is worked out once per map view: 1.05 s here, for 1536 x 1536 pixels of 30 noise reads each. At 2048 x 2048 it was 2.2 s.
+- Fading the drifts out towards hexes with something on them, and carrying their shadow on, costs two more texture reads a pixel: 196 ms a
+  shade against 200 ms before, which is within the noise. The texture behind it is 64 KB and is uploaded only when the list of those
+  hexes changed.
+- The ice costs about 10 % of a water shade in a view with a long coast. The water layer is shaded on every water step, so this is
+  the part to look at first on a slow phone. Neither was measured on a real GPU.
+- Memory: the drift texture is 2.3 MB (one channel), and the filter needs one more target of the ground layer's size while it shades.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,

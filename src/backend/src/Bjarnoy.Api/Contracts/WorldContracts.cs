@@ -39,6 +39,9 @@ public sealed record WorldResponse(
     bool EndbossTriggered,
     bool FrozenIslesEnabled,
     string MountainStyle,
+    string AssetPack,
+    DateTimeOffset? AssetPackFrom,
+    DateTimeOffset? AssetPackUntil,
     double SpeedFactor,
     WorldGenerationResponse Generation,
     WorldMovementResponse Movement)
@@ -64,6 +67,9 @@ public sealed record WorldResponse(
             world.EndbossTriggeredAt is not null,
             world.FrozenIslesEnabled,
             world.MountainStyle.ToWireName(),
+            world.AssetPack.ToWireName(),
+            world.AssetPackFrom,
+            world.AssetPackUntil,
             world.SpeedFactor,
             WorldGenerationResponse.From(world.ToGenerationOptions()),
             WorldMovementResponse.Current);

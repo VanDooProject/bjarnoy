@@ -203,10 +203,10 @@ export interface AtlasManifest {
 // per tile/orientation/level, and the page count isn't fixed (rectpack
 // decides it), so discovering pages by filename is simpler than importing
 // each one by a name that can change as the art set grows.
-const ATLAS_WEBP = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.webp', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
+const ATLAS_WEBP = import.meta.glob(
+  ['../../../vendor/bg_assets_hextile/atlas/*.webp', '../../../vendor/bg_assets_hextile/atlas-snow/*.webp'],
+  { eager: true, import: 'default' },
+) as Record<string, string>;
 
 /**
  * The "family packs" a category can additionally ship as — `<pack>-<category>`
@@ -231,7 +231,7 @@ export interface AtlasPageIndex {
   webp: Record<string, string>;
 }
 
-/** `json` is the live manifest store: it only holds the manifests fetched so far. */
+/** `json` is the live manifest store: it only holds the manifests fetched so far, of the active asset pack (assetPack.ts). */
 const REAL_INDEX: AtlasPageIndex = { json: MANIFESTS, webp: ATLAS_WEBP };
 
 /**
@@ -877,15 +877,19 @@ export async function loadAtlasPages(category: string, pages: readonly number[])
  */
 export async function unloadAtlasPages(category: string, pages: readonly number[]): Promise<void> {
   const wanted = new Set(pages);
-  const loaded = pagesFor(category).filter((p) => wanted.has(p.page) && pageCache.has(p.webpUrl));
+  await unloadPages(pagesFor(category).filter((p) => wanted.has(p.page)).map((p) => p.webpUrl));
+}
+
+/** Frees the decoded GPU textures of the pages at `urls` that are loaded (waiting for one still loading) and forgets them. Never throws. */
+async function unloadPages(urls: readonly string[]): Promise<void> {
+  const loaded = urls.filter((url) => pageCache.has(url));
   if (loaded.length === 0) return;
-  await Promise.allSettled(loaded.map((p) => pageCache.get(p.webpUrl)));
-  const urls = loaded.map((p) => p.webpUrl);
-  for (const url of urls) pageCache.delete(url);
+  await Promise.allSettled(loaded.map((url) => pageCache.get(url)));
+  for (const url of loaded) pageCache.delete(url);
   try {
-    await Assets.unload(urls);
+    await Assets.unload(loaded);
   } catch (err) {
-    console.warn(`atlas.ts: failed to unload pages of atlas category "${category}"`, err);
+    console.warn('atlas.ts: failed to unload atlas pages', err);
   }
 }
 
@@ -947,16 +951,28 @@ export async function unloadAtlasCategory(category: string): Promise<void> {
   }
 
   // Only what is actually loaded: a category loaded page by page (`loadAtlasPages`) holds just some of its pages.
-  const loaded = pagesFor(category).filter((p) => pageCache.has(p.webpUrl));
-  if (loaded.length === 0) return;
-  await Promise.allSettled(loaded.map((p) => pageCache.get(p.webpUrl)));
-  const urls = loaded.map((p) => p.webpUrl);
-  for (const url of urls) pageCache.delete(url);
-  try {
-    await Assets.unload(urls);
-  } catch (err) {
-    console.warn(`atlas.ts: failed to unload atlas category "${category}"`, err);
-  }
+  await unloadPages(pagesFor(category).map((p) => p.webpUrl));
+}
+
+/**
+ * Forgets every loaded category, so the next load of each builds it from the pages the active asset pack has for it (assetPack.ts). The
+ * pages themselves stay loaded: art drawn from them keeps its textures until `unloadInactiveAtlasPages`, and a page both packs use
+ * (a category the new pack does not have) is not loaded twice.
+ */
+export function forgetLoadedAtlases(): void {
+  cache.clear();
+  animUnitPagesCache.clear();
+}
+
+/** Frees the GPU textures of every loaded page the active asset pack does not draw from. The caller has stopped drawing them. */
+export async function unloadInactiveAtlasPages(): Promise<void> {
+  const inactive = () => {
+    const active = new Set(discoveredCategories().flatMap((category) => discoveredPages(category).map((p) => webpUrlOf(p.path))));
+    return [...pageCache.keys()].filter((url) => !active.has(url));
+  };
+  // Asked again once the pages still loading are in: the player may have switched back meanwhile.
+  await Promise.allSettled(inactive().map((url) => pageCache.get(url)));
+  await unloadPages(inactive());
 }
 
 // ---------------------------------------------------------------------------
@@ -1045,6 +1061,11 @@ export function preloadShowcaseManifests(): Promise<void> {
   return preloadAtlasManifests(discoveredCategories().filter(isShowcaseCategory));
 }
 
+/** The image URL of the page whose manifest is at the glob path `path`. */
+function webpUrlOf(path: string): string | undefined {
+  return ATLAS_WEBP[path.slice(0, -'.json'.length) + '.webp'];
+}
+
 const prefetchedPages = new Set<string>();
 
 /**
@@ -1065,7 +1086,7 @@ export async function prefetchAtlasPages(categories: readonly string[], signal?:
       if (signal?.aborted) return;
       // Re-checked per page: the category may have been loaded for real meanwhile.
       if (cache.has(category)) break;
-      const webpUrl = ATLAS_WEBP[path.slice(0, -'.json'.length) + '.webp'];
+      const webpUrl = webpUrlOf(path);
       if (!webpUrl || prefetchedPages.has(webpUrl)) continue;
       prefetchedPages.add(webpUrl);
       try {
@@ -1094,14 +1115,16 @@ let backgroundLoad: Promise<void> | null = null;
  * reveal — it only removes the network wait.
  */
 export function startBackgroundAtlasLoad(): Promise<void> {
-  backgroundLoad ??= (async () => {
-    await buildingStaticLoaded;
-    try {
-      await preloadAtlasManifests();
-    } catch (err) {
-      console.warn('atlas.ts: background manifest preload failed', err);
-    }
-    await prefetchAtlasPages(byPriority(discoveredCategories().filter(isPrefetchedCategory), prefetchPriority));
-  })();
+  backgroundLoad ??= buildingStaticLoaded.then(warmUpAtlas);
   return backgroundLoad;
+}
+
+/** The warm-up itself, for the active asset pack: what is fetched already is skipped, so after a switch it fetches the new pack's part. */
+export async function warmUpAtlas(): Promise<void> {
+  try {
+    await preloadAtlasManifests();
+  } catch (err) {
+    console.warn('atlas.ts: background manifest preload failed', err);
+  }
+  await prefetchAtlasPages(byPriority(discoveredCategories().filter(isPrefetchedCategory), prefetchPriority));
 }

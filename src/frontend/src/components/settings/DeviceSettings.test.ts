@@ -7,6 +7,7 @@ import { animationPreference } from '../../lib/perf/animationPreference';
 import { motionPreferences } from '../../lib/perf/motionPreferences';
 import { antialiasPreference } from '../../lib/perf/antialiasPreference';
 import { simpleTroopsPreference } from '../../lib/perf/simpleTroopsPreference';
+import { assetPackPreference } from '../../lib/map/assetPack';
 import { ringSizePreference } from '../../lib/map/ringSize';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { createTestI18n } from '../../test/i18n';
@@ -56,6 +57,7 @@ describe('DeviceSettings', () => {
     expect(names).toEqual([
       'Bar position',
       'Menu size',
+      'Landscape',
       'Building animations',
       'Water motion',
       'Lake motion',
@@ -98,6 +100,21 @@ describe('DeviceSettings', () => {
     expect(localStorage.getItem('bjarnoy.antialias')).toBe('off');
     expect(offButton.attributes('aria-pressed')).toBe('true');
     antialiasPreference.setting = 'on';
+  });
+
+  it('the landscape control lets the player revert to the standard look, and persists it', async () => {
+    const wrapper = mountSettings();
+
+    const buttons = wrapper.findAll('[data-testid="landscape"] button');
+    expect(buttons.map((button) => button.text())).toEqual(['As in the world', 'Standard']);
+    const [asWorld, standard] = buttons;
+    expect(asWorld.attributes('aria-pressed')).toBe('true');
+    await standard.trigger('click');
+
+    expect(assetPackPreference.setting).toBe('default');
+    expect(localStorage.getItem('bjarnoy.assetPack')).toBe('default');
+    expect(standard.attributes('aria-pressed')).toBe('true');
+    assetPackPreference.setting = 'world';
   });
 
   it('the simple-troops toggle persists the setting to localStorage', async () => {

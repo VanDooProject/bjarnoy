@@ -6,6 +6,7 @@ import { i18n, initLocale } from './i18n';
 import { waterDebugFlags, waterDebugTuning, waterPerfStats } from './lib/map/water/waterDebug';
 import { fogDebugFlags, fogDebugTuning, fogPerfStats } from './lib/map/HexMapRenderer';
 import { installHudMotionAttribute } from './lib/perf/hudMotionAttribute';
+import { followAssetPack } from './lib/map/assetPackFollower';
 import { zoomTransitionTuning } from './lib/map/zoomTransition';
 import { installChunkErrorHandling, installFocusReload } from './lib/appUpdate';
 import { router } from './router';
@@ -39,6 +40,9 @@ watch(
 // Once the map's own art is in, warm the network for the rest of the atlas
 // (see atlas.ts). Imported lazily so Pixi stays out of the entry chunk.
 void import('./lib/map/atlas').then((atlas) => atlas.startBackgroundAtlasLoad());
+
+// The world's schedule or the player's setting picks the asset pack every tile is drawn from.
+followAssetPack();
 
 // Demo-mode-only debug hooks: let test/screenshot scripts (e.g.
 // scripts/screenshot-helpers) drive the app past what the real UI exposes

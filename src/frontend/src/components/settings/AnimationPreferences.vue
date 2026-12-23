@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Graphics preferences (per device, localStorage): the motion settings and
-// the On/Off rows ("Smooth edges", "Simple troops"). Buildings = the map's `buildings-anim` clip art
+// Graphics preferences (per device, localStorage): the landscape (the world's asset pack or the usual one,
+// lib/map/assetPack.ts), the motion settings and the On/Off rows ("Smooth edges", "Simple troops"). Buildings = the map's `buildings-anim` clip art
 // (lib/perf/animationPreference.ts); water, fog and HUD menus are
 // lib/perf/motionPreferences.ts. Each motion row is Auto | On | Off, where
 // Auto follows the device's own "reduce motion" setting, shown at the top so
@@ -11,7 +11,8 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { animationPreference, type AnimationSetting } from '../../lib/perf/animationPreference';
 import { antialiasPreference } from '../../lib/perf/antialiasPreference';
-import type { OnOffPreference, OnOffSetting } from '../../lib/perf/onOffPreference';
+import { ASSET_PACK_SETTINGS, assetPackPreference } from '../../lib/map/assetPack';
+import { ON_OFF_SETTINGS, type OnOffPreference } from '../../lib/perf/onOffPreference';
 import { simpleTroopsPreference } from '../../lib/perf/simpleTroopsPreference';
 import { currentDeviceOs } from '../../lib/perf/deviceOs';
 import { motionPreferences, type MotionSetting } from '../../lib/perf/motionPreferences';
@@ -20,7 +21,6 @@ import type { MessageSchema } from '../../i18n/schema';
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 const SETTINGS: AnimationSetting[] = ['auto', 'on', 'off'];
-const ON_OFF_SETTINGS: OnOffSetting[] = ['on', 'off'];
 
 // AnimationReason ('forced-on', ...) -> profile.graphics.status's camelCase
 // key ('forcedOn', ...) — kept as a lookup rather than a string transform so
@@ -80,6 +80,24 @@ const ON_OFF_ROWS: { id: 'antialias' | 'simpleTroops'; preference: OnOffPreferen
   <section class="animation-preferences">
     <h3>{{ t('profile.graphics.title') }}</h3>
     <p class="hint">{{ t('profile.graphics.hint') }}</p>
+
+    <div class="landscape-row">
+      <p id="map-landscape-label" class="field-label">{{ t('profile.graphics.landscape') }}</p>
+      <div class="setting-toggle" role="group" aria-labelledby="map-landscape-label" data-testid="landscape">
+        <button
+          v-for="setting in ASSET_PACK_SETTINGS"
+          :key="setting"
+          type="button"
+          class="option"
+          :class="{ active: assetPackPreference.setting === setting }"
+          :aria-pressed="assetPackPreference.setting === setting"
+          @click="assetPackPreference.setting = setting"
+        >
+          {{ t(`profile.graphics.landscapes.${setting}`) }}
+        </button>
+      </div>
+      <p class="status muted">{{ t('profile.graphics.landscapeHint') }}</p>
+    </div>
 
     <div class="device-line" data-testid="device-motion">
       <p class="device-state">
@@ -238,5 +256,8 @@ const ON_OFF_ROWS: { id: 'antialias' | 'simpleTroops'; preference: OnOffPreferen
 }
 .on-off-row {
   margin-top: 14px;
+}
+.landscape-row {
+  margin-bottom: 14px;
 }
 </style>

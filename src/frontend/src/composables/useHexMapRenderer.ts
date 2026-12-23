@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { HexMapRenderer, READY_LOAD_STATE, type HexMapRendererOptions, type MapLoadState } from '../lib/map/HexMapRenderer';
 import { mapCovered } from './useMapCover';
+import { onAssetPackSwitch } from '../lib/map/assetPackSwitch';
 import { animationPreference } from '../lib/perf/animationPreference';
 import { motionPreferences } from '../lib/perf/motionPreferences';
 import { simpleTroopsPreference } from '../lib/perf/simpleTroopsPreference';
@@ -59,6 +60,7 @@ export function useHexMapRenderer(
   let stopHudMotionWatch: (() => void) | null = null;
   let stopSimpleTroopsWatch: (() => void) | null = null;
   let stopCoverWatch: (() => void) | null = null;
+  let stopAssetPackSwitch: (() => void) | null = null;
   // Bumped on every (re)mount attempt and on unmount, so a mount that
   // resolves after being superseded (retry, or the component going away)
   // tears itself down instead of wiring up a second renderer.
@@ -81,6 +83,8 @@ export function useHexMapRenderer(
     stopSimpleTroopsWatch = null;
     stopCoverWatch?.();
     stopCoverWatch = null;
+    stopAssetPackSwitch?.();
+    stopAssetPackSwitch = null;
     r?.destroy();
     renderer.value = null;
     delete containerRef.value?.dataset.mapReady;
@@ -103,10 +107,13 @@ export function useHexMapRenderer(
         options.onAnimationLoad?.(pages);
       },
     });
+    // Registered before the mount: a switch while the map still loads its first art has to reach it too.
+    const unregister = onAssetPackSwitch(() => r.reloadArt());
     try {
       const { width, height } = await waitForRealSize(container);
       await r.mount(canvas, Math.max(1, width), Math.max(1, height));
     } catch (err) {
+      unregister();
       r.destroy();
       if (mine !== attempt) return;
       console.error('useHexMapRenderer: mounting the map renderer failed', err);
@@ -114,10 +121,12 @@ export function useHexMapRenderer(
       return;
     }
     if (mine !== attempt) {
+      unregister();
       r.destroy();
       return;
     }
     renderer.value = r;
+    stopAssetPackSwitch = unregister;
     // `immediate: true` applies whatever animationPreference already
     // resolved to (most commonly 'measuring'/off, on a fresh mount) right
     // away, rather than leaving the renderer's own `animationsEnabled`

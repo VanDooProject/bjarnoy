@@ -6,6 +6,7 @@ import type { Camera } from '../lib/map/camera';
 import { IslandSet, ISLAND_VIEW_DEBOUNCE_MS, islandsInView } from '../lib/map/islandSubscription';
 import { RerunGate } from '../lib/rerunGate';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
+import { setWorldAssetPack, type AssetPackSchedule } from '../lib/map/assetPack';
 import { serverNow } from '../lib/time/serverClock';
 import { nextTrailCrossingMs, type TrailLeg } from '../lib/map/fog/fogTrail';
 import { useReportsStore } from './reports';
@@ -33,6 +34,7 @@ import type {
   UnitStackResponse,
   GarrisonSpotResponse,
   WorldMovementResponse,
+  WorldResponse,
   WorldSummaryResponse,
   OwnBuildOrders,
   ResourceLine,
@@ -229,6 +231,11 @@ export class AlreadyFoundedError extends Error {
     super('AlreadyFounded');
     this.settlementId = settlementId;
   }
+}
+
+/** The asset pack schedule a world read carries. */
+function assetPackScheduleOf(world: WorldResponse): AssetPackSchedule {
+  return { pack: world.assetPack, from: world.assetPackFrom, until: world.assetPackUntil };
 }
 
 /**
@@ -758,12 +765,14 @@ export const useWorldStore = defineStore('world', {
         world = await this.newestWorld(listed);
       }
       if (!world) {
+        setWorldAssetPack(null);
         this.worldJoinable = false;
         this.worldJoinableReason = 'NoWorldYet';
         return;
       }
 
       this.worldId = world.id;
+      setWorldAssetPack(assetPackScheduleOf(world));
       this.worldName = world.name;
       this.worldRadius = world.radius;
       this.worldSpeedFactor = world.speedFactor;
@@ -802,6 +811,7 @@ export const useWorldStore = defineStore('world', {
         // deployment with no worlds at all reports, rather than leaving this
         // throw uncaught and the page stuck half-initialized.
         this.worldId = null;
+        setWorldAssetPack(null);
         localStorage.removeItem('bjarnoy.worldId');
         this.worldJoinable = false;
         this.worldJoinableReason = 'NoWorldYet';
@@ -2751,6 +2761,7 @@ export const useWorldStore = defineStore('world', {
       const camps = refresh('camps', () => this.refreshCampStates());
       const renown = refresh('renown', () => this.refreshRenown());
       const reports = refresh('reports', () => useReportsStore().refresh());
+      const worldSettings = refresh('worldSettings', () => this.refreshWorldAssetPack());
       const dispatcher = handover && pushDispatcher ? pushDispatcher : createPushDispatcher({
         settlement,
         armies,
@@ -2771,6 +2782,7 @@ export const useWorldStore = defineStore('world', {
         claims,
         camps,
         resync: () => {
+          worldSettings();
           settlement();
           refreshArmies();
           worldSettlements();
@@ -2812,6 +2824,14 @@ export const useWorldStore = defineStore('world', {
           connection.report('stream', err);
         },
       });
+    },
+    /** Reads the world again for what an admin can change while it runs and the client shows: its asset pack and dates. */
+    async refreshWorldAssetPack() {
+      const worldId = this.worldId;
+      if (DEMO_MODE || !worldId) return;
+      const world = await api.getWorld(worldId);
+      // The player may have moved to another world in the meantime.
+      if (this.worldId === worldId) setWorldAssetPack(assetPackScheduleOf(world));
     },
     stopEventStream() {
       eventStream?.close();
