@@ -16,7 +16,16 @@ const instances: Array<{
   setLakeMotion: ReturnType<typeof vi.fn>;
   setCovered: ReturnType<typeof vi.fn>;
   setSimpleTroops: ReturnType<typeof vi.fn>;
+  reloadArt: ReturnType<typeof vi.fn>;
 }> = [];
+
+const switchHandlers = new Set<() => Promise<void>>();
+vi.mock("../lib/map/assetPackSwitch", () => ({
+  onAssetPackSwitch: (reload: () => Promise<void>) => {
+    switchHandlers.add(reload);
+    return () => switchHandlers.delete(reload);
+  },
+}));
 
 vi.mock("../lib/map/HexMapRenderer", () => ({
   READY_LOAD_STATE: { phase: "ready" },
@@ -34,6 +43,7 @@ vi.mock("../lib/map/HexMapRenderer", () => ({
     setLakeMotion = vi.fn();
     setCovered = vi.fn();
     setSimpleTroops = vi.fn();
+    reloadArt = vi.fn(async () => {});
     constructor() {
       instances.push(this);
     }
@@ -132,6 +142,17 @@ describe("useHexMapRenderer mount failure + retry", () => {
     await flush();
     expect(instances[0]!.setSimpleTroops).toHaveBeenLastCalledWith(false);
     wrapper.unmount();
+  });
+
+  it("reloads the map's art on an asset pack switch, as long as the map is there", async () => {
+    const { wrapper } = mountHost();
+    await flush();
+    expect(switchHandlers.size).toBe(1);
+    await [...switchHandlers][0]!();
+    expect(instances[0]!.reloadArt).toHaveBeenCalledTimes(1);
+
+    wrapper.unmount();
+    expect(switchHandlers.size).toBe(0);
   });
 
   it("wires the water, lake wind and fog motion settings onto the renderer and follows later changes", async () => {
