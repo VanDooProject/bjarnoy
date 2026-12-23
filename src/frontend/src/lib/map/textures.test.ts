@@ -3000,7 +3000,7 @@ describe('removeFamiliesFromTextures', () => {
 
   it('drops the static art, the clips and the giants of the given families, and nothing else', () => {
     const before = textures();
-    const after = removeFamiliesFromTextures(before, new Set(['farm', 'naglfar']));
+    const after = removeFamiliesFromTextures(before, new Set(['wheatfarm', 'naglfar']));
     expect(Object.keys(after.top)).toEqual(['storagebuilding', 'forest']);
     expect(after.base.farm).toBeUndefined();
     expect(after.base.grass).toBeDefined();
