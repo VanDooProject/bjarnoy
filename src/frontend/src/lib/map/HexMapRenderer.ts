@@ -142,7 +142,7 @@ import { isWallBuilding } from './ringCatalogue';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
 import type { PeakCoverage } from './peakPieces';
-import { bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
+import { BOG_EDGE_COLORS, bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
 import { transitionForZoom, zoomTransitionTuning } from './zoomTransition';
 import { PinchTracker } from './pinchGesture';
 import { DOUBLE_TAP_MS, DOUBLE_TAP_ZOOM_MS, doubleTapZoomLog, isDoubleTap, type Tap } from './doubleTap';
@@ -7143,8 +7143,9 @@ export class HexMapRenderer {
       return;
     }
     // The geometry depends on nothing but the hex and its neighbours (bog, giant, river), so it is built once per hex
-    // and only thrown away when one of those changes (or the cache has grown past a few screens of bog).
-    const cacheKey = `${worldModel.riverRevision}|${worldModel.overlayRevision}`;
+    // and only thrown away when one of those or the asset pack changes (or the cache has grown past a few screens of bog).
+    const assetPack = activeAssetPack();
+    const cacheKey = `${worldModel.riverRevision}|${worldModel.overlayRevision}|${assetPack}`;
     if (cacheKey !== this.bogEdgeCacheKey || this.bogEdgeCache.size > 4000) {
       this.clearBogEdgeCache();
       this.bogEdgeCacheKey = cacheKey;
@@ -7180,6 +7181,7 @@ export class HexMapRenderer {
             gap,
             flushStart,
             flushEnd,
+            BOG_EDGE_COLORS[assetPack],
           );
           for (const shape of shapes) (shape.under ? under : over).push(shape);
         }

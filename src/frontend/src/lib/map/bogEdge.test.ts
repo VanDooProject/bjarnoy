@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOG_EDGE_COLORS,
   bogEdgeShapes,
   bogEdgesOf,
   isBogGround,
@@ -151,6 +152,18 @@ describe('bogEdgeShapes', () => {
         expect(p.y).toBeLessThanOrEqual(2.001);
         expect(p.y).toBeGreaterThanOrEqual(-17);
       }
+    }
+  });
+
+  it("draws the same shapes in the snow pack's ground colours", () => {
+    const bare = (shapes: ReturnType<typeof bogEdgeShapes>) => shapes.map((s) => ({ points: s.points, under: s.under }));
+    const colours = (shapes: ReturnType<typeof bogEdgeShapes>) => new Set(shapes.map((s) => (s.fill ?? s.stroke)!.color));
+    for (const n of ['grass', 'forest'] as const) {
+      const green = bogEdgeShapes(n, a, b, out, [3, 1, 2]);
+      const snow = bogEdgeShapes(n, a, b, out, [3, 1, 2], undefined, false, false, BOG_EDGE_COLORS.snow);
+      expect(bare(snow)).toEqual(bare(green));
+      const own = Object.values(BOG_EDGE_COLORS.default);
+      expect([...colours(snow)].filter((c) => own.includes(c))).toEqual([]);
     }
   });
 

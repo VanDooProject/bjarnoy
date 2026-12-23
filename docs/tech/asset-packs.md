@@ -1,0 +1,46 @@
+# Asset packs
+
+The tiles can be drawn from more than one asset pack. There are two: `default`, and `snow`, the same tiles in winter. The player picks one
+under Settings → Graphics → Landscape. The choice is stored on the device (`bjarnoy.assetPack`) like the other graphics settings, and it is
+look only: no rule and no other player sees it.
+
+## Where a pack comes from
+
+Each pack is a folder of atlas pages in `bg_assets_hextile`, packed by 3D_assets (its README, "Asset packs"):
+
+| pack | folder |
+|---|---|
+| `default` | `atlas/` |
+| `snow` | `atlas-snow/` |
+
+A pack has the default pack's frame names, frame sizes and clips. It holds **whole categories**: when `atlas-snow/` has any page of
+`terrain`, every `terrain` frame is in there. A category it has no page of (the wasted lands, the frozen isles, the units) is drawn from
+`atlas/`. The two are never mixed inside one category, because page numbers mean different pages in each. `assetPackPages`
+(`lib/map/atlasManifests.ts`) and `mergeAssetPackIndex` (`lib/map/atlasIndex.ts`) are that rule.
+
+Not to be confused with `ATLAS_PACKS` in `atlas.ts` (`wasted`, `frozen`, `peak`): those are parts of the world with categories of their own,
+inside each asset pack.
+
+The water masks (`build/waterDryMasks.ts`) are computed from `atlas/` only and serve every pack: a pack may not change where a tile's water is.
+
+## Switching
+
+`assetPackPreference` is what the player picked, `activeAssetPack()` what the game draws from. `switchAssetPack`
+(`lib/map/assetPackSwitch.ts`) makes the second follow the first without a page load:
+
+1. fetch the new pack's manifests for every category in use, so no art lookup comes up empty;
+2. make the pack active (`activateAssetPack`) and forget all built tile art (`forgetTileArt`);
+3. every mounted map loads the new ground, the buildings it has asked for and the wasted, frozen or peak art it shows, and swaps all of it in
+   one rebuild (`HexMapRenderer.reloadArt`). Until then it shows the old art. Clips follow as on a first load;
+4. free the pages of the old pack (`unloadInactiveAtlasPages`) and warm the network for the new one.
+
+Step 4 waits for every map: a page freed while a sprite still shows it crashes the renderer. If the new art does not load, the maps keep the
+old art and nothing is freed. During step 3 both packs' pages of the view are in GPU memory.
+
+## Adding a pack
+
+- 3D_assets: a theme (its README, "Asset packs"), rendered and packed into `atlas-<name>/`.
+- `ASSET_PACKS` in `lib/map/assetPack.ts`.
+- The folder in the globs of `atlasManifests.ts`, `atlasIndex.ts` and `atlas.ts` (a glob has to be a literal).
+- The world map's flat colours, `WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`.
+- Its name in `profile.graphics.landscapes`, English and German.
