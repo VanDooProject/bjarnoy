@@ -74,7 +74,8 @@ describe('HexMapRenderer static building families', () => {
       ],
       false,
     );
-    expect(families).toContain('farm');
+    // A Farm draws the wheat farm family.
+    expect(families).toContain('wheatfarm');
     // The retired plain lumberjack family is not asked for: a lumberjack on a wasted forest is the mixed one.
     expect(families).toContain('lumberjack_mixed');
     expect(families).not.toContain('lumberjack');
@@ -153,12 +154,12 @@ describe('HexMapRenderer static building families', () => {
     textures.top.farm = { E: [sprite as never] } as never;
     textures.top.reindeerherder = { E: [sprite as never] } as never;
     renderer.drawnFamilies = new Set(['storagebuilding']);
-    renderer.familiesRequested = new Set(['farm', 'storagebuilding']);
-    renderer.animUnitsRequested = new Set(['farm/E/3', 'storagebuilding/SE/1', 'forest_taiga/SE/0']);
+    renderer.familiesRequested = new Set(['wheatfarm', 'storagebuilding']);
+    renderer.animUnitsRequested = new Set(['wheatfarm/E/3', 'storagebuilding/SE/1', 'forest_taiga/SE/0']);
     releaseStaticFamilies.mockImplementation((keep: ReadonlySet<string>) => {
       // The renderer keeps the families its view draws; the loader frees the rest and the renderer strips them in the same step.
       expect([...keep]).toEqual(['storagebuilding']);
-      return ['farm'];
+      return ['wheatfarm'];
     });
 
     renderer.releaseUndrawnFamilies();

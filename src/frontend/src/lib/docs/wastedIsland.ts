@@ -31,6 +31,7 @@ import { DEFAULT_GENERATION, wastedVariantAt, type WorldSeed } from '../map/worl
 import { findAtlasClip, findAtlasFrame, type AtlasClip, type AtlasFrameRect } from '../map/atlas';
 import { giantCoverage, giantCrop, GIANT_PARTS } from '../map/giantTiles';
 import { generateRivers } from '../map/riverGenerator';
+import { keptOrientation } from '../map/textures';
 import { TILE_ORIENTATIONS, type RiverTile, type Terrain, type Tile, type TileOrientation } from '../map/types';
 
 /** One island hex's terrain family, or one of the two giants. */
@@ -642,6 +643,10 @@ function giantPlacements(
 ): IslandPlacement[] {
   const rotatedCenter = rotateAxial(center, rotation);
   const orientation = orientationAt(5, rotation); // giants render at a fixed base camera ('SE')
+  // A giant's art can ship only some cameras (the wasted volcano's SW and SE): each family's parts are drawn in its own
+  // shipped camera the island's camera maps onto, as the map does (`giantOrientationFor`).
+  const livingOrientation = keptOrientation(orientation, giantCameras(livingFamily, topCategory));
+  const wastedOrientation = keptOrientation(orientation, giantCameras(wastedFamily, topCategory));
   const hoverGroup = kind;
 
   const out: IslandPlacement[] = [];
@@ -673,8 +678,8 @@ function giantPlacements(
     out.push({
       key: `${keyBase}:top`,
       kind,
-      livingFrame: `${livingFamily}_${orientation}_level000_part${part}`,
-      wastedFrame: `${wastedFamily}_${orientation}_level000_part${part}`,
+      livingFrame: `${livingFamily}_${livingOrientation}_level000_part${part}`,
+      wastedFrame: `${wastedFamily}_${wastedOrientation}_level000_part${part}`,
       category: topCategory,
       x: g.x,
       y: g.y - TOP_FACE_Y,

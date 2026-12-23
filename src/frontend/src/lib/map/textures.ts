@@ -240,7 +240,8 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   // ships under the old `farm_pumpkin` family name.
   // The Reindeer Herder is the starting food building (LH 1), also scripted art.
   reindeerherder: 'reindeerherder',
-  farm: 'farm',
+  // The wheat farm (3D_assets hextile268_wheatfarm, level000-010); the old `farm` family (hextile042) is legacy.
+  farm: 'wheatfarm',
   pumpkinfarm: 'farm_pumpkin',
   // The Lumberjack in its forest, one per biome (3D_assets hextile262-264), picked by `textureKeyFor`; the art ships only the
   // NE, E and SE rotations, which `topOrientationFor` maps every rotation onto.

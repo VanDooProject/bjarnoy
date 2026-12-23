@@ -13,13 +13,21 @@
 // gets a say about how atlas.ts itself loads.
 import { shallowRef } from 'vue';
 import type { AtlasManifest } from './atlas';
+import { pickAtlasSet } from './atlasSet';
 
 // `atlas-index.json` (atlasIndex.ts) sits in the same folder but is not a page: it never enters this glob.
-const ATLAS_JSON_URLS = import.meta.glob(['../../../vendor/bg_assets_hextile/atlas/*.json', '!../../../vendor/bg_assets_hextile/atlas/atlas-index.json'], {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
+const ATLAS_JSON_URLS = pickAtlasSet(
+  import.meta.glob(['../../../vendor/bg_assets_hextile/atlas/*.json', '!../../../vendor/bg_assets_hextile/atlas/atlas-index.json'], {
+    eager: true,
+    query: '?url',
+    import: 'default',
+  }),
+  import.meta.glob(['../../../vendor/bg_assets_hextile/atlas@2x/*.json', '!../../../vendor/bg_assets_hextile/atlas@2x/atlas-index.json'], {
+    eager: true,
+    query: '?url',
+    import: 'default',
+  }),
+) as Record<string, string>;
 
 export const PAGE_NAME_RE = /\/([a-z0-9-]+)-(\d+)\.json$/;
 

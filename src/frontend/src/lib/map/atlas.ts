@@ -27,6 +27,7 @@ import {
   loadAtlasManifestPages,
   loadAtlasManifests,
 } from './atlasManifests';
+import { pickAtlasSet } from './atlasSet';
 
 export { atlasManifestVersion, loadAtlasManifests };
 
@@ -203,10 +204,10 @@ export interface AtlasManifest {
 // per tile/orientation/level, and the page count isn't fixed (rectpack
 // decides it), so discovering pages by filename is simpler than importing
 // each one by a name that can change as the art set grows.
-const ATLAS_WEBP = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.webp', {
-  eager: true,
-  import: 'default',
-}) as Record<string, string>;
+const ATLAS_WEBP = pickAtlasSet(
+  import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.webp', { eager: true, import: 'default' }),
+  import.meta.glob('../../../vendor/bg_assets_hextile/atlas@2x/*.webp', { eager: true, import: 'default' }),
+) as Record<string, string>;
 
 /**
  * The "family packs" a category can additionally ship as — `<pack>-<category>`
@@ -437,7 +438,7 @@ export interface AtlasFrameRect {
  * A page's frame as an `AtlasFrameRect`. A page packed from a higher-resolution render tree (3D_assets README
  * "Higher-resolution trees": `meta.scale` "2", a 400x600 tile canvas) keeps its rects in page px; like Pixi's
  * `Spritesheet`, this divides them by `meta.scale`, so an HTML consumer places split art in the same 1x px at any pack
- * scale. A 2x tree's showcase renders stay 400x600 px on `meta.scale` 2 pages, so they come out 200x300.
+ * scale. Showcase renders are packed at scale 1 in both sets (atlas/ and atlas@2x/, see atlasSet.ts), so they come out 400x600.
  */
 function frameRectOf(webpUrl: string, manifest: AtlasManifest, frame: AtlasManifest['frames'][string]): AtlasFrameRect {
   const scale = Number(manifest.meta.scale);
