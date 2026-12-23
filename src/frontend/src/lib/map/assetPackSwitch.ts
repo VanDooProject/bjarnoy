@@ -1,4 +1,4 @@
-// Switches the running game to another asset pack (assetPack.ts) without a page load: the player's setting changed.
+// Switches the running game to another asset pack (assetPack.ts) without a page load: the wanted pack changed (assetPackFollower.ts).
 //
 // The order is what keeps a map from ever drawing a freed texture: the new pack becomes the active one and the tile art is forgotten, every
 // mounted map loads the new art and swaps to it while the old stays on screen, and only when all of them have is the old pack freed.

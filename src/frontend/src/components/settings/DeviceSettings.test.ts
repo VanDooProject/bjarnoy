@@ -102,17 +102,19 @@ describe('DeviceSettings', () => {
     antialiasPreference.setting = 'on';
   });
 
-  it('the landscape control persists the asset pack to localStorage', async () => {
+  it('the landscape control lets the player revert to the standard look, and persists it', async () => {
     const wrapper = mountSettings();
 
-    const snowButton = wrapper.findAll('[data-testid="landscape"] button').find((button) => button.text() === 'Snow')!;
-    expect(snowButton.attributes('aria-pressed')).toBe('false');
-    await snowButton.trigger('click');
+    const buttons = wrapper.findAll('[data-testid="landscape"] button');
+    expect(buttons.map((button) => button.text())).toEqual(['As in the world', 'Standard']);
+    const [asWorld, standard] = buttons;
+    expect(asWorld.attributes('aria-pressed')).toBe('true');
+    await standard.trigger('click');
 
-    expect(assetPackPreference.setting).toBe('snow');
-    expect(localStorage.getItem('bjarnoy.assetPack')).toBe('snow');
-    expect(snowButton.attributes('aria-pressed')).toBe('true');
-    assetPackPreference.setting = 'default';
+    expect(assetPackPreference.setting).toBe('default');
+    expect(localStorage.getItem('bjarnoy.assetPack')).toBe('default');
+    expect(standard.attributes('aria-pressed')).toBe('true');
+    assetPackPreference.setting = 'world';
   });
 
   it('the simple-troops toggle persists the setting to localStorage', async () => {

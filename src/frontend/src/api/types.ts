@@ -3,6 +3,8 @@
 // generated, since there is no OpenAPI-typed-client step wired up yet
 // (docs/tech/backend.md mentions `openapi-typescript` as the intended path).
 
+import type { AssetPack } from '../lib/map/assetPack';
+
 export interface WorldResponse {
   id: string;
   name: string;
@@ -18,6 +20,10 @@ export interface WorldResponse {
   endbossTriggered: boolean;
   frozenIslesEnabled: boolean;
   mountainStyle: MountainStyle;
+  /** The tile art the world is drawn with between `assetPackFrom` and `assetPackUntil` (lib/map/assetPack.ts). */
+  assetPack: AssetPack;
+  assetPackFrom: string | null;
+  assetPackUntil: string | null;
   speedFactor: number;
   generation: WorldGenerationResponse;
   movement: WorldMovementResponse;
@@ -892,6 +898,10 @@ export interface AdminWorldResponse {
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
   mountainStyle: MountainStyle;
+  /** Look only; drawn from `assetPackFrom` (null: at once) to `assetPackUntil` (null: no end). */
+  assetPack: AssetPack;
+  assetPackFrom: string | null;
+  assetPackUntil: string | null;
   /** Whether the renown buildings earn follows the world speed factor. */
   renownFollowsSpeed: boolean;
   /** Left out of every public world list for non-admins. */
@@ -1026,6 +1036,9 @@ export interface UpdateWorldSettingsRequest {
   frozenIslesEnabled?: boolean;
   /** Art only: no reseed. */
   mountainStyle?: MountainStyle;
+  assetPack?: AssetPack;
+  assetPackFrom?: string | null;
+  assetPackUntil?: string | null;
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;

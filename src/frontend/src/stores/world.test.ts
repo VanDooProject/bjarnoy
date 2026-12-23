@@ -1658,6 +1658,9 @@ describe('useWorldStore newestWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -1720,6 +1723,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -1765,6 +1771,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -1809,6 +1818,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -1871,6 +1883,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -1928,6 +1943,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -1966,6 +1984,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
         startsAt: null,
         endbossTriggered: false,
         frozenIslesEnabled: false,
+        assetPack: 'default',
+        assetPackFrom: null,
+        assetPackUntil: null,
         speedFactor: 1,
         generation: generationResponse(),
         movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -2036,6 +2057,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: true,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -2067,6 +2091,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -2129,6 +2156,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -2159,6 +2189,9 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -2804,6 +2837,9 @@ describe('useWorldStore fetchFogMask', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -2951,6 +2987,9 @@ describe('useWorldStore joinWorld', () => {
       startsAt: null,
       endbossTriggered: false,
       frozenIslesEnabled: false,
+      assetPack: 'default',
+      assetPackFrom: null,
+      assetPackUntil: null,
       speedFactor: 1,
       generation: generationResponse(),
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
@@ -3087,6 +3126,79 @@ describe('useWorldStore joinWorld', () => {
 
     expect(getWorldMembership).not.toHaveBeenCalled();
     expect(store.worldId).toBe(originalWorldId);
+  });
+});
+
+describe('useWorldStore asset pack schedule', () => {
+  const summary = {
+    id: 'world-1', name: 'world-1', status: 'Running', joinable: true, joinableReason: 'None',
+    playerCount: 0, maxPlayers: 100, freeSlots: 100, startsAt: null,
+  };
+
+  function worldRead(assetPack: 'default' | 'snow', assetPackUntil: string | null = null) {
+    return {
+      id: 'world-1',
+      name: 'World',
+      seed: 1,
+      radius: 50,
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      mountainStyle: 'singleTile',
+      assetPack,
+      assetPackFrom: null,
+      assetPackUntil,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    };
+  }
+
+  async function liveStore() {
+    listWorlds.mockReset().mockResolvedValue([summary]);
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    const { worldAssetPack } = await import('../lib/map/assetPack');
+    return { store, worldAssetPack };
+  }
+
+  it('takes over the world\'s schedule when it joins it, and clears it when there is no world', async () => {
+    getWorld.mockReset().mockResolvedValue(worldRead('snow', '2027-01-07T00:00:00Z'));
+    const { store, worldAssetPack } = await liveStore();
+
+    await store.bootstrapLiveWorld();
+    expect(worldAssetPack()).toEqual({ pack: 'snow', from: null, until: '2027-01-07T00:00:00Z' });
+
+    getWorld.mockReset().mockRejectedValue(new Error('gone'));
+    listWorlds.mockResolvedValue([]);
+    await store.recoverFromMissingWorld();
+    expect(worldAssetPack().pack).toBe('default');
+  });
+
+  it.each(['world', 'resync'])('reads the world again for the schedule on a %s event', async (kind) => {
+    vi.useFakeTimers();
+    try {
+      getWorld.mockReset().mockResolvedValue(worldRead('default'));
+      const { store, worldAssetPack } = await liveStore();
+      await store.bootstrapLiveWorld();
+      store.ownerId = 'owner-1';
+      store.startEventStream();
+
+      getWorld.mockResolvedValue(worldRead('snow'));
+      const options = openEventStream.mock.calls.at(-1)![0] as { onEvent: (kind: string) => void };
+      options.onEvent(kind);
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(worldAssetPack().pack).toBe('snow');
+      store.stopEventStream();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

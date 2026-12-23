@@ -1,8 +1,27 @@
 # Asset packs
 
-The tiles can be drawn from more than one asset pack. There are two: `default`, and `snow`, the same tiles in winter. The player picks one
-under Settings → Graphics → Landscape. The choice is stored on the device (`bjarnoy.assetPack`) like the other graphics settings, and it is
-look only: no rule and no other player sees it.
+The tiles can be drawn from more than one asset pack. There are two: `default`, and `snow`, the same tiles in winter. It is look only:
+no rule reads it.
+
+## Who decides the pack
+
+An admin sets it per world (`/admin/worlds`, "Landscape"): `assetPack` with the instants `assetPackFrom` and `assetPackUntil`, stored on
+the world and carried by the public and the admin world responses. The world is drawn in `assetPack` while now is in [from, until); no
+`from` means at once, no `until` means no end, and outside that window it is the default pack. The instants are wall-clock time, not game
+time.
+
+The player can only revert: Settings → Graphics → Landscape is "As in the world" (`world`, the default) or "Standard" (`default`), stored
+on the device (`bjarnoy.assetPack`).
+
+`lib/map/assetPack.ts` holds both. `wantedAssetPack(schedule, setting, now)` is the pack to draw, `nextAssetPackChange` the next instant at
+which that answer can change. The schedule of the world in play is also stored on the device (`bjarnoy.worldAssetPack`), so the next page
+load starts in the right pack; without a world, and in demo mode, it is the default pack.
+
+`followAssetPack` (`lib/map/assetPackFollower.ts`, started in `main.ts`) switches when the wanted pack changes and arms one timer for the
+next instant, on the server's clock (`serverNow`). Nothing polls.
+
+The world store sets the schedule when it joins a world. While the map is open, the push stream's `world` event (a world broadcast, sent
+when one of the three values really changed) and `resync` make it read the world again.
 
 ## Where a pack comes from
 
@@ -25,7 +44,7 @@ The water masks (`build/waterDryMasks.ts`) are computed from `atlas/` only and s
 
 ## Switching
 
-`assetPackPreference` is what the player picked, `activeAssetPack()` what the game draws from. `switchAssetPack`
+`wantedAssetPack` is what should be drawn, `activeAssetPack()` what the game draws from. `switchAssetPack`
 (`lib/map/assetPackSwitch.ts`) makes the second follow the first without a page load:
 
 1. fetch the new pack's manifests for every category in use, so no art lookup comes up empty;
@@ -44,4 +63,5 @@ old art and nothing is freed. During step 3 both packs' pages of the view are in
 - The folder in the globs of `atlasManifests.ts`, `atlasIndex.ts` and `atlas.ts` (a glob has to be a literal).
 - The colours the map draws itself to match the art: the world map's ground (`WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`) and the bog
   borders (`BOG_EDGE_COLORS` in `bogEdge.ts`).
-- Its name in `profile.graphics.landscapes`, English and German.
+- `AssetPack` and `AssetPacks` (the wire names) in the backend's `Bjarnoy.Domain.World`.
+- Its name in `adminWorlds.assetPacks`, English and German. The admin form's date labels say "Snow from/until"; reword them.

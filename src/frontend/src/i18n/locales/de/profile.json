@@ -34,10 +34,10 @@
     "off": "Aus",
     "landscape": "Landschaft",
     "landscapes": {
-      "default": "Standard",
-      "snow": "Schnee"
+      "world": "Wie in der Welt",
+      "default": "Standard"
     },
-    "landscapeHint": "„Schnee“ zeigt dir die Inseln und ihre Gebäude im Winter. Die Ödlande und das Meer bleiben, wie sie sind.",
+    "landscapeHint": "Eine Welt kann eine Zeit lang verschneit sein. Mit „Standard“ siehst du immer die gewohnte Landschaft.",
     "device": {
       "label": "Dein Gerät: „Bewegung reduzieren“",
       "on": "AN",
