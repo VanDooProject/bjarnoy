@@ -56,30 +56,6 @@ The water masks (`build/waterDryMasks.ts`) are computed from `atlas/` only and s
 Step 4 waits for every map: a page freed while a sprite still shows it crashes the renderer. If the new art does not load, the maps keep the
 old art and nothing is freed. During step 3 both packs' pages of the view are in GPU memory.
 
-## Drifts
-
-The snow tiles' flat ground is nearly plain on purpose: a tile's picture is on the map hundreds of times, and whatever stands out in it
-repeats as a pattern. The relief of the snow is drawn here instead, over all tiles at once (`lib/map/snowDrifts.ts`):
-
-- One field of wind drifts, crests across the wind and softer waves between them, with the shade they have under a low light from the
-  left. Wind and light are the ones the tile art is painted with (3D_assets, `theme_snow.py`: `WIND`, `LIGHT`).
-- It is worked out once, on the GPU, into a 1536 x 1536 single channel texture that repeats after 20 tile widths. Nothing invalidates
-  it: it depends on neither the world nor the camera.
-- A filter on the ground sprites (`terrainBase`) lays it on whatever the art shows as snow: bright pixels with next to no colour. Water,
-  bare sand, moss and earth keep theirs, so a drift runs over a river's bank and stops at the water without the map knowing where that is.
-- They belong to open ground and fade out towards every hex with something standing on it: a building, a wall, a camp, trees, a
-  mountain (`standsOnGround` in `HexMapRenderer.ts`). Such a hex has none, and they are back at full strength in the middle of the next
-  one. `planTerrainEntries` lists those hexes with the art it picks, and `SnowDrifts.setSheltered` keeps them in a 256 x 256 texture,
-  one texel a hex, that is read with linear filtering. It is uploaded only when the list changed, which also shades the ground again.
-- The art of such a hex has a soft shadow all over its ground, which ends at the hex's edge: a grey hexagon in the white. The same
-  filter carries it on into the open hexes around it (`SHELTER_SHADOW`, the median darkness of the snow pack's own shadows at the edge)
-  and lets it fade out there.
-- Settlement view only, and only while the snow art is on the map: `HexMapRenderer.setWinter` turns it on in the step that swaps the art,
-  as it does with the ice.
-
-The filter sits inside the ground's cached layer ([`performance.md`](performance.md) "Cached layers"), so it runs when the ground is shaded
-again and not every frame.
-
 ## Adding a pack
 
 - 3D_assets: a theme (its README, "Asset packs"), rendered and packed into `atlas-<name>/`.
@@ -87,6 +63,7 @@ again and not every frame.
 - The folder in the globs of `atlasManifests.ts`, `atlasIndex.ts` and `atlas.ts` (a glob has to be a literal).
 - What the map draws itself to match the art: the world map's ground (`WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`), the bog borders
   (`BOG_EDGE_COLORS` in `bogEdge.ts`), the sea (`WaterLayer.setIce`: the snow pack's ice along the coast,
-  [`water-shader.md`](../design/water-shader.md) §4.4f) and the relief of flat ground ("Drifts" above).
+  [`water-shader.md`](../design/water-shader.md) §4.4f) and the relief of open snow and sand
+  ([`wind-drifts.md`](wind-drifts.md)), which finds both by their colour: check the new pack's ground on the map.
 - `AssetPack` and `AssetPacks` (the wire names) in the backend's `Bjarnoy.Domain.World`.
 - Its name in `adminWorlds.assetPacks`, English and German. The admin form's date labels say "Snow from/until"; reword them.

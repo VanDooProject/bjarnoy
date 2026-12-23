@@ -29,7 +29,7 @@ interface Internals {
   waterLayer: { setIce(ice: boolean): void };
   terrainBase: { container: Container };
   options: { mode: string };
-  updateSnowDrifts(renderer: unknown): void;
+  updateWindDrifts(renderer: unknown): void;
   requestDrawnFamilies(): void;
   rebuildAll(): void;
   reloadArt(): Promise<void>;
@@ -94,24 +94,22 @@ describe('HexMapRenderer.reloadArt (the asset pack changed)', () => {
     expect(setIce).toHaveBeenLastCalledWith(false);
   });
 
-  it('lays the wind drifts over the ground of the settlement view with the snow art, and only there', async () => {
+  it('lays the wind drifts over the ground of the settlement view with either art, and not over the world map', async () => {
     const renderer = setup();
     const filters = () => {
-      renderer.updateSnowDrifts({ render: () => {} });
+      renderer.updateWindDrifts({ render: () => {} });
       return renderer.terrainBase.container.filters?.length ?? 0;
     };
-    expect(filters()).toBe(0);
+    expect(filters()).toBe(1);
     setActiveAssetPack('snow');
-    const done = renderer.reloadArt();
-    expect(filters()).toBe(0);
-    await done;
+    await renderer.reloadArt();
     expect(filters()).toBe(1);
     renderer.options.mode = 'world';
     expect(filters()).toBe(0);
     renderer.options.mode = 'settlement';
     setActiveAssetPack('default');
     await renderer.reloadArt();
-    expect(filters()).toBe(0);
+    expect(filters()).toBe(1);
   });
 
   it('takes every clip of the old pack off the map before its pages are freed', async () => {

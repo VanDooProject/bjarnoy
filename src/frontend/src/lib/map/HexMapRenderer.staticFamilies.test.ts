@@ -82,7 +82,7 @@ describe('HexMapRenderer static building families', () => {
     expect(families).toContain('stavetower_sand');
   });
 
-  it('counts a hex as sheltered from the snow drifts when something stands on it, not for its ground', () => {
+  it('counts a hex as sheltered from the wind drifts when something stands on it, not for its ground', () => {
     const tiles: Partial<Tile>[] = [
       { terrain: 'grass' },
       { terrain: 'sand' },

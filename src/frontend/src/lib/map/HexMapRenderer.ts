@@ -93,7 +93,7 @@ import { RiverFlowLayer, type RiverFlowEntry } from './water/riverFlowLayer';
 import { createRiverFlowEntrySource } from './water/riverFlowEntries';
 import { waterDebugFlags, waterDebugTuning, waterPerfStats } from './water/waterDebug';
 import { groundSquash, type TerrainLookup, type WaterMask } from './water/waterMask';
-import { SnowDrifts } from './snowDrifts';
+import { WindDrifts } from './windDrifts';
 import { WaterMaskBaker } from './water/waterMaskBaker';
 import { waterMaskCovers, waterMaskRegion, type WaterMaskRegion } from './water/waterMaskLayout';
 import { fogMaskPlacement, type MaskBounds } from './fog/fogMaskLayout';
@@ -1293,7 +1293,7 @@ type TerrainPlan = {
   animUnits: Set<string>;
   /** The art families whose static pages the drawn hexes need (`staticFamilyFor`), known before that art is loaded. */
   families: Set<string>;
-  /** The hexes with something standing on their ground: no snow drift runs over them (snowDrifts.ts). */
+  /** The hexes with something standing on their ground: no wind drift runs over them (windDrifts.ts). */
   sheltered: AxialCoord[];
   drawn: number;
   culled: number;
@@ -2629,10 +2629,8 @@ export class HexMapRenderer {
   // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
   // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
   private groundCache: LayerCache;
-  /** The snow pack's wind drifts over the ground art (snowDrifts.ts); made when the pack is first drawn. */
-  private snowDrifts: SnowDrifts | null = null;
-  /** Whether the art on the map is the snow pack's (`setWinter`). */
-  private winter = false;
+  /** The wind drifts over the snow and sand of the ground art (windDrifts.ts); made when the settlement view is first drawn. */
+  private windDrifts: WindDrifts | null = null;
   // The realm wash, the borders, the troop figures' ground pools and the buildings/toppings above the water (the figures among them,
   // troopFigureLayer.ts), shaded into one texture. The clips (6 fps, all on the
   // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
@@ -3163,7 +3161,7 @@ export class HexMapRenderer {
     this.realmWashLayer.addChild(this.realmWashFill, this.realmWashFade.container);
     this.borderLayer.addChild(this.borderLines, this.borderFade.container);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
-    this.setWinter(activeAssetPack() === 'snow');
+    this.waterLayer.setIce(activeAssetPack() === 'snow');
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
     // place of its own under the fringe. It is empty in world mode.
@@ -3631,34 +3629,28 @@ export class HexMapRenderer {
     const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
     // Every cache updates, whatever the others return.
     const water = this.waterCache.update(frame);
-    this.updateSnowDrifts(this.app.renderer);
+    this.updateWindDrifts(this.app.renderer);
     const ground = this.groundCache.update(frame);
     const top = this.topCache.update(frame);
     return water || ground || top;
   }
 
-  /** What the snow pack changes besides the art: ice along the coast, wind drifts over the ground. Called in the step that swaps the art. */
-  private setWinter(winter: boolean): void {
-    this.winter = winter;
-    this.waterLayer.setIce(winter);
-  }
-
-  /** Lays the wind drifts over the settlement view's ground while the snow art is on it, under the camera that ground is shaded with. */
-  private updateSnowDrifts(renderer: Renderer): void {
+  /** Lays the wind drifts over the settlement view's ground, under the camera that ground is shaded with. */
+  private updateWindDrifts(renderer: Renderer): void {
     const container = this.terrainBase.container;
-    const on = !(window as { __noDrifts?: boolean }).__noDrifts && this.options.mode === 'settlement';
+    const on = this.options.mode === 'settlement';
     if (on) {
       const { world, viewport } = this;
       const cached = waterDebugFlags.groundCache;
       const margin = cached ? cacheMargin(viewport.width, viewport.height) : 0;
       const t = { x: world.position.x, y: world.position.y, scale: world.scale.x };
-      this.snowDrifts ??= new SnowDrifts(TILE_W, groundSquash(TILE_W, TILE_H));
-      this.snowDrifts.bake(renderer);
-      if (this.lastTerrainPlan && this.snowDrifts.setSheltered(this.lastTerrainPlan.sheltered)) this.groundCache.invalidate();
-      this.snowDrifts.setView(container, { x: t.x + margin, y: t.y + margin, scale: t.scale }, (cached ? coveredWorldRect : viewportWorldRect)(t, viewport.width, viewport.height));
+      this.windDrifts ??= new WindDrifts(TILE_W, groundSquash(TILE_W, TILE_H));
+      this.windDrifts.bake(renderer);
+      if (this.lastTerrainPlan && this.windDrifts.setSheltered(this.lastTerrainPlan.sheltered)) this.groundCache.invalidate();
+      this.windDrifts.setView(container, { x: t.x + margin, y: t.y + margin, scale: t.scale }, (cached ? coveredWorldRect : viewportWorldRect)(t, viewport.width, viewport.height));
     }
     if (on === !!container.filters?.length) return;
-    container.filters = on ? [this.snowDrifts!.filter] : [];
+    container.filters = on ? [this.windDrifts!.filter] : [];
     this.groundCache.invalidate();
   }
 
@@ -5619,7 +5611,7 @@ export class HexMapRenderer {
     this.familiesRequested = new Set(families.filter((family) => !this.familiesReleased.has(family)));
     this.familiesPending.clear();
     this.lastTerrainPlan = null;
-    this.setWinter(activeAssetPack() === 'snow');
+    this.waterLayer.setIce(activeAssetPack() === 'snow');
     this.rebuildAll();
     this.applyBuildGhosts();
   }
@@ -9067,7 +9059,7 @@ export class HexMapRenderer {
     this.waterCache.destroy();
     this.groundCache.destroy();
     this.terrainBase.container.filters = [];
-    this.snowDrifts?.destroy();
+    this.windDrifts?.destroy();
     this.topCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();

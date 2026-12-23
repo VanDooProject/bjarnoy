@@ -3,14 +3,14 @@ import { FOG_FIELD_FRAGMENT } from "./fog/fogShader";
 import { WATER_FRAGMENT } from "./water/waterShader";
 import { RIVER_FRAGMENT } from "./water/riverShader";
 import { NOISE_LATTICE_GLSL } from "./shaderNoise";
-import { DRIFT_BAKE_FRAGMENT } from "./snowDrifts";
+import { DRIFT_HEIGHT_FRAGMENT } from "./windDrifts";
 
 // Every map fragment shader belongs in this list. A new one must be added here.
 const MAP_FRAGMENT_SHADERS: Record<string, string> = {
   FOG_FIELD_FRAGMENT,
   WATER_FRAGMENT,
   RIVER_FRAGMENT,
-  DRIFT_BAKE_FRAGMENT,
+  DRIFT_HEIGHT_FRAGMENT,
 };
 
 const WHY =

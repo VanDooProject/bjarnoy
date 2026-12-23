@@ -1,13 +1,14 @@
-// The snow pack's wind drifts (docs/tech/asset-packs.md "Drifts"). A tile's picture is on the map hundreds of times, so whatever stands
-// out in it repeats as a pattern. The snow tiles are therefore nearly plain, and their relief is drawn here: one field of drifts over
-// the whole settlement view, laid on whatever the ground art shows as snow.
+// The wind drifts on open snow and sand (docs/tech/wind-drifts.md). A tile's picture is on the map hundreds of times, so whatever stands
+// out in it repeats as a pattern. Snow and sand tiles are therefore nearly plain, and their relief is drawn here: one field of drifts
+// over the whole settlement view, laid on whatever the ground art shows as snow, and at a smaller size, as dunes, on what it shows as sand.
 //
 // Drifts belong to open ground: they fade out towards every hex with something standing on it (`setSheltered`), so none runs into a
-// building's yard or the foot of a mountain and stops there. The other way round, the soft shadow such a hex's art has all over its
-// ground ends at the hex's edge, a grey hexagon in the snow: it is carried on into the open hexes around it and fades out there.
+// building's yard or the foot of a mountain and stops there. On snow, the soft shadow such a hex's art has all over its ground would
+// end at the hex's edge, a grey hexagon in the white: it is carried on into the open hexes around it and fades out there.
 //
-// The field is worked out once, on the GPU, into a repeating texture (`SnowDrifts.bake`); the filter on the ground sprites then costs
-// four texture reads a pixel. It sits inside the ground's LayerCache, so it only runs when the ground is shaded again.
+// The field is worked out once, on the GPU, into a repeating texture (`WindDrifts.bake`); the filter on the ground sprites then costs
+// four texture reads a pixel of snow or sand and one anywhere else. It sits inside the ground's LayerCache, so it only runs when the
+// ground is shaded again.
 import {
   BufferImageSource,
   Container,
@@ -36,9 +37,13 @@ const WIND_RADIANS = (24 * Math.PI) / 180;
 /** Side of the texture that says which hexes are open ground, a texel a hex. It repeats, so it only has to be wider than the view. */
 const OPEN_TEXTURE_SIZE = 256;
 
-/** The side of a drift facing the light, and what its shade multiplies the snow by. */
-const LIT_COLOR = 0xfbfdfe;
-const SHADE_COLOR = 0xb4c4e2;
+/** The side of a drift facing the light, and what its shade multiplies the ground by. */
+const SNOW_LIT = 0xfbfdfe;
+const SNOW_SHADE = 0xb4c4e2;
+const SAND_LIT = 0xfff4b3;
+const SAND_SHADE = 0xd4bfb3;
+/** How many times smaller the dunes are than the snow drifts: a beach is only a few hexes wide. */
+const DUNE_SCALE = 2;
 /** How dark the shadow of the art is at the edge of a hex with something on it: the median over the snow pack's forests (0.14), mountains (0.17) and buildings (0.09). */
 const SHELTER_SHADOW = 0.14;
 
@@ -55,7 +60,7 @@ void main() {
 
 // Every scale below is a multiple of 1 / DRIFT_SPAN_TILES, so each noise's cells repeat with the texture. The same formula paints the
 // snow of the film scenes in 3D_assets (`theme_snow.py`, `wind_drifts`).
-export const DRIFT_BAKE_FRAGMENT = `
+export const DRIFT_HEIGHT_FRAGMENT = `
 precision highp float;
 in vec2 vUV;
 out vec4 finalColor;
@@ -95,11 +100,28 @@ float heightAt(vec2 p) {
   return 0.16 * drifts + 0.045 * ripples + 0.22 * rough(p, 0.5, 9.0);
 }
 
+// Heights stay under 0.5; they are kept with 16 bits, the upper eight in red and the lower eight in green.
 void main() {
-  vec2 p = vUV * SPAN;
-  float e = SPAN / ${DRIFT_TEXTURE_SIZE}.0;
-  float h = heightAt(p);
-  vec2 slope = vec2(heightAt(p + vec2(e, 0.0)) - h, heightAt(p + vec2(0.0, e)) - h) / e;
+  float h = heightAt(vUV * SPAN) * 510.0;
+  finalColor = vec4(floor(h) / 255.0, fract(h), 0.0, 1.0);
+}
+`;
+
+// The shade of those heights, from each texel and its two neighbours.
+const DRIFT_LIGHT_FRAGMENT = `
+precision highp float;
+in vec2 vUV;
+out vec4 finalColor;
+uniform sampler2D uHeights;
+const float TEXEL = 1.0 / ${DRIFT_TEXTURE_SIZE}.0;
+
+float heightAt(vec2 uv) {
+  return dot(texture(uHeights, uv).rg, vec2(255.0, 1.0)) / 510.0;
+}
+
+void main() {
+  float h = heightAt(vUV);
+  vec2 slope = vec2(heightAt(vUV + vec2(TEXEL, 0.0)) - h, heightAt(vUV + vec2(0.0, TEXEL)) - h) / (${DRIFT_SPAN_TILES}.0 * TEXEL);
   // The light, low from the left and from behind, turned into the wind's frame.
   const vec3 light = vec3(-0.77, -0.31, 0.56);
   float c = cos(${WIND_RADIANS.toFixed(6)});
@@ -121,8 +143,10 @@ uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
 uniform vec3 uView;
 uniform vec2 uTile;
-uniform vec3 uLitColor;
-uniform vec3 uShadeColor;
+uniform vec3 uSnowLit;
+uniform vec3 uSnowShade;
+uniform vec3 uSandLit;
+uniform vec3 uSandShade;
 
 void main() {
   vec4 art = texture(uTexture, vTextureCoord);
@@ -133,8 +157,9 @@ void main() {
   float high = max(colour.r, max(colour.g, colour.b));
   // Snow is what is bright and nearly without colour: not water, sand, moss or earth.
   float snow = smoothstep(0.52, 0.72, low) * (1.0 - smoothstep(0.12, 0.24, high - low));
-  // Sand is what is bright and yellow: more red than green, and much more than blue. Grass has more green than red.
-  float sand = smoothstep(0.66, 0.82, colour.r) * smoothstep(0.03, 0.07, colour.r - colour.g) * smoothstep(0.12, 0.24, colour.r - colour.b);
+  // Sand is what is bright and yellow: a little more red than green, and much more than blue. Grass has more green than red, lava far less.
+  float yellow = colour.r - colour.g;
+  float sand = smoothstep(0.66, 0.82, colour.r) * smoothstep(0.03, 0.07, yellow) * (1.0 - smoothstep(0.16, 0.24, yellow)) * smoothstep(0.12, 0.24, colour.r - colour.b);
   if (snow + sand <= 0.0) return;
 
   vec2 world = (vTextureCoord * uInputSize.xy + uOutputFrame.xy - uView.xy) / uView.z;
@@ -149,30 +174,27 @@ void main() {
   if (off.x > off.y && off.x > off.z) near.x = -near.y - near.z;
   else if (off.y > off.z) near.y = -near.x - near.z;
   colour *= 1.0 - ${SHELTER_SHADOW} * snow * (1.0 - open) * texture(uOpen, (near.xy + 0.5) / ${OPEN_TEXTURE_SIZE}.0).r;
-  snow *= open;
-  sand *= open;
 
   vec2 ground = world / uTile;
   float c = cos(${WIND_RADIANS.toFixed(6)});
   float s = sin(${WIND_RADIANS.toFixed(6)});
   vec2 wind = vec2(ground.x * c + ground.y * s, ground.y * c - ground.x * s);
-  float lit = texture(uDrifts, wind / ${DRIFT_SPAN_TILES}.0).r - 0.5;
+  bool dune = sand > snow;
+  float lit = texture(uDrifts, wind * (dune ? ${DUNE_SCALE}.0 : 1.0) / ${DRIFT_SPAN_TILES}.0).r - 0.5;
+  float amount = max(snow, sand) * open;
   colour = lit > 0.0
-    ? mix(colour, uLitColor, snow * min(lit / 0.30, 1.0))
-    : colour * mix(vec3(1.0), uShadeColor, snow * min(-lit / 0.42, 1.0));
-  lit = texture(uDrifts, wind * 2.0 / ${DRIFT_SPAN_TILES}.0).r - 0.5;
-  colour = lit > 0.0
-    ? mix(colour, vec3(1.0, 0.955, 0.70), sand * min(lit / 0.30, 1.0))
-    : colour * mix(vec3(1.0), vec3(0.83, 0.75, 0.70), sand * min(-lit / 0.42, 1.0));
+    ? mix(colour, dune ? uSandLit : uSnowLit, amount * min(lit / 0.30, 1.0))
+    : colour * mix(vec3(1.0), dune ? uSandShade : uSnowShade, amount * min(-lit / 0.42, 1.0));
   finalColor = vec4(colour * art.a, art.a);
 }
 `;
 
-let sharedBakeProgram: GlProgram | null = null;
+let sharedHeightProgram: GlProgram | null = null;
+let sharedLightProgram: GlProgram | null = null;
 let sharedDriftProgram: GlProgram | null = null;
 
 /** The drifts over one map's ground sprites: hand `filter` to their container, call `setView` before every shade. */
-export class SnowDrifts {
+export class WindDrifts {
   private readonly view: UniformGroup;
   private readonly texture: RenderTexture;
   private readonly open: BufferImageSource;
@@ -195,15 +217,17 @@ export class SnowDrifts {
     this.view = new UniformGroup({
       uView: { value: new Float32Array([0, 0, 1]), type: 'vec3<f32>' },
       uTile: { value: new Float32Array([tileWidth, tileWidth * squash]), type: 'vec2<f32>' },
-      uLitColor: { value: new Float32Array(hexToRgb01(LIT_COLOR)), type: 'vec3<f32>' },
-      uShadeColor: { value: new Float32Array(hexToRgb01(SHADE_COLOR)), type: 'vec3<f32>' },
+      uSnowLit: { value: new Float32Array(hexToRgb01(SNOW_LIT)), type: 'vec3<f32>' },
+      uSnowShade: { value: new Float32Array(hexToRgb01(SNOW_SHADE)), type: 'vec3<f32>' },
+      uSandLit: { value: new Float32Array(hexToRgb01(SAND_LIT)), type: 'vec3<f32>' },
+      uSandShade: { value: new Float32Array(hexToRgb01(SAND_SHADE)), type: 'vec3<f32>' },
     });
-    sharedDriftProgram ??= new GlProgram({ vertex: defaultFilterVert, fragment: DRIFT_FRAGMENT, name: 'snow-drifts' });
+    sharedDriftProgram ??= new GlProgram({ vertex: defaultFilterVert, fragment: DRIFT_FRAGMENT, name: 'wind-drifts' });
     this.filter = new Filter({
       glProgram: sharedDriftProgram,
       resolution: 'inherit',
       antialias: 'inherit',
-      resources: { snowDriftUniforms: this.view, uDrifts: this.texture.source, uOpen: this.open },
+      resources: { windDriftUniforms: this.view, uDrifts: this.texture.source, uOpen: this.open },
     });
   }
 
@@ -239,20 +263,27 @@ export class SnowDrifts {
   bake(renderer: Renderer): void {
     if (this.baked) return;
     this.baked = true;
-    this.texture.resize(DRIFT_TEXTURE_SIZE, DRIFT_TEXTURE_SIZE);
-    sharedBakeProgram ??= new GlProgram({ vertex: BAKE_VERTEX, fragment: DRIFT_BAKE_FRAGMENT, name: 'snow-drifts-bake' });
+    const size = DRIFT_TEXTURE_SIZE;
+    this.texture.resize(size, size);
+    const heights = RenderTexture.create({ width: size, height: size, resolution: 1, scaleMode: 'nearest', addressMode: 'repeat', format: 'rg8unorm' });
+    sharedHeightProgram ??= new GlProgram({ vertex: BAKE_VERTEX, fragment: DRIFT_HEIGHT_FRAGMENT, name: 'wind-drifts-height' });
+    sharedLightProgram ??= new GlProgram({ vertex: BAKE_VERTEX, fragment: DRIFT_LIGHT_FRAGMENT, name: 'wind-drifts-light' });
     const lattice = noiseLatticeTexture().source;
-    const quad = new Mesh<MeshGeometry, Shader>({
-      geometry: new MeshGeometry({
-        positions: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]),
-        uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
-        indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-      }),
-      shader: new Shader({ glProgram: sharedBakeProgram, resources: { uNoiseLattice: lattice, uNoiseLatticeSampler: lattice.style } }),
+    const geometry = new MeshGeometry({
+      positions: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]),
+      uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
-    renderer.render({ container: quad, target: this.texture, clear: true });
-    quad.geometry.destroy();
-    quad.destroy();
+    const draw = (target: RenderTexture, shader: Shader) => {
+      const quad = new Mesh<MeshGeometry, Shader>({ geometry, shader });
+      renderer.render({ container: quad, target, clear: true });
+      quad.destroy();
+      shader.destroy();
+    };
+    draw(heights, new Shader({ glProgram: sharedHeightProgram, resources: { uNoiseLattice: lattice, uNoiseLatticeSampler: lattice.style } }));
+    draw(this.texture, new Shader({ glProgram: sharedLightProgram, resources: { uHeights: heights.source } }));
+    geometry.destroy();
+    heights.destroy(true);
   }
 
   destroy(): void {
