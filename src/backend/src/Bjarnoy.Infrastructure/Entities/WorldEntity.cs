@@ -174,6 +174,18 @@ public class WorldEntity
     public MountainStyle MountainStyle { get; set; } = MountainStyles.NewWorldDefault;
 
     /// <summary>
+    /// The tile art the world is drawn with while now is in [<see cref="AssetPackFrom"/>, <see cref="AssetPackUntil"/>);
+    /// outside that window it is the default pack. Look only: no rule reads it.
+    /// </summary>
+    public AssetPack AssetPack { get; set; } = AssetPack.Default;
+
+    /// <summary>The wall-clock instant <see cref="AssetPack"/> starts to show. Null means at once.</summary>
+    public DateTimeOffset? AssetPackFrom { get; set; }
+
+    /// <summary>The wall-clock instant <see cref="AssetPack"/> stops showing. Null means no end.</summary>
+    public DateTimeOffset? AssetPackUntil { get; set; }
+
+    /// <summary>
     /// Whether the renown that buildings earn follows <see cref="SpeedFactor"/>
     /// (economy.md, world speed). Off: renown runs per real hour on every
     /// world. One of the per-world flags for what the speed factor covers.

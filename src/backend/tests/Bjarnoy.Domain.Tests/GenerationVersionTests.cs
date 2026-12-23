@@ -28,6 +28,23 @@ public class GenerationVersionTests
     }
 
     [Theory]
+    [InlineData(AssetPack.Default, "default")]
+    [InlineData(AssetPack.Snow, "snow")]
+    public void Asset_pack_wire_names_round_trip(AssetPack pack, string wire)
+    {
+        Assert.Equal(wire, pack.ToWireName());
+        Assert.True(AssetPacks.TryParseWire(wire, out var parsed));
+        Assert.Equal(pack, parsed);
+    }
+
+    [Fact]
+    public void An_unknown_asset_pack_wire_name_does_not_parse()
+    {
+        Assert.False(AssetPacks.TryParseWire("autumn", out _));
+        Assert.False(AssetPacks.TryParseWire(null, out _));
+    }
+
+    [Theory]
     [InlineData(MountainStyle.SingleTile, "singleTile")]
     [InlineData(MountainStyle.Peak, "peak")]
     public void Mountain_style_wire_names_round_trip(MountainStyle style, string wire)

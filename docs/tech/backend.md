@@ -324,7 +324,8 @@ client address (after forwarded headers); one more is refused with a 429 and the
 revoked while its stream is open is not noticed; the stream ends at the key's expiry.
 
 Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `claims`, `camps`,
-`fog` (what the owner sees and has explored: the fog window and its overview) and `resync` ("refresh everything", also sent
+`fog` (what the owner sees and has explored: the fog window and its overview), `world` (a setting of the world that clients show
+changed, today its asset pack and dates; a world broadcast, only when a value really changed, nudges no scheduler) and `resync` ("refresh everything", also sent
 when a subscriber's queue of 64 overflowed). `foreignArmies` is published by the army scheduler's sight items and by
 `GuildService` when a treaty is made or broken and when a member of a guild with a treaty joins, leaves or is kicked (to the partner guilds' realms); owner `foreignArmies` events are throttled to one per second per (world,
 owner), the first immediate and later ones folded into one trailing event.

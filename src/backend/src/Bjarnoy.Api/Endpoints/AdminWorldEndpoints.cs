@@ -207,6 +207,19 @@ public static class AdminWorldEndpoints
             }
         }
 
+        AssetPack? newAssetPack = null;
+        if (request.AssetPack is { } packName)
+        {
+            if (AssetPacks.TryParseWire(packName, out var parsedPack))
+            {
+                newAssetPack = parsedPack;
+            }
+            else
+            {
+                errors[nameof(request.AssetPack)] = ["Asset pack must be 'default' or 'snow'."];
+            }
+        }
+
         var world = await worlds.GetWorldAsync(worldId, cancellationToken);
         if (world is null)
         {
@@ -234,6 +247,14 @@ public static class AdminWorldEndpoints
         if (effectiveEndbossAt is { } endbossAt && effectiveStartsAt is { } startsAt && endbossAt <= startsAt)
         {
             errors[nameof(request.EndbossAt)] = ["The endboss instant must be after the world's start date."];
+        }
+
+        var effectivePackFrom = request.AssetPackFrom.HasValue ? request.AssetPackFrom.Value : world.AssetPackFrom;
+        var effectivePackUntil = request.AssetPackUntil.HasValue ? request.AssetPackUntil.Value : world.AssetPackUntil;
+
+        if (effectivePackFrom is { } packFrom && effectivePackUntil is { } packUntil && packUntil <= packFrom)
+        {
+            errors[nameof(request.AssetPackUntil)] = ["The end of the asset pack must be after its start."];
         }
 
         if (request.MidgameAt is { HasValue: true, Value: not null } && world.MidgameStartedAt is null)
@@ -274,6 +295,11 @@ public static class AdminWorldEndpoints
                 leadTime,
                 request.MidgameAt.HasValue,
                 request.MidgameAt.Value,
+                newAssetPack,
+                request.AssetPackFrom.HasValue,
+                request.AssetPackFrom.Value,
+                request.AssetPackUntil.HasValue,
+                request.AssetPackUntil.Value,
                 cancellationToken);
         }
         catch (WorldCreationException ex)

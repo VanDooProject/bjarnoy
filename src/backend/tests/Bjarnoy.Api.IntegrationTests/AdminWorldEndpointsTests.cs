@@ -7,6 +7,7 @@ using Bjarnoy.Api.Json;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,6 +26,8 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static Optional<DateTimeOffset?> At(DateTimeOffset? instant) => Optional<DateTimeOffset?>.Of(instant);
 
     private static string UniqueName(string prefix) => $"{prefix}-{Guid.CreateVersion7():N}"[..24];
 
@@ -715,6 +718,118 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
             Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Asset_pack_and_its_dates_are_set_and_cleared_on_both_world_responses()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+
+        var before = await client.GetFromJsonAsync<WorldResponse>(
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
+        Assert.Equal("default", before!.AssetPack);
+        Assert.Null(before.AssetPackFrom);
+        Assert.Null(before.AssetPackUntil);
+
+        var from = new DateTimeOffset(2030, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var until = new DateTimeOffset(2031, 1, 7, 0, 0, 0, TimeSpan.Zero);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { AssetPack = "snow", AssetPackFrom = At(from), AssetPackUntil = At(until) },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("snow", updated.AssetPack);
+        Assert.Equal(from, updated.AssetPackFrom);
+        Assert.Equal(until, updated.AssetPackUntil);
+
+        var read = await client.GetFromJsonAsync<WorldResponse>(
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
+        Assert.Equal("snow", read!.AssetPack);
+        Assert.Equal(from, read.AssetPackFrom);
+        Assert.Equal(until, read.AssetPackUntil);
+
+        // Omitted: left as it was. Explicit null: cleared.
+        var second = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings", new UpdateWorldSettingsRequest { SpeedFactor = 2.0 }, Ct);
+        var afterSecond = await second.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("snow", afterSecond.AssetPack);
+        Assert.Equal(from, afterSecond.AssetPackFrom);
+
+        var cleared = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { AssetPack = "default", AssetPackFrom = At(null), AssetPackUntil = At(null) },
+            Ct);
+        var afterClear = await cleared.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("default", afterClear.AssetPack);
+        Assert.Null(afterClear.AssetPackFrom);
+        Assert.Null(afterClear.AssetPackUntil);
+    }
+
+    [Fact]
+    public async Task An_unknown_asset_pack_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var response = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { AssetPack = "autumn" },
+            Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_asset_pack_end_not_after_its_start_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var from = new DateTimeOffset(2030, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+        var both = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { AssetPack = "snow", AssetPackFrom = At(from), AssetPackUntil = At(from) },
+            Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+
+        // Against the stored start as well.
+        var start = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings", new UpdateWorldSettingsRequest { AssetPackFrom = At(from) }, Ct);
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        var end = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { AssetPackUntil = At(from.AddDays(-1)) },
+            Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, end.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_changed_asset_pack_schedule_publishes_one_world_event_and_an_unchanged_one_none()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var until = new DateTimeOffset(2031, 1, 7, 0, 0, 0, TimeSpan.Zero);
+
+        async Task<IReadOnlyList<PushEvent>> PatchAsync(UpdateWorldSettingsRequest request)
+        {
+            _fixture.Factory.Events.Clear();
+            var response = await client.PatchJsonAsync($"/api/v1/admin/worlds/{world.Id}/settings", request, Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return [.. _fixture.Factory.Events.Published.Where(e => e.WorldId == world.Id && e.Kind == PushKind.World)];
+        }
+
+        var changed = await PatchAsync(new UpdateWorldSettingsRequest { AssetPack = "snow", AssetPackUntil = At(until) });
+        Assert.Equal(new PushEvent(world.Id, null, PushKind.World, Nudge: false), Assert.Single(changed));
+
+        Assert.Empty(await PatchAsync(new UpdateWorldSettingsRequest { AssetPack = "snow", AssetPackUntil = At(until) }));
+        Assert.Empty(await PatchAsync(new UpdateWorldSettingsRequest { SpeedFactor = 2.0 }));
+        Assert.Single(await PatchAsync(new UpdateWorldSettingsRequest { AssetPackUntil = At(null) }));
     }
 
     [Fact]

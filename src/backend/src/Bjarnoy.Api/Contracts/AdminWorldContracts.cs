@@ -19,6 +19,9 @@ public sealed record AdminWorldResponse(
     bool JoinsClosed,
     bool FrozenIslesEnabled,
     string MountainStyle,
+    string AssetPack,
+    DateTimeOffset? AssetPackFrom,
+    DateTimeOffset? AssetPackUntil,
     bool RenownFollowsSpeed,
     bool Hidden,
     DateTimeOffset? EndbossAt,
@@ -54,6 +57,9 @@ public sealed record AdminWorldResponse(
             world.JoinsClosed,
             world.FrozenIslesEnabled,
             world.MountainStyle.ToWireName(),
+            world.AssetPack.ToWireName(),
+            world.AssetPackFrom,
+            world.AssetPackUntil,
             world.RenownFollowsSpeed,
             world.Hidden,
             world.EndbossAt,
@@ -209,6 +215,23 @@ public sealed record UpdateWorldSettingsRequest
     /// Omit to leave unchanged; <c>singleTile</c> or <c>peak</c>. Art only: no reseed, the terrain stays as it is.
     /// </summary>
     public string? MountainStyle { get; init; }
+
+    /// <summary>
+    /// Omit to leave unchanged; <c>default</c> or <c>snow</c>. The tile art the world is drawn with between
+    /// <see cref="AssetPackFrom"/> and <see cref="AssetPackUntil"/>. Look only.
+    /// </summary>
+    public string? AssetPack { get; init; }
+
+    /// <summary>Omit to leave unchanged; send explicit <c>null</c> to start at once.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<DateTimeOffset?> AssetPackFrom { get; init; }
+
+    /// <summary>
+    /// Omit to leave unchanged; send explicit <c>null</c> for no end. Must be after <see cref="AssetPackFrom"/> (the
+    /// world's current one if this request does not also change it) when both are set.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<DateTimeOffset?> AssetPackUntil { get; init; }
 
     /// <summary>Omit to leave unchanged. See <see cref="WorldEntity.Hidden"/>.</summary>
     public bool? Hidden { get; init; }

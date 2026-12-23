@@ -2638,6 +2638,15 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AssetPack")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("AssetPackFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("AssetPackUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<double>("BeachThreshold")
                         .HasColumnType("double precision");
 
