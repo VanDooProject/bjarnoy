@@ -1040,7 +1040,6 @@ public sealed class WorldService(
             world.RenownFollowsSpeed = followsSpeed;
         }
 
-        var assetScheduleBefore = (world.AssetPack, world.AssetPackFrom, world.AssetPackUntil);
         if (assetPack is { } pack)
         {
             world.AssetPack = pack;
@@ -1054,11 +1053,6 @@ public sealed class WorldService(
         if (hasAssetPackUntil)
         {
             world.AssetPackUntil = assetPackUntil;
-        }
-
-        if (assetScheduleBefore != (world.AssetPack, world.AssetPackFrom, world.AssetPackUntil))
-        {
-            _dbContext.Outbox.AddBroadcast(worldId, PushKind.World, nudge: false);
         }
 
         if (hasEndbossAt)

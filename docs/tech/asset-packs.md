@@ -20,8 +20,8 @@ load starts in the right pack; without a world, and in demo mode, it is the defa
 `followAssetPack` (`lib/map/assetPackFollower.ts`, started in `main.ts`) switches when the wanted pack changes and arms one timer for the
 next instant, on the server's clock (`serverNow`). Nothing polls.
 
-The world store sets the schedule when it joins a world. While the map is open, the push stream's `world` event (a world broadcast, sent
-when one of the three values really changed) and `resync` make it read the world again.
+The world store sets the schedule when it joins a world. While the map is open, the push stream's `resync`, which every saved admin
+setting broadcasts to the world, makes it read the world again.
 
 ## Where a pack comes from
 

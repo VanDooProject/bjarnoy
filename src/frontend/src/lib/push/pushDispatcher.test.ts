@@ -4,7 +4,7 @@ import { createPushDispatcher, PUSH_COALESCE_MS, type PushHandlers } from './pus
 
 function handlers() {
   const calls = {} as Record<PushKind, ReturnType<typeof vi.fn>>;
-  const kinds: PushKind[] = ['settlement', 'armies', 'foreignArmies', 'reports', 'renown', 'trade', 'worldSettlements', 'claims', 'camps', 'world', 'resync'];
+  const kinds: PushKind[] = ['settlement', 'armies', 'foreignArmies', 'reports', 'renown', 'trade', 'worldSettlements', 'claims', 'camps', 'resync'];
   for (const k of kinds) calls[k] = vi.fn();
   return { calls, handlers: calls as unknown as PushHandlers };
 }

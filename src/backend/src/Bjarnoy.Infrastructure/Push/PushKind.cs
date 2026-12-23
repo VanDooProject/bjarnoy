@@ -36,9 +36,6 @@ public enum PushKind
     /// <summary>The ground the owner sees and has explored: the fog mask and its overview.</summary>
     Fog,
 
-    /// <summary>A setting of the world that clients show (its asset pack and dates).</summary>
-    World,
-
     /// <summary>Refetch everything: sent on every (re)connect and when events were dropped.</summary>
     Resync,
 }
@@ -58,7 +55,6 @@ public static class PushKindNames
         PushKind.Claims => "claims",
         PushKind.Camps => "camps",
         PushKind.Fog => "fog",
-        PushKind.World => "world",
         PushKind.Resync => "resync",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown push kind."),
     };

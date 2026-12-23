@@ -3180,7 +3180,7 @@ describe('useWorldStore asset pack schedule', () => {
     expect(worldAssetPack().pack).toBe('default');
   });
 
-  it.each(['world', 'resync'])('reads the world again for the schedule on a %s event', async (kind) => {
+  it('reads the world again for the schedule on a resync', async () => {
     vi.useFakeTimers();
     try {
       getWorld.mockReset().mockResolvedValue(worldRead('default'));
@@ -3191,7 +3191,7 @@ describe('useWorldStore asset pack schedule', () => {
 
       getWorld.mockResolvedValue(worldRead('snow'));
       const options = openEventStream.mock.calls.at(-1)![0] as { onEvent: (kind: string) => void };
-      options.onEvent(kind);
+      options.onEvent('resync');
       await vi.advanceTimersByTimeAsync(300);
 
       expect(worldAssetPack().pack).toBe('snow');

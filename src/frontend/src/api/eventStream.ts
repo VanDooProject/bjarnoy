@@ -14,7 +14,6 @@ export type PushKind =
   | 'claims'
   | 'camps'
   | 'fog'
-  | 'world'
   | 'resync';
 
 const PUSH_KINDS: ReadonlySet<string> = new Set<PushKind>([
@@ -28,7 +27,6 @@ const PUSH_KINDS: ReadonlySet<string> = new Set<PushKind>([
   'claims',
   'camps',
   'fog',
-  'world',
   'resync',
 ]);
 

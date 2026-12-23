@@ -7,7 +7,6 @@ using Bjarnoy.Api.Json;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
-using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -806,30 +805,6 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
             new UpdateWorldSettingsRequest { AssetPackUntil = At(from.AddDays(-1)) },
             Ct);
         Assert.Equal(HttpStatusCode.BadRequest, end.StatusCode);
-    }
-
-    [Fact]
-    public async Task A_changed_asset_pack_schedule_publishes_one_world_event_and_an_unchanged_one_none()
-    {
-        using var client = _fixture.CreateClient();
-        var world = await CreateWorldAsync(client);
-        Authorize(client, await CreateAdminTokenAsync(client));
-        var until = new DateTimeOffset(2031, 1, 7, 0, 0, 0, TimeSpan.Zero);
-
-        async Task<IReadOnlyList<PushEvent>> PatchAsync(UpdateWorldSettingsRequest request)
-        {
-            _fixture.Factory.Events.Clear();
-            var response = await client.PatchJsonAsync($"/api/v1/admin/worlds/{world.Id}/settings", request, Ct);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            return [.. _fixture.Factory.Events.Published.Where(e => e.WorldId == world.Id && e.Kind == PushKind.World)];
-        }
-
-        var changed = await PatchAsync(new UpdateWorldSettingsRequest { AssetPack = "snow", AssetPackUntil = At(until) });
-        Assert.Equal(new PushEvent(world.Id, null, PushKind.World, Nudge: false), Assert.Single(changed));
-
-        Assert.Empty(await PatchAsync(new UpdateWorldSettingsRequest { AssetPack = "snow", AssetPackUntil = At(until) }));
-        Assert.Empty(await PatchAsync(new UpdateWorldSettingsRequest { SpeedFactor = 2.0 }));
-        Assert.Single(await PatchAsync(new UpdateWorldSettingsRequest { AssetPackUntil = At(null) }));
     }
 
     [Fact]

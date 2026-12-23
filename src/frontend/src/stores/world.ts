@@ -2781,7 +2781,6 @@ export const useWorldStore = defineStore('world', {
         worldSettlements,
         claims,
         camps,
-        world: worldSettings,
         resync: () => {
           worldSettings();
           settlement();
