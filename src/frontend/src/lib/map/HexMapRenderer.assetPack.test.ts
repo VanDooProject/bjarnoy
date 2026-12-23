@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Sprite, Texture } from 'pixi.js';
+import { Sprite, Texture, type Container } from 'pixi.js';
 import type { TileAnimClip, TileTextures } from './textures';
 
 const loadTerrainAtlas = vi.fn();
@@ -27,6 +27,9 @@ interface Internals {
   wastedPackLoading: Promise<void> | null;
   drawnFamilies: Set<string>;
   waterLayer: { setIce(ice: boolean): void };
+  terrainBase: { container: Container };
+  options: { mode: string };
+  updateSnowDrifts(renderer: unknown): void;
   requestDrawnFamilies(): void;
   rebuildAll(): void;
   reloadArt(): Promise<void>;
@@ -89,6 +92,26 @@ describe('HexMapRenderer.reloadArt (the asset pack changed)', () => {
     setActiveAssetPack('default');
     await renderer.reloadArt();
     expect(setIce).toHaveBeenLastCalledWith(false);
+  });
+
+  it('lays the wind drifts over the ground of the settlement view with the snow art, and only there', async () => {
+    const renderer = setup();
+    const filters = () => {
+      renderer.updateSnowDrifts({ render: () => {} });
+      return renderer.terrainBase.container.filters?.length ?? 0;
+    };
+    expect(filters()).toBe(0);
+    setActiveAssetPack('snow');
+    const done = renderer.reloadArt();
+    expect(filters()).toBe(0);
+    await done;
+    expect(filters()).toBe(1);
+    renderer.options.mode = 'world';
+    expect(filters()).toBe(0);
+    renderer.options.mode = 'settlement';
+    setActiveAssetPack('default');
+    await renderer.reloadArt();
+    expect(filters()).toBe(0);
   });
 
   it('takes every clip of the old pack off the map before its pages are freed', async () => {

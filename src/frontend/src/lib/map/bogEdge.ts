@@ -32,7 +32,7 @@ export interface BogEdgeColors {
 export const BOG_EDGE_COLORS: Record<AssetPack, BogEdgeColors> = {
   default: { moss: BOG_MOSS, peat: BOG_PEAT, forestGround: FOREST_GROUND },
   // Moss half under snow, and the shaded snow between the trees.
-  snow: { moss: 0xc4c8b6, peat: 0x8d8778, forestGround: 0xa2a7a9 },
+  snow: { moss: 0xd3d7ce, peat: 0x9d988b, forestGround: 0xc2c9cf },
 };
 /**
  * The peat rim around moss pushed onto grass: half of the stroke shows outside the moss, so 1.5 world units of a

@@ -56,13 +56,30 @@ The water masks (`build/waterDryMasks.ts`) are computed from `atlas/` only and s
 Step 4 waits for every map: a page freed while a sprite still shows it crashes the renderer. If the new art does not load, the maps keep the
 old art and nothing is freed. During step 3 both packs' pages of the view are in GPU memory.
 
+## Drifts
+
+The snow tiles' flat ground is nearly plain on purpose: a tile's picture is on the map hundreds of times, and whatever stands out in it
+repeats as a pattern. The relief of the snow is drawn here instead, over all tiles at once (`lib/map/snowDrifts.ts`):
+
+- One field of wind drifts, crests across the wind and softer waves between them, with the shade they have under a low light from the
+  left. Wind and light are the ones the tile art is painted with (3D_assets, `theme_snow.py`: `WIND`, `LIGHT`).
+- It is worked out once, on the GPU, into a 1536 x 1536 single channel texture that repeats after 20 tile widths. Nothing invalidates
+  it: it depends on neither the world nor the camera.
+- A filter on the ground sprites (`terrainBase`) lays it on whatever the art shows as snow: bright pixels with next to no colour. Water,
+  bare sand, moss and earth keep theirs, so a drift runs over a river's bank and stops at the water without the map knowing where that is.
+- Settlement view only, and only while the snow art is on the map: `HexMapRenderer.setWinter` turns it on in the step that swaps the art,
+  as it does with the ice.
+
+The filter sits inside the ground's cached layer ([`performance.md`](performance.md) "Cached layers"), so it runs when the ground is shaded
+again and not every frame.
+
 ## Adding a pack
 
 - 3D_assets: a theme (its README, "Asset packs"), rendered and packed into `atlas-<name>/`.
 - `ASSET_PACKS` in `lib/map/assetPack.ts`.
 - The folder in the globs of `atlasManifests.ts`, `atlasIndex.ts` and `atlas.ts` (a glob has to be a literal).
 - What the map draws itself to match the art: the world map's ground (`WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`), the bog borders
-  (`BOG_EDGE_COLORS` in `bogEdge.ts`) and the sea (`WaterLayer.setIce`: the snow pack's ice along the coast,
-  [`water-shader.md`](../design/water-shader.md) §4.4f).
+  (`BOG_EDGE_COLORS` in `bogEdge.ts`), the sea (`WaterLayer.setIce`: the snow pack's ice along the coast,
+  [`water-shader.md`](../design/water-shader.md) §4.4f) and the relief of flat ground ("Drifts" above).
 - `AssetPack` and `AssetPacks` (the wire names) in the backend's `Bjarnoy.Domain.World`.
 - Its name in `adminWorlds.assetPacks`, English and German. The admin form's date labels say "Snow from/until"; reword them.

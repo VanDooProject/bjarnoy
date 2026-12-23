@@ -578,7 +578,7 @@ describe('WaterLayer', () => {
       expect(uniformsOf(layer).uIce).toBe(0);
     });
 
-    it('draws plates up close and one band on the world map, across a mode switch too', () => {
+    it('draws floes up close and one band on the world map, across a mode switch too', () => {
       const layer = new WaterLayer('settlement', TILE_W, TILE_H);
       expect(uniformsOf(layer).uIcePlates).toBe(1);
       layer.setMode('world');
@@ -587,7 +587,7 @@ describe('WaterLayer', () => {
       expect(uniformsOf(layer).uIcePlates).toBe(1);
     });
 
-    it('knows the size of the baked rect, to look the mask up at the middle of a plate', () => {
+    it('knows the size of the baked rect, to look the mask up at the middle of a floe', () => {
       const layer = new WaterLayer('settlement', TILE_W, TILE_H);
       const mask = seaMaskOver(0, 0, 600, 400);
       layer.setMask(mask);
@@ -595,10 +595,10 @@ describe('WaterLayer', () => {
       expect([...(uniformsOf(layer).uMaskSize as Float32Array)]).toEqual([maxX - minX, maxY - minY].map(Math.fround));
     });
 
-    it('ends its last floe, half a plate past its reach, within the range the mask can express', () => {
-      // Else the shader's distance gate would never close, and the plates be worked out for the whole open sea.
+    it('ends its last floe, whose far edge lies past its reach, within the range the mask can express', () => {
+      // Else the shader's distance gate would never close, and the floes be worked out for the whole open sea.
       const u = uniformsOf(new WaterLayer('settlement', TILE_W, TILE_H));
-      expect((u.uIceReach as number) + 0.5 / ((u.uIceScale as number) * TILE_W)).toBeLessThan(FOAM_REACH_TILES);
+      expect((u.uIceReach as number) + 0.7 / (u.uIceScale as number)).toBeLessThan(FOAM_REACH_TILES);
     });
   });
 

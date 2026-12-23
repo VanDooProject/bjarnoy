@@ -85,14 +85,15 @@ import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
-import { LayerCache } from './layerCache';
+import { LayerCache, cacheMargin, coveredWorldRect, viewportWorldRect } from './layerCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
 import { RiverFlowLayer, type RiverFlowEntry } from './water/riverFlowLayer';
 import { createRiverFlowEntrySource } from './water/riverFlowEntries';
 import { waterDebugFlags, waterDebugTuning, waterPerfStats } from './water/waterDebug';
-import type { TerrainLookup, WaterMask } from './water/waterMask';
+import { groundSquash, type TerrainLookup, type WaterMask } from './water/waterMask';
+import { SnowDrifts } from './snowDrifts';
 import { WaterMaskBaker } from './water/waterMaskBaker';
 import { waterMaskCovers, waterMaskRegion, type WaterMaskRegion } from './water/waterMaskLayout';
 import { fogMaskPlacement, type MaskBounds } from './fog/fogMaskLayout';
@@ -259,11 +260,11 @@ const WORLD_WASTED_FILL: Partial<Record<Terrain, number>> = {
  */
 const WORLD_ASSET_PACK_FILL: Record<Exclude<AssetPack, 'default'>, Partial<Record<Terrain, number>>> = {
   snow: {
-    sand: 0xa8a288,
-    grass: 0xb4bdc1,
-    forest: 0x7f918b,
-    mountain: 0x8b9498,
-    bog: 0x8f9480,
+    sand: 0xc9c5b8,
+    grass: 0xdde5ec,
+    forest: 0xa3b2b0,
+    mountain: 0x969fa6,
+    bog: 0xb3b6a4,
   },
 };
 
@@ -2621,6 +2622,10 @@ export class HexMapRenderer {
   // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
   // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
   private groundCache: LayerCache;
+  /** The snow pack's wind drifts over the ground art (snowDrifts.ts); made when the pack is first drawn. */
+  private snowDrifts: SnowDrifts | null = null;
+  /** Whether the art on the map is the snow pack's (`setWinter`). */
+  private winter = false;
   // The realm wash, the borders, the troop figures' ground pools and the buildings/toppings above the water (the figures among them,
   // troopFigureLayer.ts), shaded into one texture. The clips (6 fps, all on the
   // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
@@ -3151,7 +3156,7 @@ export class HexMapRenderer {
     this.realmWashLayer.addChild(this.realmWashFill, this.realmWashFade.container);
     this.borderLayer.addChild(this.borderLines, this.borderFade.container);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
-    this.waterLayer.setIce(activeAssetPack() === 'snow');
+    this.setWinter(activeAssetPack() === 'snow');
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
     // place of its own under the fringe. It is empty in world mode.
@@ -3619,9 +3624,34 @@ export class HexMapRenderer {
     const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
     // Every cache updates, whatever the others return.
     const water = this.waterCache.update(frame);
+    this.updateSnowDrifts(this.app.renderer);
     const ground = this.groundCache.update(frame);
     const top = this.topCache.update(frame);
     return water || ground || top;
+  }
+
+  /** What the snow pack changes besides the art: ice along the coast, wind drifts over the ground. Called in the step that swaps the art. */
+  private setWinter(winter: boolean): void {
+    this.winter = winter;
+    this.waterLayer.setIce(winter);
+  }
+
+  /** Lays the wind drifts over the settlement view's ground while the snow art is on it, under the camera that ground is shaded with. */
+  private updateSnowDrifts(renderer: Renderer): void {
+    const container = this.terrainBase.container;
+    const on = this.winter && this.options.mode === 'settlement';
+    if (on) {
+      const { world, viewport } = this;
+      const cached = waterDebugFlags.groundCache;
+      const margin = cached ? cacheMargin(viewport.width, viewport.height) : 0;
+      const t = { x: world.position.x, y: world.position.y, scale: world.scale.x };
+      this.snowDrifts ??= new SnowDrifts(TILE_W, groundSquash(TILE_W, TILE_H));
+      this.snowDrifts.bake(renderer);
+      this.snowDrifts.setView(container, { x: t.x + margin, y: t.y + margin, scale: t.scale }, (cached ? coveredWorldRect : viewportWorldRect)(t, viewport.width, viewport.height));
+    }
+    if (on === !!container.filters?.length) return;
+    container.filters = on ? [this.snowDrifts!.filter] : [];
+    this.groundCache.invalidate();
   }
 
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
@@ -5581,7 +5611,7 @@ export class HexMapRenderer {
     this.familiesRequested = new Set(families.filter((family) => !this.familiesReleased.has(family)));
     this.familiesPending.clear();
     this.lastTerrainPlan = null;
-    this.waterLayer.setIce(activeAssetPack() === 'snow');
+    this.setWinter(activeAssetPack() === 'snow');
     this.rebuildAll();
     this.applyBuildGhosts();
   }
@@ -9026,6 +9056,8 @@ export class HexMapRenderer {
     this.fogField.destroy();
     this.waterCache.destroy();
     this.groundCache.destroy();
+    this.terrainBase.container.filters = [];
+    this.snowDrifts?.destroy();
     this.topCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();

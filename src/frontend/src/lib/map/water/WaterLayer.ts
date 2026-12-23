@@ -269,17 +269,17 @@ const CAUSTIC_BLOB_ALPHA = 0.42;
 const CAUSTIC_BLOB_COLOR = 0x0d1728;
 
 /**
- * Coast ice (§4.4f), the snow asset pack's sea. `PLATE_TILES` is how wide a plate is, `SHEET` how far the closed shelf reaches from
- * the shore (at least, and how much further at most) and `REACH` where the last floe is, all in tile widths. The world map draws the
- * shelf as one band: at its zoom a plate would be a few pixels.
+ * Coast ice (§4.4f), the snow asset pack's sea, in tile widths: `FLOE` is how wide a large floe is, `SHEET` how far the closed sheet
+ * reaches from the shore (at least, and how much further at most) and `REACH` where the last floe is. The world map draws all of it as
+ * one band: at its zoom a floe would be a few pixels.
  */
-const ICE_PLATE_TILES = 0.2;
-const ICE_SHEET: [number, number] = [0.16, 0.42];
-const ICE_REACH = 1.3;
-/** Snow on the ice, the bare ice and its side: the first is the snow pack's ground as rendered, the others a step bluer each. */
-const ICE_SNOW_COLOR = 0xd3dbe1;
-const ICE_COLOR = 0xa9c6d6;
-const ICE_SIDE_COLOR = 0x5d8ba6;
+const ICE_FLOE = 0.36;
+const ICE_SHEET: [number, number] = [0.22, 0.62];
+const ICE_REACH = 1.22;
+/** Snow on the ice, the bare ice, and its side and what lies under water: the first is the snow pack's ground as rendered, the others a step bluer each. */
+const ICE_SNOW_COLOR = 0xe3eaf1;
+const ICE_COLOR = 0xb4d0de;
+const ICE_SIDE_COLOR = 0x5a92b4;
 
 let sharedGlProgram: GlProgram | null = null;
 function waterGlProgram(): GlProgram {
@@ -443,7 +443,7 @@ export class WaterLayer {
       uMaskSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
       uIcePlates: { value: world ? 0 : 1, type: 'f32' },
       // Plates per world unit.
-      uIceScale: { value: 1 / (ICE_PLATE_TILES * tileWidth), type: 'f32' },
+      uIceScale: { value: 1 / ICE_FLOE, type: 'f32' },
       uIceTile: { value: tileWidth, type: 'f32' },
       uIceSheet: { value: new Float32Array(ICE_SHEET), type: 'vec2<f32>' },
       uIceReach: { value: ICE_REACH, type: 'f32' },
