@@ -8,6 +8,8 @@
 // Kept in its own module, free of any Pixi import, like atlasManifests.ts. The file is fetched once (a cached promise, evicted when
 // it fails); the lookups below are pure functions over an `AtlasIndex`, so tests hand them a synthetic one.
 import type { AtlasAliasEntry } from './atlas';
+import { activeAssetPack, type AssetPack } from './assetPack';
+import { isInAssetPack } from './atlasManifests';
 
 export interface AtlasIndexFamily {
   /** Every page of the category that holds this family's art, ascending. */
@@ -50,34 +52,62 @@ export const STATIC_FAMILY_CATEGORIES = ['buildings-level1', 'buildings-static']
 export type StaticFamilyCategory = (typeof STATIC_FAMILY_CATEGORIES)[number];
 export const ANIM_BUNDLE_CATEGORY = 'buildings-anim';
 
-const INDEX_URLS = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/atlas-index.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
+const INDEX_URLS = import.meta.glob(
+  [
+    '../../../vendor/bg_assets_hextile/atlas/atlas-index.json',
+    '../../../vendor/bg_assets_hextile/atlas-snow/atlas-index.json',
+  ],
+  { eager: true, query: '?url', import: 'default' },
+) as Record<string, string>;
 
-let loading: Promise<AtlasIndex> | null = null;
+/**
+ * The index of an asset pack over the default pack's: a category the pack has replaces the default's block and aliases whole, like its
+ * pages do (`assetPackPages`).
+ */
+export function mergeAssetPackIndex(base: AtlasIndex, pack: AtlasIndex): AtlasIndex {
+  const baseAliases = Object.entries(base.aliases ?? {}).filter(([category]) => !(category in pack.categories));
+  return {
+    version: base.version,
+    categories: { ...base.categories, ...pack.categories },
+    aliases: { ...Object.fromEntries(baseAliases), ...pack.aliases },
+  };
+}
 
-/** The index, fetched on first use and kept. A failed fetch is not kept: the next call fetches again. */
+const loading = new Map<AssetPack, Promise<AtlasIndex>>();
+
+async function fetchIndex(url: string): Promise<AtlasIndex> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`atlasIndex.ts: failed to fetch "${url}" (${res.status})`);
+  return (await res.json()) as AtlasIndex;
+}
+
+function indexUrl(pack: AssetPack): string | undefined {
+  return Object.entries(INDEX_URLS).find(([path]) => isInAssetPack(path, pack))?.[1];
+}
+
+/** The active asset pack's index, fetched on first use and kept. A failed fetch is not kept: the next call fetches again. */
 export function loadAtlasIndex(): Promise<AtlasIndex> {
-  if (loading) return loading;
+  const pack = activeAssetPack();
+  const cached = loading.get(pack);
+  if (cached) return cached;
   const promise = (async () => {
-    const url = Object.values(INDEX_URLS)[0];
-    if (!url) throw new Error('atlasIndex.ts: no atlas-index.json vendored in the atlas folder');
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`atlasIndex.ts: failed to fetch "${url}" (${res.status})`);
-    return (await res.json()) as AtlasIndex;
+    const baseUrl = indexUrl('default');
+    if (!baseUrl) throw new Error('atlasIndex.ts: no atlas-index.json vendored in the atlas folder');
+    const packUrl = pack === 'default' ? undefined : indexUrl(pack);
+    const [base, own] = await Promise.all([fetchIndex(baseUrl), packUrl ? fetchIndex(packUrl) : undefined]);
+    return own ? mergeAssetPackIndex(base, own) : base;
   })();
-  loading = promise;
+  loading.set(pack, promise);
   promise.catch(() => {
-    if (loading === promise) loading = null;
+    if (loading.get(pack) === promise) loading.delete(pack);
   });
   return promise;
 }
 
-/** Test hook: stores `index` as if it had been fetched (`null` forgets it, so the next load fetches). */
+/** Test hook: stores `index` as if it had been fetched for the active asset pack (`null` forgets it, so the next load fetches). */
 export function registerAtlasIndexForTests(index: AtlasIndex | null): void {
-  loading = index ? Promise.resolve(index) : null;
+  if (index) loading.set(activeAssetPack(), Promise.resolve(index));
+  else loading.delete(activeAssetPack());
 }
 
 function sortedUnique(pages: Iterable<number>): number[] {

@@ -33,6 +33,7 @@ import { Texture } from 'pixi.js';
 import {
   animUnit,
   animUnitPages,
+  forgetLoadedAtlases,
   loadAtlasCategory,
   loadAtlasPackCategory,
   loadAtlasPages,
@@ -51,6 +52,7 @@ import {
   type AtlasPageProgress,
   type LoadedAtlas,
 } from './atlas';
+import { activeAssetPack } from './assetPack';
 import { ANIM_BUNDLE_CATEGORY, animPagesIn, loadAtlasIndex } from './atlasIndex';
 import { CAMP_FAMILIES, type CampFamily } from './campPlacement';
 import {
@@ -1567,7 +1569,11 @@ function createAnimLoader<S>(
   pagesOf: (units: readonly string[]) => Promise<readonly number[]>,
   build: (statics: S, atlas: LoadedAtlas) => TileTextures,
 ): AnimLoader {
+  // Like the static family loader, this one belongs to the asset pack it was made for (`newStaticFamilyLoader`): once another pack is
+  // active its requests end like after a reset.
+  const assetPack = activeAssetPack();
   let epoch = 0;
+  const ended = (requestEpoch: number) => epoch !== requestEpoch || assetPack !== activeAssetPack();
   // Every page asked for, with a promise that settles once it is loaded (or failed).
   let requestedPages = new Map<number, Promise<void>>();
   let loadedPages = new Map<number, LoadedAtlas>();
@@ -1589,15 +1595,15 @@ function createAnimLoader<S>(
       const myEpoch = epoch;
       const wanted = [...units];
       const [, pages] = await Promise.all([statics(wanted), pagesOf(wanted)]);
-      if (epoch !== myEpoch) return;
+      if (ended(myEpoch)) return;
       const needed = new Set<number>(pages);
       if (needed.size === 0) return;
       const handOut = () => {
         chain = chain
           .then(async () => {
-            if (epoch !== myEpoch) return;
+            if (ended(myEpoch)) return;
             const pools = await statics(wanted);
-            if (epoch === myEpoch) onTextures(build(pools, unionOfLoaded()));
+            if (!ended(myEpoch)) onTextures(build(pools, unionOfLoaded()));
           })
           .catch(() => {}); // The request's own rejection is what callers handle.
       };
@@ -1626,7 +1632,7 @@ function createAnimLoader<S>(
       const loadFresh = async () => {
         for (const page of fresh) {
           const atlas = await loadAtlasPages(category, [page]);
-          if (epoch !== myEpoch) {
+          if (ended(myEpoch)) {
             // Reset meanwhile: let whoever waits on these pages go (they check the epoch and hand out nothing).
             for (const { resolve } of settled.values()) resolve();
             return;
@@ -1639,7 +1645,7 @@ function createAnimLoader<S>(
       };
       const waitInFlight = inFlight.map((page) =>
         requestedPages.get(page)!.then(() => {
-          if (epoch === myEpoch) handOut();
+          if (!ended(myEpoch)) handOut();
         }),
       );
       // Both run to their end before a failure is reported, so no page is still loading when the failed ones are forgotten.
@@ -1690,13 +1696,20 @@ function createAnimLoader<S>(
  * result is `buildTileTextures([level1, static], undefined, { sparse: true })` over all pages loaded so far: sparse because a
  * family's pages arrive one by one (level 1 first, the other levels after), `mergeTileTextures` fills the holes.
  */
-const staticFamilyLoader = createStaticFamilyLoader<TileTextures>({
-  index: loadAtlasIndex,
-  loadPages: loadAtlasPages,
-  unloadPages: unloadAtlasPages,
-  resolveAliases,
-  build: (level1, statics) => buildTileTextures([level1, statics], undefined, { sparse: true }),
-});
+function newStaticFamilyLoader() {
+  // A loader belongs to the asset pack it was made for: page numbers mean other pages in another pack. Once another pack is active
+  // (`forgetTileArt`) it loads nothing more, and its pages are freed with the rest of the old pack (`unloadInactiveAtlasPages`).
+  const pack = activeAssetPack();
+  const inUse = () => pack === activeAssetPack();
+  return createStaticFamilyLoader<TileTextures>({
+    index: loadAtlasIndex,
+    loadPages: async (category, pages) => (inUse() ? loadAtlasPages(category, pages) : { textures: {}, frameMeta: {}, clips: {} }),
+    unloadPages: async (category, pages) => (inUse() ? unloadAtlasPages(category, pages) : undefined),
+    resolveAliases,
+    build: (level1, statics) => buildTileTextures([level1, statics], undefined, { sparse: true }),
+  });
+}
+let staticFamilyLoader = newStaticFamilyLoader();
 
 /**
  * Loads the `buildings-level1` and `buildings-static` pages of `families` (art family names, `KEY_FAMILY` values) that no earlier
@@ -1764,19 +1777,22 @@ function terrainStatics(): Promise<TileTextures> {
 
 let coreAnimPools: { version: number; pools: AnimStatics } | null = null;
 
-const coreAnimLoader = createAnimLoader<AnimStatics>(
-  ANIM_BUNDLE_CATEGORY,
-  async (units) => {
-    // The clips of a unit resolve against its family's static art: wait for the families the map asked for.
-    const [terrain] = await Promise.all([terrainStatics(), staticFamilyLoader.request(new Set(units.map((u) => parseAnimUnit(u).family)))]);
-    // Classified once per version of the static result: the pools only change when a family is loaded or released.
-    const { version, result } = staticFamilyLoader.current();
-    if (coreAnimPools?.version !== version) coreAnimPools = { version, pools: { terrain, buildings: result } };
-    return coreAnimPools.pools;
-  },
-  async (units) => animPagesIn(await loadAtlasIndex(), units.map(parseAnimUnit)),
-  buildAnimTextures,
-);
+function newCoreAnimLoader(): AnimLoader {
+  return createAnimLoader<AnimStatics>(
+    ANIM_BUNDLE_CATEGORY,
+    async (units) => {
+      // The clips of a unit resolve against its family's static art: wait for the families the map asked for.
+      const [terrain] = await Promise.all([terrainStatics(), staticFamilyLoader.request(new Set(units.map((u) => parseAnimUnit(u).family)))]);
+      // Classified once per version of the static result: the pools only change when a family is loaded or released.
+      const { version, result } = staticFamilyLoader.current();
+      if (coreAnimPools?.version !== version) coreAnimPools = { version, pools: { terrain, buildings: result } };
+      return coreAnimPools.pools;
+    },
+    async (units) => animPagesIn(await loadAtlasIndex(), units.map(parseAnimUnit)),
+    buildAnimTextures,
+  );
+}
+let coreAnimLoader = newCoreAnimLoader();
 
 /**
  * `buildings-anim`'s clips for `units` (`animUnit`), as `TileTextures` carrying `animTop`/`giantAnims` (plus the
@@ -1922,6 +1938,22 @@ export function loadTileTextures(): Promise<TileTextures> {
     });
   }
   return combinedLoading;
+}
+
+/**
+ * Forgets all tile art, after another asset pack became the active one (`switchAssetPack`): the next load of anything here builds it
+ * from that pack. Frees nothing: a map still shows the old art until it has loaded the new (`HexMapRenderer.reloadArt`).
+ */
+export function forgetTileArt(): void {
+  forgetLoadedAtlases();
+  terrainLoading = null;
+  coreTerrainStatics = null;
+  coreAnimPools = null;
+  combinedLoading = null;
+  packLoading.clear();
+  packAnimLoaders.clear();
+  staticFamilyLoader = newStaticFamilyLoader();
+  coreAnimLoader = newCoreAnimLoader();
 }
 
 /**

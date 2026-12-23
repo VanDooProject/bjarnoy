@@ -32,6 +32,12 @@
     "auto": "Automatisch",
     "on": "An",
     "off": "Aus",
+    "landscape": "Landschaft",
+    "landscapes": {
+      "default": "Standard",
+      "snow": "Schnee"
+    },
+    "landscapeHint": "„Schnee“ zeigt dir die Inseln und ihre Gebäude im Winter. Die Ödlande und das Meer bleiben, wie sie sind.",
     "device": {
       "label": "Dein Gerät: „Bewegung reduzieren“",
       "on": "AN",

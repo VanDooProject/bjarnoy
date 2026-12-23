@@ -32,6 +32,12 @@
     "auto": "Auto",
     "on": "On",
     "off": "Off",
+    "landscape": "Landscape",
+    "landscapes": {
+      "default": "Standard",
+      "snow": "Snow"
+    },
+    "landscapeHint": "“Snow” shows the islands and their buildings in winter. The wasted lands and the sea stay as they are.",
     "device": {
       "label": "Your device: “Reduce motion”",
       "on": "ON",

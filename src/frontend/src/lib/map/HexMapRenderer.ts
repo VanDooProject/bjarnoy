@@ -56,6 +56,7 @@ import {
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
+import { activeAssetPack, type AssetPack } from './assetPack';
 import { animUnit, parseAnimUnit } from './atlas';
 import { attachFramePacing } from './framePacing';
 import { easeAlpha } from './alphaEase';
@@ -252,9 +253,24 @@ const WORLD_WASTED_FILL: Partial<Record<Terrain, number>> = {
   mountain: 0x6b625a,
 };
 
-/** A world-map hex's flat fill: the wasted palette on a revealed wasted island, else the terrain's own. */
-export function worldHexFill(terrain: Terrain, wasted: boolean): number {
-  return (wasted ? WORLD_WASTED_FILL[terrain] : undefined) ?? WORLD_TERRAIN_FILL[terrain];
+/**
+ * The living lands' flat world-map colours in the asset packs that look different from the default (assetPack.ts), picked from their
+ * tile art's top faces like the wasted ones. The wasted lands look the same in every pack.
+ */
+const WORLD_ASSET_PACK_FILL: Record<Exclude<AssetPack, 'default'>, Partial<Record<Terrain, number>>> = {
+  snow: {
+    sand: 0xa8a288,
+    grass: 0xb4bdc1,
+    forest: 0x7f918b,
+    mountain: 0x8b9498,
+    bog: 0x8f9480,
+  },
+};
+
+/** A world-map hex's flat fill: the wasted palette on a revealed wasted island, else the terrain's own in the asset pack in use. */
+export function worldHexFill(terrain: Terrain, wasted: boolean, assetPack: AssetPack = 'default'): number {
+  const packFill = assetPack === 'default' ? undefined : WORLD_ASSET_PACK_FILL[assetPack][terrain];
+  return (wasted ? WORLD_WASTED_FILL[terrain] : undefined) ?? packFill ?? WORLD_TERRAIN_FILL[terrain];
 }
 
 // zip 7's own prototype (prototypes/worldmap/Viking Realm.dc.html, sea()
@@ -2920,6 +2936,10 @@ export class HexMapRenderer {
    * triggering while the settlement view is already open) still picks it up.
    */
   private wastedPackLoading: Promise<void> | null = null;
+  /** Bumped by every `reloadArt`: art asked for before it belongs to the asset pack that was in use then and is not merged any more. */
+  private artGeneration = 0;
+  /** Settles when the terrain atlas `mount` asked for is in (or failed); null until mount asks for it. */
+  private terrainReady: Promise<void> | null = null;
   /**
    * Set once the frozen atlas pack's load has been kicked off — same
    * once-per-instance guard as `wastedPackLoading`, see `maybeLoadFrozenPack`.
@@ -3475,6 +3495,7 @@ export class HexMapRenderer {
     // `terrainReady` directly — this is only to avoid a second, unhandled
     // "rejection" warning for the same failure.
     done.catch(() => {});
+    this.terrainReady = terrainReady;
 
     if (this.options.mode === 'settlement') {
       await terrainReady;
@@ -5417,9 +5438,10 @@ export class HexMapRenderer {
     if (this.wastedPackLoading) return;
     if (!this.options.worldModel.isWastedRevealed()) return;
 
+    const generation = this.artGeneration;
     this.wastedPackLoading = loadPackAtlases('wasted')
       .then((wasted) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, wasted);
         this.rebuildAll();
       })
@@ -5491,20 +5513,8 @@ export class HexMapRenderer {
     if (this.animationsEnabled) return;
 
     if (this.animUnitsRequested.size > 0 || this.wastedAnimActive) {
-      this.animUnitsRequested.clear();
-      this.wastedAnimActive = false;
-      this.animGeneration++;
+      this.stopTopAnimations();
       this.textures = { ...this.textures, animTop: {} };
-      // The rebuild below only re-syncs the top sprites it actually redraws
-      // (a deep-fog-only viewport redraws none), so drop every clip's
-      // playback state here: `advanceTopAnimations` must never assign one of
-      // the anim textures about to be unloaded to a sprite again.
-      // A released sprite goes blank until that rebuild hands it its static
-      // texture — never left on a frame that is about to be destroyed.
-      for (const [key, state] of [...this.topAnimState]) {
-        state.sprite.texture = Texture.EMPTY;
-        this.releaseTopAnim(key);
-      }
       // The next rebuildAll (this method's own callers already trigger one)
       // re-syncs every currently-animated sprite back to static via
       // syncTopAnim before this releases the atlas's GPU memory below —
@@ -5514,6 +5524,64 @@ export class HexMapRenderer {
         unloadPackAnimAtlases('wasted');
       });
     }
+  }
+
+  /**
+   * Forgets every clip on the map and every animation request, for the callers that are about to free the clips' textures. The rebuild
+   * that follows only re-syncs the top sprites it actually redraws (a deep-fog-only viewport redraws none), so every clip's playback
+   * state is dropped here: `advanceTopAnimations` must never assign one of those textures to a sprite again. A released sprite goes
+   * blank until that rebuild hands it its static texture — never left on a frame that is about to be destroyed.
+   */
+  private stopTopAnimations() {
+    this.animUnitsRequested.clear();
+    this.wastedAnimActive = false;
+    this.animGeneration++;
+    for (const [key, state] of [...this.topAnimState]) {
+      state.sprite.texture = Texture.EMPTY;
+      this.releaseTopAnim(key);
+    }
+  }
+
+  /**
+   * Draws the map from the asset pack that is active now (assetPack.ts), after a switch. The old art stays on screen until the new
+   * pack's ground, the buildings asked for so far and the parts of the world in view (wasted, frozen, peak) are loaded; then all of it
+   * is swapped in one rebuild. The clips follow as on a first load. Rejects when art fails to load: the map then still shows the old
+   * art, so the caller must not free it. Resolves without drawing when a later call took over or the renderer went away.
+   */
+  async reloadArt(): Promise<void> {
+    // Mount has not asked for art yet: it will ask for the active pack's.
+    if (!this.terrainReady) return;
+    const generation = ++this.artGeneration;
+    // Mount's own first load may still be coming in from the old pack; it writes `this.textures` when it does.
+    await this.terrainReady.catch(() => {});
+    const families = [...this.familiesRequested];
+    const packs = [
+      ...(this.wastedPackLoading ? (['wasted'] as const) : []),
+      ...(this.frozenPackLoading ? (['frozen'] as const) : []),
+      ...(this.peakPackLoading ? (['peak'] as const) : []),
+    ];
+    let buildings: TileTextures | undefined;
+    const [terrain, ...packArt] = await Promise.all([
+      loadTerrainAtlas(),
+      ...packs.map((pack) => loadPackAtlases(pack)),
+      requestStaticFamilies(families, (textures) => {
+        buildings = textures;
+      }),
+    ]);
+    if (this.destroyed || generation !== this.artGeneration) return;
+
+    // Nothing may hold a texture of the old pack after this: the caller frees its pages.
+    this.finishPendingTransitionFades();
+    this.stopTopAnimations();
+    // A family released while its new art was on the way is out of the loader again.
+    const buildingArt = buildings && removeFamiliesFromTextures(buildings, this.familiesReleased);
+    this.textures = [buildingArt, ...packArt].reduce<TileTextures>((all, art) => (art ? mergeTileTextures(all, art) : all), terrain);
+    if (packs.includes('peak')) this.peakPackLoaded = true;
+    this.familiesRequested = new Set(families.filter((family) => !this.familiesReleased.has(family)));
+    this.familiesPending.clear();
+    this.lastTerrainPlan = null;
+    this.rebuildAll();
+    this.applyBuildGhosts();
   }
 
   /**
@@ -5563,10 +5631,11 @@ export class HexMapRenderer {
       this.familiesPending.add(family);
       this.familiesReleased.delete(family);
     }
+    const generation = this.artGeneration;
     return requestStaticFamilies(
       families,
       (partial) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, removeFamiliesFromTextures(partial, this.familiesReleased));
         this.redrawChangedArt();
         // A build ghost whose family just arrived has its art now.
@@ -5575,10 +5644,12 @@ export class HexMapRenderer {
       onPage,
     ).then(
       () => {
+        if (generation !== this.artGeneration) return;
         for (const family of families) this.familiesPending.delete(family);
         if (!this.destroyed && this.textures) this.rebuildAll();
       },
       (err) => {
+        if (generation !== this.artGeneration) return;
         // What was not loaded is asked for again by the next rebuild.
         for (const family of families) {
           this.familiesRequested.delete(family);
@@ -5670,9 +5741,10 @@ export class HexMapRenderer {
     if (this.frozenPackLoading) return;
     if (!this.options.worldModel.isFrozenEnabled()) return;
 
+    const generation = this.artGeneration;
     this.frozenPackLoading = loadPackAtlases('frozen')
       .then((frozen) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, frozen);
         this.rebuildAll();
       })
@@ -5691,9 +5763,10 @@ export class HexMapRenderer {
     if (this.peakPackLoading) return;
     if (this.options.worldModel.getMountainStyle() !== 'peak') return;
 
+    const generation = this.artGeneration;
     this.peakPackLoading = loadPackAtlases('peak')
       .then((peak) => {
-        if (this.destroyed || !this.textures) return;
+        if (this.destroyed || !this.textures || generation !== this.artGeneration) return;
         this.textures = mergeTileTextures(this.textures, peak);
         this.peakPackLoaded = true;
         this.rebuildAll();
@@ -6480,7 +6553,7 @@ export class HexMapRenderer {
 
       const grid = isoGridPosition(c, TILE_W, TILE_H);
       const flat = inflated.flatMap((p) => [grid.x + p.x, grid.y + p.y]);
-      this.terrainFlat.poly(flat).fill({ color: worldHexFill(terrain, worldModel.isWastedLandAt(c.q, c.r)) });
+      this.terrainFlat.poly(flat).fill({ color: worldHexFill(terrain, worldModel.isWastedLandAt(c.q, c.r), activeAssetPack()) });
       // A giant's footprint gets outlined once all fills are down (few hexes, so the Tile lookup for its family is cheap).
       const anchor = worldModel.giantAnchorAt(c);
       const family = anchor ? (worldModel.getTile(c.q, c.r).giant?.family as GiantFamily | undefined) : undefined;
