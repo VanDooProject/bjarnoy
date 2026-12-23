@@ -138,7 +138,7 @@ import {
 } from './textures';
 import { TILE_H, TILE_W } from './tileSize';
 import { isWallBuilding } from './ringCatalogue';
-import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
+import { GIANT_MAX_RISE_NATIVE, giantCoverage, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
 import type { PeakCoverage } from './peakPieces';
 import { bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
@@ -4590,6 +4590,11 @@ export class HexMapRenderer {
       this.options.onHoverChange?.(null);
       return;
     }
+    // The preview draws only a crop of the island: the land past it is there, but not on screen.
+    if (this.drawnGroundCoords([coord]).length === 0) {
+      this.options.onHoverChange?.(null);
+      return;
+    }
     const tile = worldModel.getTile(coord.q, coord.r);
     // Water is never a valid target to found on, so the landing page's
     // pre-founding preview (settlement mode, no settlement yet) hides the
@@ -4603,13 +4608,14 @@ export class HexMapRenderer {
     }
 
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
-    // A hex covered by a giant highlights the giant's whole 7-hex footprint
+    // A hex covered by a giant highlights the giant's whole 7-hex footprint (as far as it is drawn)
     // (the object, not the one hex under the cursor), in the same `hover`
     // layer as any other tile - under terrainTop, so the art sits on top of
     // the highlight exactly the way every other tile's topping does.
     if (tile.giant) {
+      const drawn = this.drawnGroundCoords(giantCoverage(tile.giant.anchor).map((c) => c.coord));
       this.hoverLayer
-        .poly(giantFootprintOutline(tile.giant.anchor, TILE_W, TILE_H).flatMap((p) => [p.x, p.y]))
+        .poly(hexUnionOutline(drawn, TILE_W, TILE_H).flatMap((p) => [p.x, p.y]))
         .fill({ color: HOVER_FILL, alpha: 0.28 })
         .stroke({ width: 4, color: HOVER_STROKE, alpha: 1 });
     } else {
@@ -5725,6 +5731,17 @@ export class HexMapRenderer {
     }
   }
 
+  /**
+   * Those of `coords` whose ground the map draws: before founding only the preview's crop (`previewGroundCoords`), else all.
+   * The ground and everything put straight onto it (the bog edge border, the hover) go through this one crop, so nothing
+   * outlines a hex the preview never draws.
+   */
+  private drawnGroundCoords(coords: AxialCoord[]): AxialCoord[] {
+    return this.options.mode === 'settlement' && !this.settlement()
+      ? previewGroundCoords(coords, this.options.worldModel, this.options)
+      : coords;
+  }
+
   private rebuildAll() {
     if (!this.app) return;
     if (this.options.mode === 'settlement' && !this.textures) return;
@@ -5739,12 +5756,7 @@ export class HexMapRenderer {
     const rect = visibleWorldRect(this.camera, this.viewport, VISIBLE_RECT_MARGIN);
     this.rebuildBounds = this.scanBoundsOfRect(rect);
     const coords = this.coordsInRect(rect, this.scanClipSources(fogActive));
-    // The ground and everything drawn straight onto it (the bog edge border) share one crop, so nothing outlines a hex
-    // the preview never draws.
-    const groundCoords =
-      this.options.mode === 'settlement' && !this.settlement()
-        ? previewGroundCoords(coords, this.options.worldModel, this.options)
-        : coords;
+    const groundCoords = this.drawnGroundCoords(coords);
     const deepFogOnly =
       this.options.mode === 'world' && fogActive && fogDebugFlags.terrainCull && this.isEntirelyDeepFog(rect);
     this.deepFogOnly = deepFogOnly;
