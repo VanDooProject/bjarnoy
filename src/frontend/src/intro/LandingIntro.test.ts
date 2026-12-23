@@ -6,7 +6,7 @@ import { BEATS } from './beats/registry';
 import type { BeatId } from './beats/types';
 import { introSignal } from './introSignal';
 import { IDLE_DIM_MS } from './useIdleDim';
-import { beatsFor, CLIP_MS, holdMinMs, VOICE_TAIL_MS } from './introVoice';
+import { beatsFor, CLIP_MS, holdMinMs, IntroVoice, VOICE_TAIL_MS } from './introVoice';
 import { buildTimeline, fmtTime, selectBeats } from './timeline';
 import { advanceAndRender } from '../test/advanceAndRender';
 import { mapCovered } from '../composables/useMapCover';
@@ -440,6 +440,24 @@ describe('LandingIntro', () => {
       await vi.advanceTimersByTimeAsync(CLIP_MS.de.fire + VOICE_TAIL_MS);
       expect(root(w).attributes('data-voice-beat')).toBe('prophecy');
       w.unmount();
+    });
+
+    it('while the hold waits for the tiles, its music starts again with every loop of the scene, and stops doing so at landfall', async () => {
+      const loopHold = vi.spyOn(IntroVoice.prototype, 'loopHold');
+      const w = await mountIntro();
+      const introMs = BEATS_EN.filter((b) => b.role === 'intro').reduce((ms, b) => ms + b.durationMs, 0);
+      const loopMs = BEATS_EN.find((b) => b.role === 'hold')!.loopMs!;
+      await advanceAndRender(introMs + loopMs - 1);
+      expect(beat(w)).toBe('hold');
+      expect(loopHold).not.toHaveBeenCalled();
+      await advanceAndRender(1);
+      expect(loopHold).toHaveBeenCalledTimes(1);
+      await advanceAndRender(loopMs);
+      expect(loopHold).toHaveBeenCalledTimes(2);
+      await w.setProps({ loaded: true });
+      expect(beat(w)).toBe('landfall');
+      expect(loopHold).toHaveBeenCalledTimes(2);
+      loopHold.mockRestore();
     });
 
     it('the sound button toggles label, state and the voice; pause pauses the clip; skip leads to the landfall clip', async () => {

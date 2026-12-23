@@ -89,6 +89,18 @@ fire lit, nothing moving). The saga starts only on a click.
 - The replay starts with the sound on.
 - Pause pauses the clip, skip stops it.
 
+## Music
+
+- Lyre, held low strings and drums lie under the voice, quieter than it. No other sound effects.
+- Each beat has its own piece, timed to the scene: three drum strokes for the seers' word and slower ones as the island
+  sinks (prophecy), a drum as the sail opens and the lyre in full as the ship leaves (sending), two soft strokes each time
+  the giant's eye opens (ravens), one stroke per pull of the oars (hold), lyre and drums in full (landfall).
+- It follows everything the voice does: it starts with its beat, also while the sound is off, joins at the right point
+  after a jump on the timeline, pauses with the intro, and has the same speaker and volume.
+- A piece rings out 1.5 s over the next one. One that is cut short (the end of the hold, a skip, a jump) fades out in
+  0.4 s. During the hold the music starts again with every 12 s loop of the scene.
+- It loads after the voice clips, one piece at a time, and the landfall does not wait for it.
+
 ## Login
 
 - On the landing page (and its loop) a button sits at the top right. Without a login it reads "Log in": it closes
@@ -181,7 +193,10 @@ What a visitor without a settlement sees after "Go to the map": the island previ
     at the lowest (0.25 + 0.75 of the light).
   - Darkening (a full-scene dark layer): 0 to 0.45 by 0.3 s, held to 0.7 s, to 0.1 by 1 s, to 0 by 3.4 s.
   - The prophecy beat's own fire flare, light and arm animations are unchanged; it starts from the end state above.
-- All code, no loaded assets except the voice clips (`src/frontend/src/intro/audio/{en,de}/<n>-<beat>.mp3`):
+- The music (`src/frontend/src/intro/music/`) is synthesised by `scripts/shorts/saga_music.py` in the 3D_assets repo. A beat
+  lasts as long as its voice clip, so the first four pieces exist per language (`{en,de}/music-<beat>.mp3`); the hold's and
+  the landfall's are shared. A voice clip with a new length needs its piece made again.
+- All code, no loaded assets except the voice clips (`src/frontend/src/intro/audio/{en,de}/<n>-<beat>.mp3`) and the music:
   scenes are inline SVG in the components, animated with CSS (transform and opacity only, so it stays smooth
   while the map loads).
 - Fog and smoke: a small tileable noise texture generated once at runtime from a fixed seed (canvas 2D), then only
