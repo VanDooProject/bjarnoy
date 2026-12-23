@@ -42,5 +42,6 @@ old art and nothing is freed. During step 3 both packs' pages of the view are in
 - 3D_assets: a theme (its README, "Asset packs"), rendered and packed into `atlas-<name>/`.
 - `ASSET_PACKS` in `lib/map/assetPack.ts`.
 - The folder in the globs of `atlasManifests.ts`, `atlasIndex.ts` and `atlas.ts` (a glob has to be a literal).
-- The world map's flat colours, `WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`.
+- The colours the map draws itself to match the art: the world map's ground (`WORLD_ASSET_PACK_FILL` in `HexMapRenderer.ts`) and the bog
+  borders (`BOG_EDGE_COLORS` in `bogEdge.ts`).
 - Its name in `profile.graphics.landscapes`, English and German.
