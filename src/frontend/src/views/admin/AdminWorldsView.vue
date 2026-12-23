@@ -5,10 +5,12 @@ import { api, ApiError } from '../../api/client';
 import DateTimeField from '../../components/admin/DateTimeField.vue';
 import MidgameStartWizard from '../../components/admin/MidgameStartWizard.vue';
 import type { AdminWorldResponse, MountainStyle } from '../../api/types';
+import { ASSET_PACKS, nextAssetPackChange, wantedAssetPack, type AssetPack } from '../../lib/map/assetPack';
 import type { MessageSchema } from '../../i18n/schema';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { dateTimePattern, formatDateTime, formatRelativeTime, parseDateTime } from '../../lib/dateTimeFormat';
 import { DEFAULT_GENERATION } from '../../lib/map/worldGenerator';
+import { serverNow } from '../../lib/time/serverClock';
 
 const { t, locale } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -25,6 +27,9 @@ interface Draft {
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
   mountainStyle: MountainStyle;
+  assetPack: AssetPack;
+  assetPackFrom: string;
+  assetPackUntil: string;
   renownFollowsSpeed: boolean;
   hidden: boolean;
   endbossAt: string;
@@ -45,6 +50,9 @@ function draftFor(world: AdminWorldResponse): Draft {
     joinsClosed: world.joinsClosed,
     frozenIslesEnabled: world.frozenIslesEnabled,
     mountainStyle: world.mountainStyle,
+    assetPack: world.assetPack,
+    assetPackFrom: formatDateTime(world.assetPackFrom, locale.value),
+    assetPackUntil: formatDateTime(world.assetPackUntil, locale.value),
     renownFollowsSpeed: world.renownFollowsSpeed,
     hidden: world.hidden,
     endbossAt: formatDateTime(world.endbossAt, locale.value),
@@ -59,7 +67,7 @@ function draftFor(world: AdminWorldResponse): Draft {
 // changes, re-write what is typed into the new layout so it still parses.
 watch(locale, (next, prev) => {
   for (const draft of Object.values(drafts)) {
-    for (const key of ['startsAt', 'endbossAt'] as const) {
+    for (const key of ['startsAt', 'endbossAt', 'assetPackFrom', 'assetPackUntil'] as const) {
       const parsed = parseDateTime(draft[key], prev);
       if (parsed.ok) draft[key] = formatDateTime(parsed.iso, next);
     }
@@ -77,8 +85,13 @@ const newWorld = reactive({
   error: null as string | null,
 });
 
+/** The asset pack's date texts; the default pack has none, whatever was typed while another one was picked. */
+function assetPackDates(d: Draft): [from: string, until: string] {
+  return d.assetPack === 'default' ? ['', ''] : [d.assetPackFrom, d.assetPackUntil];
+}
+
 function editedFields(d: Draft): string {
-  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.mountainStyle, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes]);
+  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.mountainStyle, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes, d.assetPack, ...assetPackDates(d)]);
 }
 
 // A new-world form with a name or seed typed, or a world setting changed but not saved.
@@ -213,7 +226,10 @@ async function saveSettings(world: AdminWorldResponse) {
 
   const startsAt = parseDateTime(draft.startsAt, locale.value);
   const endbossAt = parseDateTime(draft.endbossAt, locale.value);
-  if (!startsAt.ok || !endbossAt.ok) {
+  const [fromText, untilText] = assetPackDates(draft);
+  const assetPackFrom = parseDateTime(fromText, locale.value);
+  const assetPackUntil = parseDateTime(untilText, locale.value);
+  if (!startsAt.ok || !endbossAt.ok || !assetPackFrom.ok || !assetPackUntil.ok) {
     draft.error = t('adminWorlds.dateInvalid', { pattern: dateTimePattern(locale.value) });
     return;
   }
@@ -228,6 +244,9 @@ async function saveSettings(world: AdminWorldResponse) {
       joinsClosed: draft.joinsClosed,
       frozenIslesEnabled: draft.frozenIslesEnabled,
       mountainStyle: draft.mountainStyle,
+      assetPack: draft.assetPack,
+      assetPackFrom: assetPackFrom.iso,
+      assetPackUntil: assetPackUntil.iso,
       renownFollowsSpeed: draft.renownFollowsSpeed,
       hidden: draft.hidden,
       endbossAt: endbossAt.iso,
@@ -248,6 +267,23 @@ const MOUNTAIN_STYLES: readonly MountainStyle[] = ['singleTile', 'peak'];
 
 function mountainStyleName(style: MountainStyle): string {
   return t(`adminWorlds.mountainStyles.${style}`);
+}
+
+function assetPackName(pack: AssetPack): string {
+  return t(`adminWorlds.assetPacks.${pack}`);
+}
+
+/** What the world's players see now: the pack (with its end), one still to come, or the default. */
+function assetPackStateText(world: AdminWorldResponse): string {
+  const schedule = { pack: world.assetPack, from: world.assetPackFrom, until: world.assetPackUntil };
+  const now = serverNow();
+  const pack = assetPackName(schedule.pack);
+  if (wantedAssetPack(schedule, 'world', now) !== 'default') {
+    return schedule.until ? t('adminWorlds.assetPackState.until', { pack, date: formatDateTime(schedule.until, locale.value) }) : pack;
+  }
+  return nextAssetPackChange(schedule, 'world', now) === null
+    ? assetPackName('default')
+    : t('adminWorlds.assetPackState.from', { pack, date: formatDateTime(schedule.from, locale.value) });
 }
 
 // The run states a world can be put in, with the backend action that gets
@@ -355,6 +391,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <th>{{ $t('adminWorlds.columns.frozenIsles') }}</th>
           <th>{{ $t('adminWorlds.columns.mountainStyle') }}</th>
           <th>{{ $t('adminWorlds.columns.generationVersion') }}</th>
+          <th>{{ $t('adminWorlds.columns.assetPack') }}</th>
           <th>{{ $t('adminWorlds.columns.renownFollowsSpeed') }}</th>
           <th>{{ $t('adminWorlds.columns.hidden') }}</th>
           <th>{{ $t('adminWorlds.columns.seed') }}</th>
@@ -373,6 +410,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <td>{{ world.frozenIslesEnabled ? $t('adminWorlds.frozenIsles.enabled') : $t('adminWorlds.frozenIsles.disabled') }}</td>
           <td>{{ mountainStyleName(world.mountainStyle) }}</td>
           <td>{{ world.generation.generationVersion }}</td>
+          <td>{{ assetPackStateText(world) }}</td>
           <td>{{ world.renownFollowsSpeed ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.hidden ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.seed }}</td>
@@ -414,6 +452,25 @@ async function applyRunState(world: AdminWorldResponse) {
         <select :id="`mountain-style-${world.id}`" v-model="drafts[world.id].mountainStyle">
           <option v-for="style in MOUNTAIN_STYLES" :key="style" :value="style">{{ mountainStyleName(style) }}</option>
         </select>
+
+        <label :for="`asset-pack-${world.id}`">{{ $t('adminWorlds.fields.assetPack') }}</label>
+        <select :id="`asset-pack-${world.id}`" v-model="drafts[world.id].assetPack">
+          <option v-for="pack in ASSET_PACKS" :key="pack" :value="pack">{{ assetPackName(pack) }}</option>
+        </select>
+
+        <template v-if="drafts[world.id].assetPack !== 'default'">
+          <label :for="`asset-pack-from-${world.id}`">{{ $t('adminWorlds.fields.assetPackFrom') }}</label>
+          <div>
+            <DateTimeField :id="`asset-pack-from-${world.id}`" v-model="drafts[world.id].assetPackFrom" />
+            <p class="field-hint">{{ $t('adminWorlds.fields.assetPackFromHint') }}</p>
+          </div>
+
+          <label :for="`asset-pack-until-${world.id}`">{{ $t('adminWorlds.fields.assetPackUntil') }}</label>
+          <div>
+            <DateTimeField :id="`asset-pack-until-${world.id}`" v-model="drafts[world.id].assetPackUntil" />
+            <p class="field-hint">{{ $t('adminWorlds.fields.assetPackUntilHint') }}</p>
+          </div>
+        </template>
 
         <label :for="`renown-speed-${world.id}`">{{ $t('adminWorlds.fields.renownFollowsSpeed') }}</label>
         <input :id="`renown-speed-${world.id}`" v-model="drafts[world.id].renownFollowsSpeed" type="checkbox" />
@@ -497,6 +554,11 @@ async function applyRunState(world: AdminWorldResponse) {
 }
 .fields .datetime-field {
   align-items: flex-start;
+}
+.field-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 .fields input[type='checkbox'] {
   justify-self: start;

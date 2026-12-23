@@ -26,6 +26,7 @@
     "endboss": "Endboss",
     "frozenIsles": "Frozen isles",
     "mountainStyle": "Mountain style",
+    "assetPack": "Landscape",
     "generationVersion": "Generation version",
     "renownFollowsSpeed": "Renown follows speed",
     "hidden": "Hidden",
@@ -56,6 +57,14 @@
     "singleTile": "Single tile",
     "peak": "Peak"
   },
+  "assetPacks": {
+    "default": "Standard",
+    "snow": "Snow"
+  },
+  "assetPackState": {
+    "from": "{pack} from {date}",
+    "until": "{pack} until {date}"
+  },
   "yes": "Yes",
   "no": "No",
   "fields": {
@@ -65,6 +74,11 @@
     "closedToNewPlayers": "Closed to new players",
     "frozenIslesEnabled": "Frozen isles enabled",
     "mountainStyle": "Mountain style",
+    "assetPack": "Landscape",
+    "assetPackFrom": "Snow from",
+    "assetPackFromHint": "Empty: at once.",
+    "assetPackUntil": "Snow until",
+    "assetPackUntilHint": "Empty: no end.",
     "renownFollowsSpeed": "Renown follows world speed",
     "hidden": "Hidden from players",
     "endbossAt": "Endboss at"
