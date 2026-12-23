@@ -61,6 +61,22 @@
 - write down only what I asked for or decided: no "not planned" / "won't do" entries unless I explicitly list something as a
   don't or no-go
 
+# standing rules go into the repos
+- MUST: a standing rule I give u ("always", "never", "write this down as a rule") is written into the repos, NOT only into the
+  instructions or the memory of a Claude project. Those can change without a PR, and a session outside that project never sees
+  them
+- write it into this file, or into the doc it belongs to, and open the PR for it in the same piece of work in which the rule
+  came up. Check first whether it is already there. Game wishes keep their own rule above (ask before saving)
+- a rule that also holds for `VanDooProject/3D_assets` or `VanDooProject/bg_assets_hextile` goes into their `AGENTS.md` too
+- the project instructions may carry the same rule as a copy. If the two say different things, tell me instead of picking one
+  silently
+
+# outside assets: only what is free for commercial use
+- MUST: only use material that is free for business (commercial) use. This covers fonts, sounds, melodies, recordings, voices,
+  textures, models, pictures, icons and any other outside asset, placeholders included
+- check the licence at the source before using something, and note source and licence next to the files, the way
+  `src/frontend/src/assets/fonts/README.md` does
+
 # no unrequested special conditions
 - don't add special conditions, special cases or fallbacks I didn't ask for: no "only if the art is
   already packed" checks, no "hide this until X ships" switches, no special cases for existing
@@ -295,7 +311,8 @@
   `docs/design/copy-guidelines.md`, other strings for the same concept) and use it. One name per concept, everywhere: no
   second word for the same thing, and no word that already means something else in the game (e.g. „Lager" is storage,
   so a wildlife camp is „Revier")
-- translate the meaning in the game, not the English word: "slot", "sheet", "drawer", "retarget" are UI or code words,
+- MUST, for every language and every text (UI, docs pages, posts): translations carry the meaning in context, never word by
+  word. Translate the meaning in the game, not the English word: "slot", "sheet", "drawer", "retarget" are UI or code words,
   not things in the game world
 - plain and factual. No slogans, punchlines, sales pitch ("no account, nothing to install"), "made with love", cute
   asides, reassurance filler ("these are the real rules", "no mockups") or self-aware "honest" notes. Check new copy
