@@ -3,10 +3,11 @@
 // the whole settlement view, laid on whatever the ground art shows as snow.
 //
 // Drifts belong to open ground: they fade out towards every hex with something standing on it (`setSheltered`), so none runs into a
-// building's yard or the foot of a mountain and stops there.
+// building's yard or the foot of a mountain and stops there. The other way round, the soft shadow such a hex's art has all over its
+// ground ends at the hex's edge, a grey hexagon in the snow: it is carried on into the open hexes around it and fades out there.
 //
 // The field is worked out once, on the GPU, into a repeating texture (`SnowDrifts.bake`); the filter on the ground sprites then costs
-// three texture reads a pixel. It sits inside the ground's LayerCache, so it only runs when the ground is shaded again.
+// four texture reads a pixel. It sits inside the ground's LayerCache, so it only runs when the ground is shaded again.
 import {
   BufferImageSource,
   Container,
@@ -38,6 +39,8 @@ const OPEN_TEXTURE_SIZE = 256;
 /** The side of a drift facing the light, and what its shade multiplies the snow by. */
 const LIT_COLOR = 0xfbfdfe;
 const SHADE_COLOR = 0xb4c4e2;
+/** How dark the shadow of the art is at the edge of a hex with something on it: the median over the snow pack's forests (0.14), mountains (0.17) and buildings (0.09). */
+const SHELTER_SHADOW = 0.14;
 
 // The quad covers the target; vUV runs 0..1 over the pattern: x along the wind, y across it.
 const BAKE_VERTEX = `
@@ -133,11 +136,18 @@ void main() {
   if (snow <= 0.0) return;
 
   vec2 world = (vTextureCoord * uInputSize.xy + uOutputFrame.xy - uView.xy) / uView.z;
+  vec2 hex = vec2((world.x / uTile.x - 0.5) / 0.75, world.y / (uTile.y * 0.8660254) - 0.5);
+  hex.y -= 0.5 * hex.x;
   // 1 in the middle of an open hex, 0 in that of a sheltered one, 0.5 on the edge between the two.
-  float q = (world.x / uTile.x - 0.5) / 0.75;
-  float r = world.y / (uTile.y * 0.8660254) - 0.5 - 0.5 * q;
-  snow *= smoothstep(0.5, 0.95, texture(uOpen, (vec2(q, r) + 0.5) / ${OPEN_TEXTURE_SIZE}.0).r);
-  if (snow <= 0.0) return;
+  float open = smoothstep(0.5, 0.95, texture(uOpen, (hex + 0.5) / ${OPEN_TEXTURE_SIZE}.0).r);
+  // The hex the pixel is in: a sheltered one has its shadow already.
+  vec3 cube = vec3(hex, -hex.x - hex.y);
+  vec3 near = floor(cube + 0.5);
+  vec3 off = abs(near - cube);
+  if (off.x > off.y && off.x > off.z) near.x = -near.y - near.z;
+  else if (off.y > off.z) near.y = -near.x - near.z;
+  colour *= 1.0 - ${SHELTER_SHADOW} * snow * (1.0 - open) * texture(uOpen, (near.xy + 0.5) / ${OPEN_TEXTURE_SIZE}.0).r;
+  snow *= open;
 
   vec2 ground = world / uTile;
   float c = cos(${WIND_RADIANS.toFixed(6)});

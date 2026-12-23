@@ -71,6 +71,9 @@ repeats as a pattern. The relief of the snow is drawn here instead, over all til
   mountain (`standsOnGround` in `HexMapRenderer.ts`). Such a hex has none, and they are back at full strength in the middle of the next
   one. `planTerrainEntries` lists those hexes with the art it picks, and `SnowDrifts.setSheltered` keeps them in a 256 x 256 texture,
   one texel a hex, that is read with linear filtering. It is uploaded only when the list changed, which also shades the ground again.
+- The art of such a hex has a soft shadow all over its ground, which ends at the hex's edge: a grey hexagon in the white. The same
+  filter carries it on into the open hexes around it (`SHELTER_SHADOW`, the median darkness of the snow pack's own shadows at the edge)
+  and lets it fade out there.
 - Settlement view only, and only while the snow art is on the map: `HexMapRenderer.setWinter` turns it on in the step that swaps the art,
   as it does with the ice.
 

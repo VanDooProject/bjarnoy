@@ -1299,8 +1299,9 @@ of one cached layer, each read back. These are upper bounds to compare with each
 - The drifts cost a second pass over the ground layer. It runs when that layer is shaded again (a pan past the margin, a zoom step), not
   on the frames between, and only with the snow pack.
 - Their texture is worked out once per map view: 1.05 s here, for 1536 x 1536 pixels of 30 noise reads each. At 2048 x 2048 it was 2.2 s.
-- Fading the drifts out towards hexes with something on them costs one more texture read a pixel: 204 ms a shade against 200 ms without
-  it, which is within the noise. The texture behind it is 64 KB and is uploaded only when the list of those hexes changed.
+- Fading the drifts out towards hexes with something on them, and carrying their shadow on, costs two more texture reads a pixel: 196 ms a
+  shade against 200 ms before, which is within the noise. The texture behind it is 64 KB and is uploaded only when the list of those
+  hexes changed.
 - The ice costs about 10 % of a water shade in a view with a long coast. The water layer is shaded on every water step, so this is
   the part to look at first on a slow phone. Neither was measured on a real GPU.
 - Memory: the drift texture is 2.3 MB (one channel), and the filter needs one more target of the ground layer's size while it shades.
