@@ -67,6 +67,10 @@ repeats as a pattern. The relief of the snow is drawn here instead, over all til
   it: it depends on neither the world nor the camera.
 - A filter on the ground sprites (`terrainBase`) lays it on whatever the art shows as snow: bright pixels with next to no colour. Water,
   bare sand, moss and earth keep theirs, so a drift runs over a river's bank and stops at the water without the map knowing where that is.
+- They belong to open ground and fade out towards every hex with something standing on it: a building, a wall, a camp, trees, a
+  mountain (`standsOnGround` in `HexMapRenderer.ts`). Such a hex has none, and they are back at full strength in the middle of the next
+  one. `planTerrainEntries` lists those hexes with the art it picks, and `SnowDrifts.setSheltered` keeps them in a 256 x 256 texture,
+  one texel a hex, that is read with linear filtering. It is uploaded only when the list changed, which also shades the ground again.
 - Settlement view only, and only while the snow art is on the map: `HexMapRenderer.setWinter` turns it on in the step that swaps the art,
   as it does with the ice.
 

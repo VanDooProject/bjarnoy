@@ -28,4 +28,17 @@ describe('SnowDrifts', () => {
     expect([...viewOf(drifts).uView]).toEqual([40, -25, 1.5]);
     expect(ground.filterArea).toMatchObject({ x: -100, y: -50, width: 600, height: 400 });
   });
+
+  it('keeps the hexes with something on them, one texel each, and says when they changed', () => {
+    const drifts = new SnowDrifts(168, 0.46);
+    const { open } = drifts as unknown as { open: { resource: Uint8Array } };
+    const sheltered = () => [...open.resource].flatMap((v, i) => (v === 0 ? [i] : []));
+    expect(drifts.setSheltered([])).toBe(false);
+    // Row by r, column by q, wrapped: a hex left of or above the origin has its place too.
+    expect(drifts.setSheltered([{ q: 3, r: 2 }, { q: -1, r: 0 }])).toBe(true);
+    expect(sheltered()).toEqual([255, 2 * 256 + 3]);
+    expect(drifts.setSheltered([{ q: 3, r: 2 }, { q: -1, r: 0 }])).toBe(false);
+    expect(drifts.setSheltered([{ q: 3, r: 2 }])).toBe(true);
+    expect(sheltered()).toEqual([2 * 256 + 3]);
+  });
 });

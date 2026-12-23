@@ -1293,9 +1293,16 @@ type TerrainPlan = {
   animUnits: Set<string>;
   /** The art families whose static pages the drawn hexes need (`staticFamilyFor`), known before that art is loaded. */
   families: Set<string>;
+  /** The hexes with something standing on their ground: no snow drift runs over them (snowDrifts.ts). */
+  sheltered: AxialCoord[];
   drawn: number;
   culled: number;
 };
+
+/** Whether something stands on the hex: a building or a wall, a camp, trees, a mountain. */
+function standsOnGround(tile: Tile): boolean {
+  return tile.terrain === 'forest' || tile.terrain === 'mountain' || !!tile.buildingType || !!drawnCampOf(tile) || !!endgameDrawTile(tile);
+}
 
 /**
  * Whether two terrain sprite sets draw the same art: same hexes, and per hex the same texture and animation clip (by reference)
@@ -2976,7 +2983,7 @@ export class HexMapRenderer {
   private fogMotion = true;
   private drawnAnimUnits = new Set<string>();
   /** What the last settlement `rebuildTerrain` drew: `redrawChangedArt` plans the same hexes again to see whether newly merged art changes any of it. */
-  private lastTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; baseEntries: Map<string, TerrainEntry>; topEntries: Map<string, TerrainEntry> } | null = null;
+  private lastTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; baseEntries: Map<string, TerrainEntry>; topEntries: Map<string, TerrainEntry>; sheltered: AxialCoord[] } | null = null;
   /** The plan `redrawChangedArt` just made, handed to the `rebuildTerrain` of the rebuild it starts so the same hexes are not planned twice. */
   private freshTerrainPlan: { coords: AxialCoord[]; fogActive: boolean; plan: TerrainPlan } | null = null;
   private animUnitsRequested = new Set<string>();
@@ -3647,6 +3654,7 @@ export class HexMapRenderer {
       const t = { x: world.position.x, y: world.position.y, scale: world.scale.x };
       this.snowDrifts ??= new SnowDrifts(TILE_W, groundSquash(TILE_W, TILE_H));
       this.snowDrifts.bake(renderer);
+      if (this.lastTerrainPlan && this.snowDrifts.setSheltered(this.lastTerrainPlan.sheltered)) this.groundCache.invalidate();
       this.snowDrifts.setView(container, { x: t.x + margin, y: t.y + margin, scale: t.scale }, (cached ? coveredWorldRect : viewportWorldRect)(t, viewport.width, viewport.height));
     }
     if (on === !!container.filters?.length) return;
@@ -6371,6 +6379,7 @@ export class HexMapRenderer {
     const textures = this.textures!;
     const animUnits = new Set<string>();
     const families = new Set<string>();
+    const sheltered: AxialCoord[] = [];
     let drawn = 0;
     let culled = 0;
     const baseEntries = new Map<string, TerrainEntry>();
@@ -6405,6 +6414,7 @@ export class HexMapRenderer {
       const plan = this.terrainArtPlanAt(c, tile, river);
       const base = this.baseArtOf(c, plan);
       baseEntries.set(key, { texture: base.texture, coord: c });
+      if (plan.kind === 'giant' || plan.kind === 'peak' || (plan.kind === 'art' && standsOnGround(tile))) sheltered.push(c);
       if (base.top) {
         topEntries.set(key, { texture: base.top.texture, coord: c });
       } else if (plan.kind === 'giant') {
@@ -6472,7 +6482,7 @@ export class HexMapRenderer {
       if (plan.kind !== 'river') drawn++;
     }
 
-    return { baseEntries, topEntries, animUnits, families, drawn, culled };
+    return { baseEntries, topEntries, animUnits, families, sheltered, drawn, culled };
   }
 
   private rebuildTerrain(coords: AxialCoord[], fogActive: boolean) {
@@ -6485,14 +6495,14 @@ export class HexMapRenderer {
 
     const { worldModel } = this.options;
     const fresh = this.freshTerrainPlan;
-    const { baseEntries, topEntries, animUnits, families, drawn, culled } =
+    const { baseEntries, topEntries, animUnits, families, sheltered, drawn, culled } =
       fresh && fresh.fogActive === fogActive && sameCoords(fresh.coords, coords) ? fresh.plan : this.planTerrainEntries(coords, fogActive);
     this.drawnAnimUnits.clear();
     for (const unit of animUnits) this.drawnAnimUnits.add(unit);
     this.drawnFamilies = families;
     fogPerfStats.terrainDrawnCount = drawn;
     fogPerfStats.terrainCulledCount = culled;
-    this.lastTerrainPlan = { coords, fogActive, baseEntries, topEntries };
+    this.lastTerrainPlan = { coords, fogActive, baseEntries, topEntries, sheltered };
 
     this.syncSpriteLayer(this.terrainBase, baseEntries);
     this.syncSpriteLayer(this.terrainTop, topEntries);

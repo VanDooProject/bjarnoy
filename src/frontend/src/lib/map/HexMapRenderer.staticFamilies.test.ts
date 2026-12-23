@@ -25,6 +25,7 @@ interface Plan {
   animUnits: Set<string>;
   baseEntries: Map<string, { texture: unknown; crop?: unknown }>;
   topEntries: Map<string, { texture: unknown }>;
+  sheltered: AxialCoord[];
 }
 interface Internals {
   textures: TileTextures | null;
@@ -79,6 +80,22 @@ describe('HexMapRenderer static building families', () => {
     expect(families).toContain('lumberjack_mixed');
     expect(families).not.toContain('lumberjack');
     expect(families).toContain('stavetower_sand');
+  });
+
+  it('counts a hex as sheltered from the snow drifts when something stands on it, not for its ground', () => {
+    const tiles: Partial<Tile>[] = [
+      { terrain: 'grass' },
+      { terrain: 'sand' },
+      { terrain: 'bog' },
+      { terrain: 'grass', buildingType: 'farm', buildingLevel: 1 },
+      { terrain: 'grass', buildingType: 'palisade' },
+      { terrain: 'forest' },
+      { terrain: 'mountain' },
+      { terrain: 'grass', giant: { family: 'giantshrine', anchor: { q: 7, r: 0 }, part: 'C', orientation: 'E' } },
+    ];
+    const renderer = setup(Object.fromEntries(tiles.map((tile, q) => [`${q},0`, tile])));
+    const { sheltered } = renderer.planTerrainEntries(tiles.map((_, q) => ({ q, r: 0 })), false);
+    expect(sheltered.map((c) => c.q)).toEqual([3, 4, 5, 6, 7]);
   });
 
   it('draws a Harbour without its art as the plain coastal water of its hex, whole, and asks for the art', () => {

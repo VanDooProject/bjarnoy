@@ -2,9 +2,13 @@
 // out in it repeats as a pattern. The snow tiles are therefore nearly plain, and their relief is drawn here: one field of drifts over
 // the whole settlement view, laid on whatever the ground art shows as snow.
 //
-// The field is worked out once, on the GPU, into a repeating texture (`SnowDrifts.bake`); the filter on the ground sprites then costs two
-// texture reads a pixel. It sits inside the ground's LayerCache, so it only runs when the ground is shaded again.
+// Drifts belong to open ground: they fade out towards every hex with something standing on it (`setSheltered`), so none runs into a
+// building's yard or the foot of a mountain and stops there.
+//
+// The field is worked out once, on the GPU, into a repeating texture (`SnowDrifts.bake`); the filter on the ground sprites then costs
+// three texture reads a pixel. It sits inside the ground's LayerCache, so it only runs when the ground is shaded again.
 import {
+  BufferImageSource,
   Container,
   defaultFilterVert,
   Filter,
@@ -20,12 +24,16 @@ import {
 import { hexToRgb01 } from './shaderResources';
 import { NOISE_LATTICE_GLSL, noiseLatticeTexture } from './shaderNoise';
 import type { WorldRect, WorldTransform } from './layerCache';
+import type { AxialCoord } from '../hex/coords';
 
 /** What the drift texture spans before it repeats, in tile widths, and its size in pixels. */
 export const DRIFT_SPAN_TILES = 20;
 const DRIFT_TEXTURE_SIZE = 1536;
 /** The wind's direction in ground space (x right, y towards the viewer): to the right and a little towards the viewer. The tile art's own light and wind (3D_assets, `theme_snow.py`: WIND, LIGHT) are the same. */
 const WIND_RADIANS = (24 * Math.PI) / 180;
+
+/** Side of the texture that says which hexes are open ground, a texel a hex. It repeats, so it only has to be wider than the view. */
+const OPEN_TEXTURE_SIZE = 256;
 
 /** The side of a drift facing the light, and what its shade multiplies the snow by. */
 const LIT_COLOR = 0xfbfdfe;
@@ -105,6 +113,7 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
 uniform sampler2D uDrifts;
+uniform sampler2D uOpen;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
 uniform vec3 uView;
@@ -124,6 +133,12 @@ void main() {
   if (snow <= 0.0) return;
 
   vec2 world = (vTextureCoord * uInputSize.xy + uOutputFrame.xy - uView.xy) / uView.z;
+  // 1 in the middle of an open hex, 0 in that of a sheltered one, 0.5 on the edge between the two.
+  float q = (world.x / uTile.x - 0.5) / 0.75;
+  float r = world.y / (uTile.y * 0.8660254) - 0.5 - 0.5 * q;
+  snow *= smoothstep(0.5, 0.95, texture(uOpen, (vec2(q, r) + 0.5) / ${OPEN_TEXTURE_SIZE}.0).r);
+  if (snow <= 0.0) return;
+
   vec2 ground = world / uTile;
   float c = cos(${WIND_RADIANS.toFixed(6)});
   float s = sin(${WIND_RADIANS.toFixed(6)});
@@ -143,12 +158,23 @@ let sharedDriftProgram: GlProgram | null = null;
 export class SnowDrifts {
   private readonly view: UniformGroup;
   private readonly texture: RenderTexture;
+  private readonly open: BufferImageSource;
+  /** The texels of `open` that are 0, in the order `setSheltered` was given them. */
+  private sheltered: number[] = [];
   private baked = false;
   readonly filter: Filter;
 
   /** `tileWidth`: in world units; `squash`: how much the ground plane is foreshortened up the screen. */
   constructor(tileWidth: number, squash: number) {
     this.texture = RenderTexture.create({ width: 1, height: 1, resolution: 1, scaleMode: 'linear', addressMode: 'repeat', format: 'r8unorm' });
+    this.open = new BufferImageSource({
+      resource: new Uint8Array(OPEN_TEXTURE_SIZE * OPEN_TEXTURE_SIZE).fill(255),
+      width: OPEN_TEXTURE_SIZE,
+      height: OPEN_TEXTURE_SIZE,
+      format: 'r8unorm',
+      scaleMode: 'linear',
+      addressMode: 'repeat',
+    });
     this.view = new UniformGroup({
       uView: { value: new Float32Array([0, 0, 1]), type: 'vec3<f32>' },
       uTile: { value: new Float32Array([tileWidth, tileWidth * squash]), type: 'vec2<f32>' },
@@ -160,8 +186,22 @@ export class SnowDrifts {
       glProgram: sharedDriftProgram,
       resolution: 'inherit',
       antialias: 'inherit',
-      resources: { snowDriftUniforms: this.view, uDrifts: this.texture.source },
+      resources: { snowDriftUniforms: this.view, uDrifts: this.texture.source, uOpen: this.open },
     });
+  }
+
+  /** The hexes with something standing on them, of those drawn. True when they differ from the last ones, so the ground has to be shaded again. */
+  setSheltered(hexes: Iterable<AxialCoord>): boolean {
+    const wrap = (n: number) => n & (OPEN_TEXTURE_SIZE - 1);
+    const next = Array.from(hexes, ({ q, r }) => wrap(r) * OPEN_TEXTURE_SIZE + wrap(q));
+    const last = this.sheltered;
+    if (next.length === last.length && next.every((texel, i) => texel === last[i])) return false;
+    const open = this.open.resource as Uint8Array;
+    for (const texel of last) open[texel] = 255;
+    for (const texel of next) open[texel] = 0;
+    this.sheltered = next;
+    this.open.update();
+    return true;
   }
 
   /** The camera the ground is about to be shaded under (a target pixel is `world * scale + (x, y)`) and the world rect that shows. */
@@ -201,5 +241,6 @@ export class SnowDrifts {
   destroy(): void {
     this.filter.destroy();
     this.texture.destroy(true);
+    this.open.destroy();
   }
 }
