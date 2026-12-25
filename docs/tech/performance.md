@@ -884,6 +884,24 @@ Raw `summary.md` / `results.json` of every run are in `C:\Users\user\bjarnoy-ben
 polling client, `main-*` and `fixed-*` the table above, `pool-*` the pool sizes). Re-run with
 `powershell -File scripts\load-bench\stack.ps1 -PgBin …` and `node scripts/load-bench/run.mjs --users N --bursts 2 --channel msedge`.
 
+## Army reads by area (measured 2026-12-25)
+
+An army row stores the box around its route (`RouteQMin` … `RouteRMax`, written with every save). The field battle check reads only
+armies whose box touches the settling army's path, and the foreign armies read only those whose box touches the viewer's sight. Before,
+both loaded every travelling army of the world. 100 players in one world, about 300 armies on long marches, one run each on a fresh
+database in a 4-core cloud sandbox. The two query rows cover the time in which the armies were sent:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Field battle check: rows read / Postgres time | 95,124 / 2.3 s (635 calls) | 1,035 / 0.17 s (643 calls) |
+| Foreign armies: rows read / Postgres time | 17,755 / 0.44 s (118 calls) | 343 / 0.10 s (122 calls) |
+| `GET /worlds/{id}/armies` p50 with the armies marching, one at a time | 97 ms | 61 ms |
+| The same with no army in the field | 17 ms | 17 ms |
+
+The conditions run over the world's army rows without an index of their own: at this table size the cost was reading and tracking the
+rows, not finding them. `ArmyDueSource` (the scheduler) still reads every travelling army of the world, once per dispatch here (297 calls,
+1.1 s of Postgres time).
+
 ## Load baseline at scale (measured 2026-12-14)
 
 This is the same desktop and harness as the 2026-12-13 load baseline (Postgres 18.3 native, headed Edge on one settlement).
