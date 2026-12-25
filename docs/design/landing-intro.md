@@ -80,9 +80,10 @@ fire lit, nothing moving). The saga starts only on a click.
 
 - Every beat has a spoken clip in English and German. Beats 1–5 are the skald's voice; the call, "Land! Laaaaand!", is a
   second voice, the lookout. The caption stays "Land!".
-- The English voice clips come from open models that may be used commercially: Kokoro-82M (Apache 2.0, voice `am_michael`) for
-  the skald, Chatterbox Turbo (MIT, with another Kokoro voice as its reference) for the lookout. `scripts/shorts/saga_voice.py`
-  in the 3D_assets repo makes them: it puts each phrase at a fixed second, so a new take keeps the clip's length.
+- The clips come from open models that may be used commercially. English: Kokoro-82M (Apache 2.0, voice `am_michael`) for the
+  skald, Chatterbox Turbo (MIT) for the lookout, who copies another Kokoro voice. German: Chatterbox Multilingual (MIT), which
+  copies the English skald and lookout, since Kokoro has no German voice. `scripts/shorts/saga_voice.py` in the 3D_assets repo
+  makes them: it puts each phrase at a fixed second, so a new take keeps the clip's length.
 - The clips of the player's language load before the map tiles, in beat order, also while the sound is off.
 - Each clip starts with its beat, also while the sound is off, so turning the sound on joins the clip at the
   point the beat has reached.
