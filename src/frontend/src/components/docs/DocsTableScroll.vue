@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useDocsWideTables } from '../../composables/useDocsWideTables';
+import { readScrollState, requestDocsTableMeasure, watchDocsTable, type DocsTableScrollState, type MeasuredTable } from './docsTableMeasure';
 
 // The one wrapper for a table on a docs page (default slot: the `<table>`).
 // - Scrolls sideways when the table is wider than its column. The first column (the row's name) stays put
@@ -24,28 +25,18 @@ const scrollable = ref(false);
 const showToggle = computed(() => wideScreen.value && overflowing.value);
 const widened = computed(() => showToggle.value && wideSetting.enabled.value);
 
-// The table's natural width (as narrow as its content lets it get), independent of how wide its box is now.
-function naturalWidth(table: HTMLElement): number {
-  const previous = table.style.width;
-  table.style.width = 'min-content';
-  const width = table.offsetWidth;
-  table.style.width = previous;
-  return width;
+function applyScroll(state: DocsTableScrollState): void {
+  scrollable.value = state.scrollable;
+  scrolled.value = state.scrolled;
+  moreRight.value = state.moreRight;
 }
-
 function updateScrollState(): void {
-  const el = scroller.value;
-  if (!el) return;
-  scrollable.value = el.scrollWidth > el.clientWidth + 1;
-  scrolled.value = el.scrollLeft > 0;
-  moreRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+  if (scroller.value) applyScroll(readScrollState(scroller.value));
 }
 
+let measured: MeasuredTable | null = null;
 function measure(): void {
-  const table = scroller.value?.querySelector('table');
-  const column = root.value;
-  if (table && column) overflowing.value = naturalWidth(table) > column.clientWidth + 1;
-  updateScrollState();
+  if (measured) requestDocsTableMeasure(measured);
 }
 
 let media: MediaQueryList | null = null;
@@ -54,25 +45,30 @@ function onMediaChange(): void {
   void nextTick(measure);
 }
 
-let observer: ResizeObserver | null = null;
+let stopWatching: (() => void) | null = null;
 onMounted(() => {
   if (typeof window.matchMedia === 'function') {
     media = window.matchMedia(WIDE_QUERY);
     media.addEventListener('change', onMediaChange);
     wideScreen.value = media.matches;
   }
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(measure);
-    if (root.value) observer.observe(root.value);
-    if (scroller.value) observer.observe(scroller.value);
-    const table = scroller.value?.querySelector('table');
-    if (table) observer.observe(table);
-  }
-  measure();
+  const table = scroller.value?.querySelector('table');
+  if (!root.value || !scroller.value || !table) return;
+  measured = {
+    column: root.value,
+    scroller: scroller.value,
+    table,
+    apply: (size) => {
+      overflowing.value = size.overflowing;
+      applyScroll(size.scroll);
+    },
+  };
+  stopWatching = watchDocsTable(measured);
 });
 onBeforeUnmount(() => {
-  observer?.disconnect();
-  observer = null;
+  stopWatching?.();
+  stopWatching = null;
+  measured = null;
   media?.removeEventListener('change', onMediaChange);
   media = null;
 });
