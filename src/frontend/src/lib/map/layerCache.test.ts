@@ -1,8 +1,10 @@
 import { Container, type Renderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  LAYER_CACHE_SINGLE_USE_CHANGES,
   LAYER_CACHE_ZOOM_RESHADE_MS,
   LayerCache,
+  ReuseWatch,
   cacheMargin,
   cacheTextureSize,
   coveredWorldRect,
@@ -85,6 +87,7 @@ describe('LayerCache paths', () => {
     world: new Container(),
     viewport: { width: 800, height: 600 },
     nowMs: 0,
+    draws: 0,
   });
 
   it('holds its nodes in the slot while the cache is off and shows the cached sprite while it is on', () => {
@@ -122,5 +125,79 @@ describe('LayerCache paths', () => {
     expect(cache.update(frame())).toBe(false);
     expect(cache.shadeCount).toBe(0);
     expect(cache.slot.children[0].visible).toBe(false);
+  });
+});
+
+describe('ReuseWatch', () => {
+  /** Drives the watch like the ticker: `draw` says whether the map draws on a tick, after the watch was asked. */
+  function driver() {
+    const watch = new ReuseWatch();
+    const t: WorldTransform = { x: 0, y: 0, scale: 1 };
+    let draws = 0;
+    return (tick: { changed?: boolean; draw?: boolean; pan?: number } = {}) => {
+      t.x += tick.pan ?? 0;
+      const reused = watch.reused(t, tick.changed ?? false, draws);
+      if (tick.draw ?? tick.changed) draws++;
+      return reused;
+    };
+  }
+  /** A map standing still whose water steps on every sixth tick, and draws only then. */
+  function stand(tick: ReturnType<typeof driver>, steps: number): boolean {
+    let reused = true;
+    for (let i = 0; i < steps * 6; i++) reused = tick({ changed: i % 6 === 0 });
+    return reused;
+  }
+
+  it('gives the cache up once every texture was drawn only once', () => {
+    const tick = driver();
+    tick({ pan: 5, draw: true });
+    expect(stand(tick, LAYER_CACHE_SINGLE_USE_CHANGES - 1)).toBe(true);
+    expect(stand(tick, 2)).toBe(false);
+    expect(stand(tick, 20)).toBe(false);
+  });
+
+  it('takes the cache back on the tick the camera moves, and keeps it for the whole move', () => {
+    const tick = driver();
+    stand(tick, 10);
+    for (let i = 0; i < 60; i++) expect(tick({ changed: i % 6 === 0, draw: true, pan: 3 })).toBe(true);
+  });
+
+  it('takes the cache back once the same picture is drawn again without the camera moving', () => {
+    const tick = driver();
+    expect(stand(tick, 10)).toBe(false);
+    tick({ draw: true });
+    expect(tick()).toBe(true);
+  });
+
+  it('keeps the cache while something else draws the map between the water steps', () => {
+    const tick = driver();
+    for (let i = 0; i < 120; i++) expect(tick({ changed: i % 6 === 0, draw: i % 2 === 0 })).toBe(true);
+  });
+
+  it('keeps the cache for water that stands still', () => {
+    const tick = driver();
+    for (let i = 0; i < 120; i++) expect(tick({ draw: i % 6 === 0 })).toBe(true);
+  });
+});
+
+describe('LayerCache with directWhenSingleUse', () => {
+  it('draws moving water directly while the map stands still, and shades it again when the camera moves', () => {
+    const uniforms = { uTime: 0 };
+    const node = Object.assign(new Container(), { shader: { resources: { water: { _resourceType: 'uniformGroup', uniforms } } } });
+    const cache = new LayerCache([node], [node] as never, () => true, 'nearest', () => false, true);
+    const f = { renderer: { render: vi.fn(), resolution: 1 } as unknown as Renderer, world: new Container(), viewport: { width: 800, height: 600 }, nowMs: 0, draws: 0 };
+    const step = () => {
+      uniforms.uTime++;
+      if (cache.update(f)) f.draws++;
+    };
+    for (let i = 0; i < 10; i++) step();
+    expect(node.parent).toBe(cache.slot);
+    expect(f.draws).toBe(10);
+    const shades = cache.shadeCount;
+    expect(shades).toBeLessThanOrEqual(LAYER_CACHE_SINGLE_USE_CHANGES);
+    f.world.position.x = 7;
+    step();
+    expect(node.parent).not.toBe(cache.slot);
+    expect(cache.shadeCount).toBe(shades + 1);
   });
 });
