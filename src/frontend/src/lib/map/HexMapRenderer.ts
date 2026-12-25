@@ -7002,7 +7002,7 @@ export class HexMapRenderer {
           this.animClockMs,
           (anim.framesPerColumn ?? 0) * col + swayPeriodOffset(anim.textures.length, anim.swayPeriod, h),
         )
-      : phasedStart(timing, h);
+      : phasedStart(timing, h, this.animClockMs);
     const initial = topAnimTextures(anim, start.frame);
     sprite.texture = initial.base;
     if (overlay) overlay.texture = initial.overlay!;
@@ -7016,7 +7016,7 @@ export class HexMapRenderer {
         hash2(col, row, TILE_ACTION_IDLE_SALT),
         Math.floor(hash2(col, row, TILE_ACTION_SEED_SALT) * 0x7fffffff),
       );
-      const begin = actionStart(actionTiming, schedule, hash2(col, row, TILE_ACTION_PHASE_SALT));
+      const begin = actionStart(actionTiming, schedule, hash2(col, row, TILE_ACTION_PHASE_SALT), this.animClockMs);
       const frame = actionHeld ? 0 : begin.frame;
       const actionSprite = this.topOverlayPool.pop() ?? new Sprite();
       actionSprite.texture = anim.action.textures[frame]!;

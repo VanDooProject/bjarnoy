@@ -257,3 +257,53 @@ describe('action loop schedule', () => {
     expect(state.frame).toBe(actionFrameIndex(felling, schedule, playedMs + stepMs));
   });
 });
+
+// The map's cached buildings texture is shaded on every step on which any clip changes its frame.
+describe('clips spawned at different times', () => {
+  const STEP_MS = 1000 / 12;
+  const wheel: ClipTiming = { frameCount: 8, fps: 6, playback: 'loop', pause: 0 };
+  const sway: ClipTiming = { frameCount: 16, fps: 6, playback: 'loop', pause: 0 };
+  const felling: ClipTiming = { frameCount: 64, fps: 6, playback: 'loop', pause: 4 };
+  const schedule = { idleChance: 0, jitterSteps: 0, seed: 1 };
+
+  it.each([0, 0.4, 1, 2, 3, 1001])('change their frames on the same 12 fps steps as the shared clock (spawned %d steps in)', (spawnedAt) => {
+    let clock = spawnedAt * STEP_MS;
+    const trees = sharedClockPlayback(sway, clock);
+    const wheels = [0, 0.3, 0.7].map((h) => phasedStart(wheel, h, clock));
+    const action = actionStart(felling, schedule, 0.2, clock);
+    let treeSteps = 0;
+    for (let i = 0; i < 600; i++) {
+      clock += STEP_MS;
+      const moved = advanceClipFrame(sway, trees, STEP_MS) !== undefined;
+      if (moved) treeSteps++;
+      for (const w of wheels) expect(advanceClipFrame(wheel, w, STEP_MS) !== undefined).toBe(moved);
+      if (advanceActionFrame(felling, schedule, action, STEP_MS, false) !== undefined) expect(moved).toBe(true);
+    }
+    expect(treeSteps).toBe(300);
+  });
+
+  it('keeps a held action loop in step, on the frame it was held at', () => {
+    for (const heldSteps of [1, 2, 7]) {
+      let clock = 5 * STEP_MS;
+      const trees = sharedClockPlayback(sway, clock);
+      const action = actionStart(felling, schedule, 0.2, clock);
+      const heldAt = Math.floor(action.playedMs / (1000 / 6) + 1e-6);
+      for (let i = 0; i < heldSteps; i++) {
+        clock += STEP_MS;
+        advanceClipFrame(sway, trees, STEP_MS);
+        advanceActionFrame(felling, schedule, action, STEP_MS, true);
+        expect(Math.floor(action.playedMs / (1000 / 6) + 1e-6)).toBe(heldAt);
+      }
+      let actionSteps = 0;
+      for (let i = 0; i < 100; i++) {
+        const moved = advanceClipFrame(sway, trees, STEP_MS) !== undefined;
+        // The first frame after the hold replaces the idle frame 0, whatever the step.
+        if (advanceActionFrame(felling, schedule, action, STEP_MS, false) !== undefined && i > 0) {
+          actionSteps++;
+          expect(moved).toBe(true);
+        }
+      }
+      expect(actionSteps).toBeGreaterThan(20);
+    }
+  });
+});

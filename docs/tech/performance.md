@@ -265,7 +265,7 @@ ghost stay live, as do the fog filter, the mist and the markers.
 - Every other frame (a hover change, a fog drift step, a pan inside the margin) draws the textures: one texture copy each.
 - The top cache stays on while building clips play. In the demo settlement at 1440 × 900, 142 clips are in view (141 of them the
   trees' shared-clock wind sway), all at 6 fps on the shared 12 fps step: every clip changes its frame on the same steps, every second
-  one. So the texture is shaded 6 times a second and drawn as is on the 6 steps between, instead of every top sprite being drawn 12
+  one, whenever it was spawned (a clip on its own phase takes over the shared clock's sub-frame remainder, `clockRemainderMs`). So the texture is shaded 6 times a second and drawn as is on the 6 steps between, instead of every top sprite being drawn 12
   times a second. (Drawing only the animated sprites live over a cache of the rest does not work here: a sprite in front of an animated
   one has to be drawn after it, and that chain covered 836 of the 1238 top sprites.)
 - With a flag off (or in world mode for ground and top) the nodes sit in the slot, in the world container, and are drawn directly.

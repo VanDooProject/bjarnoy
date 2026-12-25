@@ -117,14 +117,29 @@ export function sharedClockPlayback(
 }
 
 /**
+ * How far the shared clock is into the current frame of a clip with this fps. A clip that starts with this remainder changes its frame on
+ * the same map steps as every other clip of its fps, whenever it was spawned. Started at a frame's beginning instead, a 6 fps clip spawned
+ * on an odd 12 fps step would change on the steps between the others' changes, and the cached buildings texture be shaded on every step.
+ */
+function clockRemainderMs(clip: ClipTiming, clockMs: number): number {
+  const stepMs = 1000 / clip.fps;
+  return Math.max(0, clockMs / stepMs - wholeStepsAt(clip, clockMs)) * stepMs;
+}
+
+/** The whole frame-steps in `ms`, with the tolerance of `clipFrameIndex`. */
+function wholeStepsAt(clip: ClipTiming, ms: number): number {
+  return Math.floor(ms / (1000 / clip.fps) + 1e-6);
+}
+
+/**
  * The playback state a clip on its own clock (a building's wheel, a flag) starts in so identical tiles are out of phase: a start step
  * `floor(h * cycleSteps)` into the clip's full cycle (the `pause` tail and a pingpong's way back included). `h` in `[0, 1)` is the tile's hash;
- * `h = 0` is frame 0 at 0 ms.
+ * `h = 0` is frame 0. `clockMs` is the shared clock, whose sub-frame remainder it takes over (`clockRemainderMs`).
  */
-export function phasedStart(clip: ClipTiming, h: number): { playedMs: number; frame: number } {
+export function phasedStart(clip: ClipTiming, h: number, clockMs = 0): { playedMs: number; frame: number } {
   if (clip.frameCount <= 0) return { playedMs: 0, frame: 0 };
   const steps = Math.min(stepsPerCycle(clip) - 1, Math.max(0, Math.floor(h * stepsPerCycle(clip))));
-  const playedMs = steps * (1000 / clip.fps);
+  const playedMs = steps * (1000 / clip.fps) + clockRemainderMs(clip, clockMs);
   return { playedMs, frame: frameIndexAtStep(clip, steps) };
 }
 
@@ -185,7 +200,8 @@ function stepsPerSlot(clip: ClipTiming, schedule: ActionSchedule): number {
 export function actionFrameIndex(clip: ClipTiming, schedule: ActionSchedule, elapsedMs: number): number {
   if (clip.frameCount <= 0) return 0;
   const slotSteps = stepsPerSlot(clip, schedule);
-  const step = Math.floor(elapsedMs / (1000 / clip.fps));
+  // The same tolerance as in `clipFrameIndex`.
+  const step = Math.floor(elapsedMs / (1000 / clip.fps) + 1e-6);
   const slot = Math.floor(step / slotSteps);
   if (slotDraw(schedule.seed, slot, 0) < schedule.idleChance) return 0;
   const lead = Math.floor(slotDraw(schedule.seed, slot, 1) * (schedule.jitterSteps + 1));
@@ -195,7 +211,8 @@ export function actionFrameIndex(clip: ClipTiming, schedule: ActionSchedule, ela
 
 /**
  * `advanceClipFrame` for an action loop on its `schedule`: adds `deltaMs` and returns the frame now due if it changed. A held loop
- * (`held`, e.g. the building stands outside its realm) does not advance and shows frame 0.
+ * (`held`, e.g. the building stands outside its realm) stays on its frame-step and shows frame 0; only the sub-frame remainder runs on, so
+ * a released loop still changes its frame with the others (`clockRemainderMs`).
  */
 export function advanceActionFrame(
   clip: ClipTiming,
@@ -204,17 +221,19 @@ export function advanceActionFrame(
   deltaMs: number,
   held: boolean,
 ): number | undefined {
-  if (!held) state.playedMs += deltaMs;
+  const heldSteps = wholeStepsAt(clip, state.playedMs);
+  state.playedMs += deltaMs;
+  if (held) state.playedMs -= (wholeStepsAt(clip, state.playedMs) - heldSteps) * (1000 / clip.fps);
   const frame = held ? 0 : actionFrameIndex(clip, schedule, state.playedMs);
   if (frame === state.frame) return undefined;
   state.frame = frame;
   return frame;
 }
 
-/** Where a building's action loop starts: `h` in `[0, 1)` of the way into its first slot, so neighbouring buildings do not start in step. */
-export function actionStart(clip: ClipTiming, schedule: ActionSchedule, h: number): { playedMs: number; frame: number } {
+/** Where a building's action loop starts: `h` in `[0, 1)` of the way into its first slot, so neighbouring buildings do not start in step. `clockMs` as in `phasedStart`. */
+export function actionStart(clip: ClipTiming, schedule: ActionSchedule, h: number, clockMs = 0): { playedMs: number; frame: number } {
   if (clip.frameCount <= 0) return { playedMs: 0, frame: 0 };
   const slotSteps = stepsPerSlot(clip, schedule);
-  const playedMs = Math.min(slotSteps - 1, Math.max(0, Math.floor(h * slotSteps))) * (1000 / clip.fps);
+  const playedMs = Math.min(slotSteps - 1, Math.max(0, Math.floor(h * slotSteps))) * (1000 / clip.fps) + clockRemainderMs(clip, clockMs);
   return { playedMs, frame: actionFrameIndex(clip, schedule, playedMs) };
 }
