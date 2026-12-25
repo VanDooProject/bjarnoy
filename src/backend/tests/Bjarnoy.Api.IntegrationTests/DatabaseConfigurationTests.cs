@@ -134,4 +134,35 @@ public class DatabaseConfigurationTests
 
         Assert.Equal(80, new Npgsql.NpgsqlConnectionStringBuilder(connectionString).MaxPoolSize);
     }
+
+    [Fact]
+    public void A_connection_string_without_auto_prepare_gets_it_turned_on()
+    {
+        using var provider = Build(new Dictionary<string, string?>
+        {
+            ["Database:ConnectionString"] = PostgresConnectionString,
+        });
+
+        var (_, connectionString) = ResolvedBy(provider);
+
+        Assert.Equal(
+            DatabaseServiceCollectionExtensions.DefaultMaxAutoPrepare,
+            new Npgsql.NpgsqlConnectionStringBuilder(connectionString).MaxAutoPrepare);
+    }
+
+    [Theory]
+    [InlineData("Max Auto Prepare=0", 0)]
+    [InlineData("max auto prepare=50", 50)]
+    [InlineData("MaxAutoPrepare=50", 50)]
+    public void An_auto_prepare_setting_in_the_connection_string_is_kept(string setting, int expected)
+    {
+        using var provider = Build(new Dictionary<string, string?>
+        {
+            ["Database:ConnectionString"] = $"{PostgresConnectionString};{setting}",
+        });
+
+        var (_, connectionString) = ResolvedBy(provider);
+
+        Assert.Equal(expected, new Npgsql.NpgsqlConnectionStringBuilder(connectionString).MaxAutoPrepare);
+    }
 }
