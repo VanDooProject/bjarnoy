@@ -3,8 +3,8 @@ import type { IntroLocale } from './introText';
 
 /** Length of each voice clip in ms (ffprobe of `audio/<locale>/<n>-<beat>.mp3`); `introVoice.test.ts` checks them against the files. */
 export const CLIP_MS: Record<IntroLocale, Record<BeatId, number>> = {
-  en: { fire: 6113, prophecy: 6609, sending: 10998, ravens: 7967, hold: 8281, landfall: 1071 },
-  de: { fire: 6766, prophecy: 7393, sending: 12513, ravens: 8673, hold: 8046, landfall: 1228 },
+  en: { fire: 6113, prophecy: 6609, sending: 10998, ravens: 7967, hold: 8281, landfall: 2586 },
+  de: { fire: 6766, prophecy: 7393, sending: 12513, ravens: 8673, hold: 8046, landfall: 2612 },
 };
 
 /** Silence after a clip before the next beat starts. */
