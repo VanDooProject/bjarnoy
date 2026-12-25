@@ -38,13 +38,8 @@ public enum FieldBattleOutcome
 /// fresh from whichever armies are currently in transit.
 /// </summary>
 /// <remarks>
-/// This trades away the bounding-box/island/route-version pre-filtering a
-/// bigger deployment would eventually want for query performance, in favour
-/// of a plain in-memory scan over the (typically small) set of currently
-/// in-transit armies in one world. Purely a performance concern, not a
-/// correctness one — see the PR's implementation notes for why this is the
-/// minimal-surprise call given the rest of this codebase's "no background
-/// job, compute on read" design.
+/// Only armies whose stored route box touches this army's route are read (<see cref="ArmyRouteBox"/>); the exact check is the in-memory
+/// one of <see cref="MovementOccupancy.EarliestMeeting"/>.
 /// </remarks>
 public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBattleService> logger)
 {
@@ -76,13 +71,18 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
             return FieldBattleOutcome.None;
         }
 
+        if (ArmyRouteBox.Around(movement.Path) is not { } routeBox)
+        {
+            return FieldBattleOutcome.None;
+        }
+
         // The army's own world and owner: an army without a home has them too.
         var worldId = army.WorldId;
         var homeA = domain.HomeSpot;
 
         // Only armies that had left by now can have met this one by now (a meeting is never earlier than either army's departure),
-        // and only their units are needed: not their world or home settlement. Tracked, so a row already changed or removed
-        // earlier in this request shows as it stands.
+        // only those whose route comes near this one, and only their units are needed: not their world or home settlement. Tracked, so a
+        // row already changed or removed earlier in this request shows as it stands.
         var candidates = await _dbContext.Armies
             .Include(a => a.Stacks)
             .Where(a => a.Id != army.Id
@@ -90,7 +90,9 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
                 && !a.IsSupporting
                 && a.WorldId == worldId
                 && a.DepartedAt <= now)
+            .Where(routeBox.Touches())
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        candidates.AddRange(RoutesChangedInThisRequest(army, now).Except(candidates).ToList());
 
         // Read only once a pair's routes actually meet.
         Func<Guid, Guid, GuildRelation>? relationOf = null;
@@ -165,6 +167,21 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
             army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, territory, sampler, army.World!.SpeedFactor, rivers, walls);
         return destroyed ? FieldBattleOutcome.ArmyDestroyed : FieldBattleOutcome.Fought;
     }
+
+    /// <summary>
+    /// The armies this request gave another route without saving it yet (a retreat after a battle, a detour around a wall): the stored box
+    /// the query filters by is still the old route's. Which rows count is decided by their stored values, as in the query.
+    /// </summary>
+    private IEnumerable<ArmyEntity> RoutesChangedInThisRequest(ArmyEntity army, DateTimeOffset now) =>
+        _dbContext.ChangeTracker.Entries<ArmyEntity>()
+            .Where(e => e.State is EntityState.Modified
+                && e.Entity.Id != army.Id
+                && e.Entity.WorldId == army.WorldId
+                && e.Property(a => a.Path).IsModified
+                && !e.Property(a => a.AtHome).OriginalValue
+                && !e.Property(a => a.IsSupporting).OriginalValue
+                && e.Property(a => a.DepartedAt).OriginalValue <= now)
+            .Select(e => e.Entity);
 
     /// <summary>
     /// Atomically claims one specific meeting via a dedicated, immediate

@@ -375,6 +375,18 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset?>("RoutePlannedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("RouteQMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RouteQMin")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RouteRMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RouteRMin")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("SettlementId")
                         .HasColumnType("uuid");
 
