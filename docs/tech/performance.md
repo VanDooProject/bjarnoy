@@ -1285,6 +1285,19 @@ What loads when:
   family, so this is exact), and the animation pages no remaining unit needs are destroyed with them.
 - **Not changed.** The docs pages and the showcase read art through the manifests and CSS images, not through these loaders.
 
+## Work around the map: badges and docs tables (measured 2026-12-25)
+
+- **Badges and island names.** `rebuildMarkers` runs on every display frame, drawn or not, because the labels follow the camera. It built
+  the settlement badge's text from five message lookups each time. `BadgeSuffixCache` keeps the text per settlement and rebuilds it when
+  the level, the owner, the beach camp state or the language changes. Islands are culled by the viewport before their fog is looked up.
+  One call in the demo (one settlement, 555 islands; headless Chromium in a cloud sandbox, 6000 calls): settlement 34 → 7 µs, world map
+  72 → 32 µs. The badge's share grows with every settlement on the map.
+- **Docs tables.** Each table on a docs page measured itself, with a style write and a layout read of its own. `docsTableMeasure.ts`
+  measures all tables that need it in one go. Opening the tech tree page (32 tables, same machine, three runs each, medians):
+  219 → 82 layouts, 226 → 94 style recalculations, main thread 1028 → 939 ms.
+- **Checked and left alone.** The intro smoke reads the scene's size from the svg on every step (`IntroSmoke.vue`). Taking it from a
+  `ResizeObserver` instead changed neither layout nor style time: the browser does the same work later in the frame.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,
