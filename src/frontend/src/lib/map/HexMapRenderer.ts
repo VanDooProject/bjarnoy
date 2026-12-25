@@ -4265,6 +4265,8 @@ export class HexMapRenderer {
       this.coveredWarmup.request();
     } else {
       this.app.ticker.start();
+      // The ticker's clock skipped the pause, so the next motion step may be a few frames away: place the armies by now at once.
+      this.markerNowMs = Date.now();
       // The canvas may have been cleared or dropped while it was hidden: draw the first frame back.
       this.renderRequested = true;
     }
@@ -8220,17 +8222,15 @@ export class HexMapRenderer {
    * these instead of the hex centres. Memoized per route, since the marker reads it every frame.
    */
   private routeDisplayWorld(route: readonly AxialCoord[]): { x: number; y: number }[] {
-    const key = route.map(coordKey).join(';');
-    let points = this.routeDisplayCache.get(key);
+    let points = this.routeDisplayCache.get(route);
     if (!points) {
       points = routeDisplayPointsOnMap(route, TILE_W, TILE_H, ROUTE_LINE_EPS);
-      if (this.routeDisplayCache.size >= 8) this.routeDisplayCache.clear();
-      this.routeDisplayCache.set(key, points);
+      this.routeDisplayCache.set(route, points);
     }
     return points;
   }
 
-  private readonly routeDisplayCache = new Map<string, { x: number; y: number }[]>();
+  private readonly routeDisplayCache = new WeakMap<readonly AxialCoord[], { x: number; y: number }[]>();
 
   /** World-space centre of a hex's top face — `hexCenterScreen` before the camera transform. */
   private hexCenterWorld(coord: AxialCoord): { x: number; y: number } {
@@ -8240,8 +8240,9 @@ export class HexMapRenderer {
   /**
    * How far along its leg a marching army is at `nowMs`, in steps of `ARMY_STEP_DEVICE_PX` on screen: a march of hours per hex moves far
    * less than a pixel per frame, and every change of its position redraws the map (and shades the buildings' cached texture again).
+   * `nearer` is the end of the step it counts as standing on, by the exact time like `markerLiveCoord`, so the HUD and the map agree.
    */
-  private marchProgress(movement: ArmyOverlayMovement, nowMs: number): RouteProgress | null {
+  private marchProgress(movement: ArmyOverlayMovement, nowMs: number): (RouteProgress & { nearer: AxialCoord }) | null {
     const progress = routeProgressAt(
       movement.path,
       movement.cumulativeHours,
@@ -8250,12 +8251,14 @@ export class HexMapRenderer {
       movement.arrivesAtMs,
       nowMs,
     );
-    if (!progress || progress.arrived) return progress;
+    if (!progress) return null;
+    if (progress.arrived) return { ...progress, nearer: progress.to };
+    const nearer = progress.t >= 0.5 ? progress.to : progress.from;
     const display = this.routeDisplayWorld(movement.path);
     const from = display[progress.legIndex]!;
     const to = display[progress.legIndex + 1]!;
     const legDevicePx = Math.hypot(to.x - from.x, to.y - from.y) * this.camera.zoom * (this.app?.renderer.resolution ?? 1);
-    return { ...progress, t: steppedLegShare(progress.t, legDevicePx) };
+    return { ...progress, t: steppedLegShare(progress.t, legDevicePx), nearer };
   }
 
   /**
@@ -8280,6 +8283,8 @@ export class HexMapRenderer {
     heading: { x: number; y: number } | null;
     /** The hexes the point lies between: both ends of the current leg, or the one hex it stands on. */
     hexes: AxialCoord[];
+    /** The one of `hexes` it counts as standing on. */
+    nearer: AxialCoord;
     /** How far along the leg between `hexes` it is (0-1); 0 for an army that stands. */
     t: number;
   } {
@@ -8290,6 +8295,7 @@ export class HexMapRenderer {
     let interpolated = false;
     let heading: { x: number; y: number } | null = null;
     let hexes: AxialCoord[];
+    let nearer = army.position;
     let t = 0;
     if (progress && !progress.arrived) {
       const display = this.routeDisplayWorld(movement!.path);
@@ -8299,6 +8305,7 @@ export class HexMapRenderer {
       interpolated = progress.t > 0;
       heading = { x: to.x - from.x, y: to.y - from.y };
       hexes = [progress.from, progress.to];
+      nearer = progress.nearer;
       t = progress.t;
     } else {
       target = this.hexCenterWorld(army.position);
@@ -8326,7 +8333,7 @@ export class HexMapRenderer {
     state.y = point.y;
     this.armyPoints.set(army.id, state);
 
-    return { ...point, interpolated, heading, hexes, t };
+    return { ...point, interpolated, heading, hexes, nearer, t };
   }
 
   /**
@@ -8362,7 +8369,7 @@ export class HexMapRenderer {
       meta: groupMeta(figures),
       alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,
       grey: blend.grey,
-      hex: point.t >= 0.5 ? to : from,
+      hex: point.nearer,
       ring: { color: armyOwnerColor(army), dashed: point.heading !== null },
     };
   }
@@ -8611,6 +8618,7 @@ export class HexMapRenderer {
     if (!overlay) {
       this.syncArmyHover(frame);
       this.clearArmyStatic();
+      this.armyPoints.clear();
       this.syncArmyCullSources([]);
       this.troops.clear();
       this.syncTroopTopFades(NO_TROOP_TOP_FADES);

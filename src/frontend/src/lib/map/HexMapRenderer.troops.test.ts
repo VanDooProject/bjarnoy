@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { HexMapRenderer, steppedLegShare, type ArmyOverlayData, type ArmyOverlayFrame, type ArmyOverlayMarker } from './HexMapRenderer';
 import { WorldModel } from './WorldModel';
@@ -30,7 +30,7 @@ interface Internals {
   dialScreenPoint(coord: AxialCoord): { x: number; y: number };
   troopFigureOf(
     army: ArmyOverlayMarker,
-    point: { x: number; y: number; interpolated: boolean; heading: { x: number; y: number } | null; hexes: AxialCoord[]; t: number },
+    point: { x: number; y: number; interpolated: boolean; heading: { x: number; y: number } | null; hexes: AxialCoord[]; nearer: AxialCoord; t: number },
   ): TroopFigureDraw | null;
 }
 
@@ -67,7 +67,7 @@ const army = (stacks: { unit: string; count: number }[], extra: Partial<ArmyOver
   ...extra,
 });
 
-const standing = { x: 0, y: 0, interpolated: false, heading: null, hexes: [{ q: 0, r: 0 }], t: 0 };
+const standing = { x: 0, y: 0, interpolated: false, heading: null, hexes: [{ q: 0, r: 0 }], nearer: { q: 0, r: 0 }, t: 0 };
 
 describe('HexMapRenderer troop figures', () => {
   it('shades the greyed grounds with the ground layer, right over the hex grounds', () => {
@@ -168,17 +168,76 @@ describe('HexMapRenderer troop figures', () => {
       expect(clear).not.toHaveBeenCalled();
     });
 
-    it('moves a marching army along its leg', () => {
-      const marching = army([{ unit: 'spearman', count: 5 }], {
-        movement: { path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], cumulativeHours: [0, 2], edgeHours: [0, 1], departedAtMs: Date.now() - hour, arrivesAtMs: Date.now() + hour },
+    /** The renderer with a canvas-less app, driven tick by tick against the faked clock. */
+    const ticking = (armies: ArmyOverlayMarker[], mode: 'world' | 'settlement') => {
+      const renderer = overlaid(armies, mode) as Overlay & { onTick(): void; markerLayer: Container; setShowCampMarkers(on: boolean): void };
+      const ticker = { deltaMS: 1000 / 60, started: false, start() {}, stop() {} };
+      Object.assign(renderer, { app: { renderer: { resolution: 1 }, stage: new Container(), ticker }, updateLayerCaches: () => false, rebuildAll: () => {} });
+      Object.assign((renderer as unknown as { fogField: object }).fogField, { update: () => false });
+      const tick = (n = 1) => {
+        for (let i = 0; i < n; i++) {
+          vi.advanceTimersByTime(ticker.deltaMS);
+          renderer.onTick();
+        }
+      };
+      return { renderer, tick };
+    };
+    const march = (hours: number) =>
+      army([{ unit: 'spearman', count: 5 }], {
+        movement: { path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], cumulativeHours: [0, 1], edgeHours: [0, 1], departedAtMs: Date.now() - (hours * hour) / 2, arrivesAtMs: Date.now() + (hours * hour) / 2 },
       });
-      const renderer = overlaid([marching], 'world');
-      const at = () => renderer.lastArmyOverlayFrame().armies[0]!;
-      const before = at();
+    afterEach(() => vi.useRealTimers());
+
+    it('does not touch the markers of a slow march for a second of ticks, and moves it once it has gone a quarter pixel', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      const { renderer, tick } = ticking([march(100)], 'world');
+      tick(30);
+      const clear = vi.spyOn(renderer.armyFrameGraphics, 'clear');
+      const before = renderer.lastArmyOverlayFrame().armies[0]!;
       expect(before.interpolated).toBe(true);
-      renderer.markerNowMs += 5 * 60_000;
-      renderer.rebuildMarkers();
-      expect(at().x).not.toBe(before.x);
+      tick(60);
+      expect(clear).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(10 * hour);
+      tick(10);
+      expect(clear).toHaveBeenCalled();
+      expect(renderer.lastArmyOverlayFrame().armies[0]!.x).not.toBe(before.x);
+    });
+
+    it('moves a fast march on the shared motion step, not on every tick', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      const { renderer, tick } = ticking([march(1 / 360)], 'world');
+      tick(10);
+      const seen = new Set<number>();
+      for (let i = 0; i < 60; i++) {
+        tick();
+        seen.add(renderer.lastArmyOverlayFrame().armies[0]!.x);
+      }
+      expect(seen.size).toBeGreaterThanOrEqual(9);
+      expect(seen.size).toBeLessThanOrEqual(12);
+    });
+
+    it('places an army by the present as soon as the map shows again', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      const { renderer, tick } = ticking([march(10)], 'world');
+      tick(10);
+      const covered = renderer as unknown as { setCovered(on: boolean): void };
+      vi.advanceTimersByTime(hour);
+      covered.setCovered(false);
+      expect(renderer.markerNowMs).toBe(Date.now());
+    });
+
+    it('leaves the camp paws as drawn from tick to tick', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      const { renderer, tick } = ticking([], 'world');
+      const model = (renderer as unknown as { options: { worldModel: WorldModel } }).options.worldModel;
+      model.setCamps([{ family: 'wolfden', coord: { q: 0, r: 0 }, level: 1, orientation: 'E' }]);
+      renderer.setShowCampMarkers(true);
+      tick(2);
+      const paws = (renderer as unknown as { campPawLayer: Graphics }).campPawLayer;
+      expect(paws.context.instructions.length).toBeGreaterThan(0);
+      const clear = vi.spyOn(paws, 'clear');
+      tick(30);
+      expect(clear).not.toHaveBeenCalled();
     });
 
     it('steps along a leg in quarter device pixels', () => {
