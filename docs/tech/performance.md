@@ -1317,7 +1317,8 @@ What loads when:
   72 → 32 µs. The badge's share grows with every settlement on the map.
 - **Docs tables.** Each table on a docs page measured itself, with a style write and a layout read of its own. `docsTableMeasure.ts`
   measures all tables that need it in one go. Opening the tech tree page (32 tables, same machine, three runs each, medians):
-  219 → 82 layouts, 226 → 94 style recalculations, main thread 1028 → 939 ms.
+  219 → 82 layouts, 226 → 94 style recalculations. The page's main-thread time did not change beyond the noise: 1004–1083 → 906–946 ms
+  from the docs hub, but 2195–2269 → 2158–2284 ms in a second set of runs that loaded the page directly.
 - **Checked and left alone.** The intro smoke reads the scene's size from the svg on every step (`IntroSmoke.vue`). Taking it from a
   `ResizeObserver` instead changed neither layout nor style time: the browser does the same work later in the frame.
 

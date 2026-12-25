@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { measureDocsTables, type MeasuredTable } from './docsTableMeasure';
 
 /** Tables of the given natural widths in an 800px column, and a log of the layouts reading them costs. */
@@ -44,5 +44,46 @@ describe('measureDocsTables', () => {
     const { tables, layouts } = page(Array.from({ length: 40 }, () => 1000));
     measureDocsTables(tables);
     expect(layouts.count).toBe(2);
+  });
+});
+
+describe('watchDocsTable', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('measures the tables one observer reports together, and stops with the table', async () => {
+    const observers: { report: (targets: unknown[]) => void; watched: Set<unknown> }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        watched = new Set<unknown>();
+        report: (targets: unknown[]) => void;
+        constructor(callback: (entries: { target: unknown }[]) => void) {
+          this.report = (targets) => callback(targets.map((target) => ({ target })));
+          observers.push(this);
+        }
+        observe = (el: unknown) => this.watched.add(el);
+        unobserve = (el: unknown) => this.watched.delete(el);
+      },
+    );
+    vi.resetModules();
+    const { watchDocsTable } = await import('./docsTableMeasure');
+    const { tables, layouts } = page([1000, 1000, 600]);
+    const stops = tables.map((t) => watchDocsTable(t));
+    expect(observers).toHaveLength(1);
+
+    const [first, second, third] = tables;
+    observers[0]!.report([first!.column, first!.table, second!.scroller]);
+    expect(first!.apply).toHaveBeenCalledTimes(1);
+    expect(second!.apply).toHaveBeenCalledTimes(1);
+    expect(third!.apply).not.toHaveBeenCalled();
+    expect(layouts.count).toBe(2);
+
+    stops[0]!();
+    observers[0]!.report([first!.table]);
+    expect(first!.apply).toHaveBeenCalledTimes(1);
+    expect(observers[0]!.watched.size).toBe(6);
   });
 });
