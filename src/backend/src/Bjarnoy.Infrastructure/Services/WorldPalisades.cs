@@ -44,8 +44,9 @@ public static class WorldPalisades
     /// <item>the standing Utgard wall hexes of the world's wasted islands (<c>islands.UtgardWalls</c>, level 1 or more; a breached
     /// level-0 hex is passable) since always, owned by <see cref="EndgameRules.JotnarOwnerKey"/>.</item>
     /// </list>
-    /// Three small queries; a world with no wall returns an empty list. With <paramref name="area"/> only the walls inside it are read (what the
-    /// routes of <see cref="HexArea.ForRoutesAmong"/> can meet); <see langword="null"/> reads the whole world.
+    /// Two small queries; the Utgard walls come from the per-world cache of <see cref="WorldEndgameSites"/>. A world with no wall returns an
+    /// empty list. With <paramref name="area"/> only the walls inside it are returned (what the routes of
+    /// <see cref="HexArea.ForRoutesAmong"/> can meet); <see langword="null"/> reads the whole world.
     /// </summary>
     public static async Task<IReadOnlyList<TimedWall>> TimelineAsync(
         WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default, HexArea? area = null)
@@ -70,11 +71,7 @@ public static class WorldPalisades
             .Select(o => new { o.Q, o.R, o.Type, o.Kind, o.SettlementId, o.Settlement!.UserId, o.CompletesAt })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var utgardWalls = await db.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId && i.IsWasted)
-            .Select(i => i.UtgardWalls)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var utgardWalls = await WorldEndgameSites.StandingWallsAsync(db, worldId, cancellationToken).ConfigureAwait(false);
 
         var walls = new Dictionary<HexCoord, TimedWall>();
         var outsideRealm = rows.Where(r => r.OutsideRealm).Select(r => new HexCoord(r.Q, r.R)).ToHashSet();
@@ -111,15 +108,12 @@ public static class WorldPalisades
             }
         }
 
-        foreach (var wall in utgardWalls.SelectMany(w => w).Where(w => w.Level >= 1))
+        foreach (var wall in utgardWalls)
         {
-            var coord = new HexCoord(wall.Q, wall.R);
-            if (area is { } box && !box.Contains(coord))
+            if (area is not { } box || box.Contains(wall.Wall.Coord))
             {
-                continue;
+                walls.TryAdd(wall.Wall.Coord, wall);
             }
-
-            walls.TryAdd(coord, new TimedWall(new StandingWall(coord, wall.IsGate, EndgameRules.JotnarOwnerKey), DateTimeOffset.MinValue));
         }
 
         return [.. walls.Values];

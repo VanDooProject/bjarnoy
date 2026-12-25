@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.Palisades;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
@@ -70,5 +71,40 @@ public sealed class WorldPalisadesUtgardTests : IDisposable
         Assert.True(index.IsWall(gate));
         Assert.False(index.IsWall(new HexCoord(50, 0)));
         Assert.False(index.ForOwner(Guid.NewGuid())!.FriendlyGate(gate));
+    }
+
+    [Fact]
+    public async Task Only_the_utgard_walls_inside_the_area_are_returned()
+    {
+        await using var db = CreateContext();
+        var world = new WorldEntity { Name = "W", MaxPlayers = 10 };
+        db.Worlds.Add(world);
+        db.Islands.Add(Island(
+            world.Id, 0, wasted: true,
+            new UtgardWallRecord(10, 0, 0, (int)PalisadePiece.Straight180, 0, false, 2),
+            new UtgardWallRecord(50, 0, 0, (int)PalisadePiece.Straight180, 0, false, 2)));
+        await db.SaveChangesAsync(Ct);
+
+        var inside = await WorldPalisades.TimelineAsync(db, world.Id, Ct, new HexArea(0, 20, -5, 5));
+
+        Assert.Equal([new HexCoord(10, 0)], inside.Select(w => w.Wall.Coord));
+    }
+
+    /// <summary>Every army dispatch asks for them, so they are read once per world until a reseed clears the world's island caches.</summary>
+    [Fact]
+    public async Task The_utgard_walls_are_read_once_until_the_worlds_caches_are_cleared()
+    {
+        await using var db = CreateContext();
+        var world = new WorldEntity { Name = "W", MaxPlayers = 10 };
+        db.Worlds.Add(world);
+        db.Islands.Add(Island(world.Id, 0, wasted: true, new UtgardWallRecord(10, 0, 0, (int)PalisadePiece.Straight180, 0, false, 2)));
+        await db.SaveChangesAsync(Ct);
+        Assert.Single(await WorldPalisades.TimelineAsync(db, world.Id, Ct));
+
+        await db.Islands.Where(i => i.WorldId == world.Id).ExecuteDeleteAsync(Ct);
+
+        Assert.Single(await WorldPalisades.TimelineAsync(db, world.Id, Ct));
+        WorldIslandCaches.Invalidate(world.Id);
+        Assert.Empty(await WorldPalisades.TimelineAsync(db, world.Id, Ct));
     }
 }
