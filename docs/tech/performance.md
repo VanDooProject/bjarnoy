@@ -254,6 +254,18 @@ island (`main` at 23a3bde against the fix), the renderer's own counters over 60 
 | World map: camp paws | 60 → 10 | – |
 | No army, no paws (both views) | 10 → 10 | 0 → 0 |
 
+On the GPU the same day (Intel UHD, Edge, 1440 × 900, DPR 1, production build, three 10 s windows per scene and build, alternating; the
+ranges cover the three windows):
+
+| On the map | Drawn/s | GPU ms/s |
+| --- | ---: | ---: |
+| Settlement: land army marching | 29.8–30.3 → 11.8 | 581–592 → 243–244 |
+| Settlement: fleet standing | 42.5–44.6 → 11.7–11.8 | 535–547 → 241–247 |
+| World map: army marching | 38.7–40.9 → 9.8–9.9 | 538–551 → 215–217 |
+| World map: camp paws | 48.0–50.0 → 9.8–9.9 | 511–519 → 214–215 |
+| No army, settlement | 11.8 → 11.8 | 243–267 → 239–241 |
+| No army, world map | 9.8 → 9.8–9.9 | 213–214 → 213–214 |
+
 A drawn frame costs the same (about 31 ms GPU on that machine); the saving is entirely fewer frames. With the clips on the 30 fps
 grid, about 1 clip frame in 10 came early (133 ms instead of 167); on the shared step 6 fps clips hold for 167 ms.
 
