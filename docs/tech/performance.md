@@ -475,6 +475,20 @@ Npgsql/ASP.NET counters (`dotnet-counters`):
   #1019's per-settlement write gate, the burst finishes in 12.7 s with 3 errors. On `main` the pool (100) plus the push
   listener and sender also exceed Postgres's default `max_connections` (100), which shows as `53300: sorry, too many clients`.
 
+### Prepared statements (measured 2026-12-25)
+
+The API sets `Max Auto Prepare=200` when the connection string names no value (`DefaultMaxAutoPrepare`). Before, nothing was
+prepared and PostgreSQL parsed and planned every query again. Load benchmark with 300 players, `--no-browser`, pool of 30, same
+build and database, in a 4-core cloud sandbox:
+
+| Connection string | `players` p50 | Burst done in | Settled after | Postgres CPU (`players` / burst, 100 % = one core) | Postgres memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| nothing prepared (two runs) | 3.3–3.5 s | 22.2–22.3 s | 48–52 s | 127–143 % | 207–249 MB |
+| `Max Auto Prepare=200` (one run) | 2.5 s | 16.7 s | 36 s | 87 / 87 % | 417 MB |
+
+The price is about 200 MB more Postgres memory for 30 connections, since every connection keeps its own plans. It grows with the pool
+size and the number of app instances. `Max Auto Prepare=0` in the connection string turns it off.
+
 ## Rendering baseline (measured 2026-11-26)
 
 One machine, four framings, one set of numbers to compare later changes

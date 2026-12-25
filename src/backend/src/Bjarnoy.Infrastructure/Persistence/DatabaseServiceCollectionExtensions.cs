@@ -23,6 +23,14 @@ public static class DatabaseServiceCollectionExtensions
     public const int DefaultMaxPoolSize = 30;
 
     /// <summary>
+    /// How many statements each connection keeps prepared when the connection string sets no <c>Max Auto Prepare</c>. Npgsql's own
+    /// default (0) prepares none, so PostgreSQL parsed and planned every query again. Npgsql prepares a statement once it has run
+    /// five times on a connection and drops the least recently used one beyond this number. Numbers in
+    /// <c>docs/tech/performance.md</c>, "Prepared statements". A connection string that sets the value keeps its own (0 turns it off).
+    /// </summary>
+    public const int DefaultMaxAutoPrepare = 200;
+
+    /// <summary>
     /// Registers <see cref="GameDbContext"/> and <see cref="WorldDbContext"/> against PostgreSQL, along with the migrator and the
     /// <see cref="ConcurrentWriteExecutor"/> that endpoints wrap writes in.
     /// </summary>
@@ -43,7 +51,7 @@ public static class DatabaseServiceCollectionExtensions
 
         var options = configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()
             ?? new DatabaseOptions();
-        var connectionString = WithDefaultPoolSize(ResolveConnectionString(configuration, options));
+        var connectionString = WithConnectionDefaults(ResolveConnectionString(configuration, options));
 
         // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it. The in-process bus is
         // the node's local fan-out in both modes; with Push:Bus=PgNotify the events reach it through the database (NOTIFY/LISTEN)
@@ -126,8 +134,11 @@ public static class DatabaseServiceCollectionExtensions
     /// reported here, naming the setting, rather than surfacing later as a
     /// driver error from deep inside the migrator.
     /// </summary>
-    /// <remarks>Also sets <see cref="DefaultMaxPoolSize"/> when the connection string has no pool size of its own.</remarks>
-    internal static string WithDefaultPoolSize(string connectionString)
+    /// <remarks>
+    /// Also sets <see cref="DefaultMaxPoolSize"/> and <see cref="DefaultMaxAutoPrepare"/> when the connection string does not set
+    /// them itself.
+    /// </remarks>
+    internal static string WithConnectionDefaults(string connectionString)
     {
         NpgsqlConnectionStringBuilder builder;
         try
@@ -148,10 +159,16 @@ public static class DatabaseServiceCollectionExtensions
         // NpgsqlConnectionStringBuilder answers ContainsKey for every keyword it knows, set or not: look at what the string itself names.
         var named = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString }.Keys
             .Cast<string>()
-            .Select(k => k.Replace(" ", string.Empty, StringComparison.Ordinal));
+            .Select(k => k.Replace(" ", string.Empty, StringComparison.Ordinal))
+            .ToList();
         if (!named.Any(k => k.Equals("MaximumPoolSize", StringComparison.OrdinalIgnoreCase) || k.Equals("MaxPoolSize", StringComparison.OrdinalIgnoreCase)))
         {
             builder.MaxPoolSize = DefaultMaxPoolSize;
+        }
+
+        if (!named.Any(k => k.Equals("MaxAutoPrepare", StringComparison.OrdinalIgnoreCase)))
+        {
+            builder.MaxAutoPrepare = DefaultMaxAutoPrepare;
         }
 
         return builder.ConnectionString;
