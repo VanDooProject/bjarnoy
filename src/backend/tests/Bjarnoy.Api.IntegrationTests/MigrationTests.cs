@@ -491,6 +491,53 @@ public sealed class MigrationTests
         }
     }
 
+    /// <summary>An army already marching when the route-box migration runs gets the box around its stored route; one without a route keeps 0.</summary>
+    [Fact]
+    public async Task The_army_route_box_migration_fills_the_box_of_armies_already_marching()
+    {
+        var connectionString = await PostgresTestServer.Current.CreateEmptyDatabaseAsync();
+        try
+        {
+            var options = new DbContextOptionsBuilder<GameDbContext>()
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql))
+                .Options;
+            var marching = Guid.CreateVersion7();
+            var atHome = Guid.CreateVersion7();
+
+            await using (var context = new GameDbContext(options))
+            {
+                await context.Database.MigrateAsync(Ct);
+                var world = new WorldEntity { Name = "Migration test world", MaxPlayers = 10 };
+                context.Worlds.Add(world);
+                context.Armies.AddRange(
+                    new ArmyEntity
+                    {
+                        Id = marching, WorldId = world.Id, OwnerId = "owner", UserId = SystemUserIds.Abandoned, AtHome = false,
+                        Path = [new HexPoint(-3, 10), new HexPoint(5, 7)], ReturnPath = [new HexPoint(5, 7), new HexPoint(2, -12)],
+                    },
+                    new ArmyEntity { Id = atHome, WorldId = world.Id, OwnerId = "owner", UserId = SystemUserIds.Abandoned });
+                await context.SaveChangesAsync(Ct);
+
+                var migrator = context.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+                await migrator.MigrateAsync("20261214111751_WorldClaimStatePerIsland", Ct);
+                await migrator.MigrateAsync(cancellationToken: Ct);
+            }
+
+            await using (var context = new GameDbContext(options))
+            {
+                var armies = await context.Armies.AsNoTracking().ToDictionaryAsync(a => a.Id, Ct);
+                (int, int, int, int) BoxOf(Guid id) => (armies[id].RouteQMin, armies[id].RouteQMax, armies[id].RouteRMin, armies[id].RouteRMax);
+
+                Assert.Equal((-3, 5, -12, 10), BoxOf(marching));
+                Assert.Equal((0, 0, 0, 0), BoxOf(atHome));
+            }
+        }
+        finally
+        {
+            await PostgresTestServer.Current.DropDatabaseAsync(connectionString);
+        }
+    }
+
     private static async Task ExecuteAsync(
         NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
     {

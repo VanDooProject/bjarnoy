@@ -42,15 +42,17 @@ public sealed class ForeignArmyService(WorldDbContext dbContext, ExploredAreaSer
         }
 
         var sight = area.SightDiscs;
-        if (sight.Count == 0)
+        if (ArmyRouteBox.Around(sight) is not { } sightBox)
         {
             return [];
         }
 
+        // Only armies whose route comes near the viewer's sight: the rest of the world's armies cannot stand in it.
         var candidates = await _dbContext.Armies
             .AsNoTracking()
             .Include(a => a.Stacks)
             .Where(a => !a.AtHome && !a.IsSupporting && a.WorldId == worldId && a.OwnerId != viewerOwnerId)
+            .Where(sightBox.Touches())
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // Only a guildmate's army lifts the viewer's fog, so only their home settlements are loaded (for Odin's Ravens).

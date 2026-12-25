@@ -240,6 +240,51 @@ public sealed class FieldBattleServiceTests : IDisposable
         Assert.NotEqual(FieldBattleOutcome.None, await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(6), Ct));
     }
 
+    [Fact]
+    public async Task An_army_whose_route_comes_nowhere_near_is_not_loaded()
+    {
+        using var db = CreateContext();
+        var worldId = AddWorld(db);
+        var islandId = AddIsland(db, worldId);
+        var settlementA = AddSettlement(db, worldId, islandId, AddUser(db), -20, 0);
+        var settlementB = AddSettlement(db, worldId, islandId, AddUser(db), 20, 0);
+        var armyA = MakeInTransitArmy(settlementA, [(-2, 0), (-1, 0), (0, 0)], [0, 1, 2], T0, (UnitType.Axeman, 10));
+        var far = MakeInTransitArmy(settlementB, [(22, 0), (21, 0), (20, 0)], [0, 1, 2], T0, (UnitType.Spearman, 5));
+        db.AddArmyRows(armyA, far);
+        await db.SaveChangesAsync(Ct);
+        db.ChangeTracker.Clear();
+
+        var service = new FieldBattleService(db, NullLogger<FieldBattleService>.Instance);
+        var loaded = (await LoadAsync(db, armyA.Id, Ct))!;
+
+        Assert.Equal(FieldBattleOutcome.None, await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(3), Ct));
+        Assert.DoesNotContain(db.ChangeTracker.Entries<ArmyEntity>(), e => e.Entity.Id == far.Id);
+    }
+
+    [Fact]
+    public async Task An_army_rerouted_earlier_in_the_request_is_met_on_its_new_route()
+    {
+        using var db = CreateContext();
+        var worldId = AddWorld(db);
+        var islandId = AddIsland(db, worldId);
+        var settlementA = AddSettlement(db, worldId, islandId, AddUser(db), -20, 0);
+        var settlementB = AddSettlement(db, worldId, islandId, AddUser(db), 20, 0);
+        var armyA = MakeInTransitArmy(
+            settlementA, [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Axeman, 10));
+        var armyB = MakeInTransitArmy(
+            settlementB, [(26, 0), (25, 0), (24, 0), (23, 0), (22, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Spearman, 5));
+        db.AddArmyRows(armyA, armyB);
+        await db.SaveChangesAsync(Ct);
+
+        // Changed, not saved: the row the query sees still has the far route.
+        armyB.Path = [new HexPoint(2, 0), new HexPoint(1, 0), new HexPoint(0, 0), new HexPoint(-1, 0), new HexPoint(-2, 0)];
+
+        var service = new FieldBattleService(db, NullLogger<FieldBattleService>.Instance);
+        var loaded = (await LoadAsync(db, armyA.Id, Ct))!;
+
+        Assert.NotEqual(FieldBattleOutcome.None, await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(3), Ct));
+    }
+
     /// <summary>
     /// Two armies that march through each other's path at hour 3: the user pair is set up by <paramref name="setup"/> (guild
     /// memberships and treaties) and the result is whether a field battle happened.

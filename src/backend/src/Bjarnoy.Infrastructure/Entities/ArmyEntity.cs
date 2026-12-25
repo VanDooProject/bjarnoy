@@ -185,6 +185,18 @@ public class ArmyEntity
     /// <summary>Persisted mirror of <see cref="Movement.ReturnEdgeHours"/>.</summary>
     public List<double> ReturnEdgeHours { get; set; } = [];
 
+    /// <summary>
+    /// The box around every hex of <see cref="Path"/> and <see cref="ReturnPath"/>, so a query can leave out armies that are nowhere near
+    /// (<see cref="ArmyRouteBox"/>). Written with every save of the army (<c>BjarnoyDbContext</c>), never set by hand; 0 without a route.
+    /// </summary>
+    public int RouteQMin { get; private set; }
+
+    public int RouteQMax { get; private set; }
+
+    public int RouteRMin { get; private set; }
+
+    public int RouteRMax { get; private set; }
+
     public DateTimeOffset TurnAroundAt { get; set; }
 
     public bool IsReturning { get; set; }

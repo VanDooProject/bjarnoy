@@ -1,6 +1,9 @@
+using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Bjarnoy.Infrastructure.Persistence;
@@ -175,6 +178,17 @@ public abstract class BjarnoyDbContext : DbContext
         return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Keeps the stored box around an army's route (<see cref="ArmyEntity.RouteQMin"/>) in step with the route being saved.</summary>
+    private static void StoreRouteBox(EntityEntry<ArmyEntity> entry)
+    {
+        var box = ArmyRouteBox.Around(
+            entry.Entity.Path.Concat(entry.Entity.ReturnPath).Select(p => new HexCoord(p.Q, p.R))) ?? default;
+        entry.Property(a => a.RouteQMin).CurrentValue = box.QMin;
+        entry.Property(a => a.RouteQMax).CurrentValue = box.QMax;
+        entry.Property(a => a.RouteRMin).CurrentValue = box.RMin;
+        entry.Property(a => a.RouteRMax).CurrentValue = box.RMax;
+    }
+
     /// <summary>
     /// A building a settlement dropped from its list (razed, decayed, cancelled) is gone: with the settlement link now optional, EF would
     /// only clear the link and keep the row, so every row that lost its settlement without
@@ -311,6 +325,11 @@ public abstract class BjarnoyDbContext : DbContext
 
         foreach (var entry in ChangeTracker.Entries<ArmyEntity>())
         {
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                StoreRouteBox(entry);
+            }
+
             // A new army has nothing stale to protect; a deleted one is guarded by the token in its DELETE already.
             if (entry.State == EntityState.Modified
                 || (entry.State == EntityState.Unchanged && touchedArmies.Contains(entry.Entity.Id)))
