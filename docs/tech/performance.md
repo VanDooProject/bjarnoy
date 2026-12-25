@@ -239,6 +239,21 @@ Measured 2026-12-12 (same machine and method as "Rendering baseline" below, sett
 | Settlement, animations off | 9.8 → 9.8 | 311 → 301 |
 | World map | 14.1 → 13.9 | 290 → 289 |
 
+Markers follow the same rule. The marching armies' and trade carts' clock (`markerNowMs`) advances on the shared step (30 fps while an army
+glides to a changed schedule, `ARMY_RESYNC_MS`), a marching army moves in steps of a quarter device pixel (`steppedLegShare`), and the
+shapes drawn anew every tick (army shadows, wakes, pick rings, the walked route leg, the world map's camp paws) go through
+`ShapeGraphics`, which touches its Graphics only when the list of shapes changed. Pixi counts a Graphics cleared and redrawn with the
+same picture as a change, so before this one army or one camp paw on the map redrew it on every frame. Measured 2026-12-25 on the demo
+island (`main` at 23a3bde against the fix), the renderer's own counters over 60 ticks of 1/60 s, no input:
+
+| On the map | Draws per 60 ticks | Shades of the cached buildings texture |
+| --- | ---: | ---: |
+| Settlement: land army marching (figures) | 60 → 10 | 60 → 0 |
+| Settlement: fleet standing | 60 → 10 | 0 → 0 |
+| World map: army standing or marching, fleet | 60 → 10 | – |
+| World map: camp paws | 60 → 10 | – |
+| No army, no paws (both views) | 10 → 10 | 0 → 0 |
+
 A drawn frame costs the same (about 31 ms GPU on that machine); the saving is entirely fewer frames. With the clips on the 30 fps
 grid, about 1 clip frame in 10 came early (133 ms instead of 167); on the shared step 6 fps clips hold for 167 ms.
 

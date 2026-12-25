@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { Container, Sprite, Texture } from 'pixi.js';
-import { HexMapRenderer, type ArmyOverlayMarker } from './HexMapRenderer';
+import { describe, expect, it, vi } from 'vitest';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { HexMapRenderer, steppedLegShare, type ArmyOverlayData, type ArmyOverlayFrame, type ArmyOverlayMarker } from './HexMapRenderer';
 import { WorldModel } from './WorldModel';
 import type { Tile } from './types';
 import { coordKey, type AxialCoord } from '../hex/coords';
@@ -135,6 +135,57 @@ describe('HexMapRenderer troop figures', () => {
     expect(renderer.troopFigureOf(land, standing)).not.toBeNull();
     renderer.options.mode = 'world';
     expect(renderer.troopFigureOf(land, standing)).toBeNull();
+  });
+
+  // Every change of the army overlay renders the whole map (renderOnChange.ts), so an army on the map must not change it by itself.
+  describe('redraws', () => {
+    const hour = 3_600_000;
+    interface Overlay {
+      options: { mode: 'world' | 'settlement' };
+      markerNowMs: number;
+      armyFrameGraphics: Graphics;
+      troops: { sync(): void };
+      setArmyOverlay(data: ArmyOverlayData | null): void;
+      rebuildMarkers(): void;
+      lastArmyOverlayFrame(): ArmyOverlayFrame;
+    }
+    const overlaid = (armies: ArmyOverlayMarker[], mode: 'world' | 'settlement') => {
+      const renderer = setup().renderer as unknown as Overlay;
+      // The figures need a 2D canvas, which jsdom has not; what they draw is troopFigureLayer.test.ts's business.
+      renderer.troops.sync = () => {};
+      renderer.options.mode = mode;
+      renderer.setArmyOverlay({ armies, route: [], draftWaypoints: [] });
+      renderer.rebuildMarkers();
+      return renderer;
+    };
+
+    it.each(['world', 'settlement'] as const)('leaves a standing marker as drawn from tick to tick (%s)', (mode) => {
+      const renderer = overlaid([army([{ unit: 'spearman', count: 5 }], { isFleet: true })], mode);
+      expect(renderer.armyFrameGraphics.context.instructions.length).toBeGreaterThan(0);
+      const clear = vi.spyOn(renderer.armyFrameGraphics, 'clear');
+      renderer.markerNowMs += 100;
+      renderer.rebuildMarkers();
+      expect(clear).not.toHaveBeenCalled();
+    });
+
+    it('moves a marching army along its leg', () => {
+      const marching = army([{ unit: 'spearman', count: 5 }], {
+        movement: { path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], cumulativeHours: [0, 2], edgeHours: [0, 1], departedAtMs: Date.now() - hour, arrivesAtMs: Date.now() + hour },
+      });
+      const renderer = overlaid([marching], 'world');
+      const at = () => renderer.lastArmyOverlayFrame().armies[0]!;
+      const before = at();
+      expect(before.interpolated).toBe(true);
+      renderer.markerNowMs += 5 * 60_000;
+      renderer.rebuildMarkers();
+      expect(at().x).not.toBe(before.x);
+    });
+
+    it('steps along a leg in quarter device pixels', () => {
+      expect(steppedLegShare(0.5012, 100)).toBe(0.5);
+      expect(steppedLegShare(0.5026, 100)).toBe(0.5025);
+      expect(steppedLegShare(0.3, 0.1)).toBe(0.3);
+    });
   });
 
   describe('fade on point', () => {

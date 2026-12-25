@@ -67,7 +67,7 @@ import { addFadePolygon, addFadeSegment, RealmFadeLayer } from './realmFadeMesh'
 import { PREVIEW_ISLAND_RADIUS, type WorldModel } from './WorldModel';
 import { drawsAsSea, type CartShipment, type IslandLabel, type RiverTile, type Settlement, type Terrain, type Tile } from './types';
 import { buildingStatsAt, type BuildingLevelStats } from './buildingEconomy';
-import { lerpPoint, routeProgressAt } from '../units/armyProgress';
+import { lerpPoint, routeProgressAt, type RouteProgress } from '../units/armyProgress';
 import { buildingName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
 import { settlementBadgeSuffix } from './settlementBadge';
@@ -82,7 +82,7 @@ import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, ShapeGraphics, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { LayerCache } from './layerCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
@@ -905,10 +905,104 @@ interface IconSink {
   parent: Container;
 }
 
-/** Where an overlay part is drawn: a Graphics for its shapes and the icon pool for its sprites, both in one coordinate space. */
-interface ArmyDrawSink {
-  g: Graphics;
+interface RouteStyle {
+  color: number;
+  alpha: number;
+  width: number;
+}
+
+/** Where a route is drawn: its line, the icon pool for its arrows, and `arrow` for an arrow without its icon, all in one coordinate space. */
+interface RouteSink {
+  line(points: readonly { x: number; y: number }[], style: RouteStyle): void;
+  arrow(at: { x: number; y: number }, rotation: number, style: RouteStyle): void;
   icons: IconSink;
+}
+
+/** One shape of the army overlay's per-frame part, in screen pixels (drawn by `drawArmyFrameShape`). */
+type ArmyFrameShape =
+  | { kind: 'line'; x: number; y: number; toX: number; toY: number; color: number; alpha: number; width: number }
+  | { kind: 'arrow'; x: number; y: number; rotation: number; color: number; alpha: number }
+  | { kind: 'ship' | 'flag'; x: number; y: number; color: number; selected: boolean }
+  | { kind: 'wake' | 'shadow'; x: number; y: number }
+  | { kind: 'pickSelected' | 'pickEligible'; x: number; y: number }
+  | { kind: 'hover'; x: number; y: number; color: number };
+
+/** A world map paw (`drawPaw`), in screen pixels. */
+type PawShape = { x: number; y: number; half: number; color: number };
+
+function strokeRouteLine(g: Graphics, points: readonly { x: number; y: number }[], style: RouteStyle) {
+  g.moveTo(points[0]!.x, points[0]!.y);
+  for (const p of points.slice(1)) g.lineTo(p.x, p.y);
+  g.stroke({ width: style.width, color: style.color, alpha: style.alpha, cap: 'round' });
+}
+
+/** Icon-less fallback: the same triangle the arrow sprite draws, so a failed icon load costs polish rather than the direction cue itself. */
+function fillRouteArrow(g: Graphics, at: { x: number; y: number }, rotation: number, style: { color: number; alpha: number }) {
+  const size = ROUTE_ARROW_PX / 2;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  const point = (fx: number, fy: number) => [at.x + fx * cos - fy * sin, at.y + fx * sin + fy * cos];
+  g.poly([...point(size, 0), ...point(-size, size * 0.8), ...point(-size, -size * 0.8)]).fill({ color: style.color, alpha: style.alpha });
+}
+
+function drawArmyFrameShape(g: Graphics, s: ArmyFrameShape) {
+  switch (s.kind) {
+    case 'line':
+      strokeRouteLine(g, [s, { x: s.toX, y: s.toY }], s);
+      return;
+    case 'arrow':
+      fillRouteArrow(g, s, s.rotation, s);
+      return;
+    case 'ship':
+    case 'flag': {
+      // The army's marker without its icon.
+      const r = s.selected ? 9 : 7;
+      const points =
+        s.kind === 'ship'
+          ? [s.x - r, s.y, s.x + r * 0.4, s.y - r * 0.4, s.x + r, s.y, s.x + r * 0.4, s.y + r * 0.4]
+          : [s.x, s.y - r, s.x + r, s.y, s.x, s.y + r, s.x - r, s.y];
+      g.poly(points).fill({ color: s.color }).stroke({ width: 1.5, color: s.selected ? 0xffffff : 0x0b1116, alpha: 0.9 });
+      return;
+    }
+    case 'wake':
+      g.ellipse(s.x, s.y, 7, 3).stroke({ width: 1.5, color: 0xbfe3f0, alpha: 0.4 });
+      return;
+    case 'shadow':
+      g.ellipse(s.x, s.y, 7, 3).fill({ color: 0x0b1116, alpha: 0.35 });
+      return;
+    case 'pickSelected':
+      g.circle(s.x, s.y, PICK_RING_RADIUS).stroke({ width: 2.5, color: GOLD, alpha: 1 });
+      return;
+    case 'pickEligible': {
+      const dashes = 14;
+      for (let i = 0; i < dashes; i++) {
+        const a0 = (i / dashes) * Math.PI * 2;
+        const a1 = ((i + 0.55) / dashes) * Math.PI * 2;
+        g.moveTo(s.x + Math.cos(a0) * PICK_RING_RADIUS, s.y + Math.sin(a0) * PICK_RING_RADIUS).arc(s.x, s.y, PICK_RING_RADIUS, a0, a1);
+      }
+      g.stroke({ width: 2, color: GOLD, alpha: 0.95 });
+      return;
+    }
+    case 'hover':
+      g.circle(s.x, s.y, PICK_RING_RADIUS).fill({ color: s.color, alpha: 0.12 }).stroke({ width: 2.5, color: s.color, alpha: 1 });
+  }
+}
+
+/** One paw: a pad ellipse and four toe circles, on a slightly larger dark copy that reads as the rim. */
+function drawPaw(g: Graphics, { x, y, half, color }: PawShape) {
+  const rim = 1.5;
+  const pad = { x, y: y + half * 0.35, rx: half * 0.58, ry: half * 0.46 };
+  const toeR = half * 0.24;
+  const toes = [
+    { x: x - half * 0.7, y: y - half * 0.12 },
+    { x: x - half * 0.26, y: y - half * 0.62 },
+    { x: x + half * 0.26, y: y - half * 0.62 },
+    { x: x + half * 0.7, y: y - half * 0.12 },
+  ];
+  g.ellipse(pad.x, pad.y, pad.rx + rim, pad.ry + rim).fill({ color: 0x0b1116, alpha: 0.85 });
+  for (const toe of toes) g.circle(toe.x, toe.y, toeR + rim).fill({ color: 0x0b1116, alpha: 0.85 });
+  g.ellipse(pad.x, pad.y, pad.rx, pad.ry).fill({ color });
+  for (const toe of toes) g.circle(toe.x, toe.y, toeR).fill({ color });
 }
 
 /**
@@ -2517,6 +2611,14 @@ export function createFirstRequestGate() {
 
 /** How long an army marker takes to ease across when its leg is replaced (recall/turn-around) — see `armyPoints`. */
 const ARMY_RESYNC_MS = 450;
+/** The smallest move of a marching army's marker, in device pixels. */
+const ARMY_STEP_DEVICE_PX = 0.25;
+
+/** `t` (0-1) of a leg that is `legDevicePx` long on screen, rounded down to whole steps of `ARMY_STEP_DEVICE_PX`. */
+export function steppedLegShare(t: number, legDevicePx: number): number {
+  const steps = legDevicePx / ARMY_STEP_DEVICE_PX;
+  return steps > 1 ? Math.floor(t * steps) / steps : t;
+}
 
 export class HexMapRenderer {
   private app: Application | null = null;
@@ -2816,6 +2918,9 @@ export class HexMapRenderer {
   // World mode's camp paws (drawCampPaws): under both fog layers, like the terrain they mark, so the fog covers them
   // the way it covers the ground (markerLayer sits above the out-of-sight fog).
   private campPawLayer = new Graphics();
+  /** The paws of this tick; `campPawLayer` is redrawn only when they differ from the last tick's. */
+  private pawShapes: PawShape[] = [];
+  private readonly campPawsShown = new ShapeGraphics(this.campPawLayer, drawPaw);
   // The map's text labels (island names, settlement badges): DOM, created in mount() right after the canvas.
   private labelOverlay: MapLabelOverlay | null = null;
   /**
@@ -2825,8 +2930,8 @@ export class HexMapRenderer {
    */
   private islandBottomCache = new Map<string, number>();
   private islandBottomCacheFor: IslandLabel[] | null = null;
-  // Issue #40 phase 2: see `setArmyOverlay` — drawn by `drawArmyOverlay` from rebuildMarkers every tick: what moves per
-  // frame (markers, pick rings, the split route leg) is redrawn each time, the static part (routes, pins, targets) only when
+  // Issue #40 phase 2: see `setArmyOverlay` — drawn by `drawArmyOverlay` from rebuildMarkers every tick: what can move
+  // (markers, pick rings, the split route leg) is placed each time and redrawn when it changed, the static part (routes, pins, targets) only when
   // `armyStaticCache` says it changed, and a pan is a single position write on its container.
   private armyOverlay: ArmyOverlayData | null = null;
   // The armies drawn as 3D figures and their ground shade (troopFigureLayer.ts): a pool layer under the tops plus one part per
@@ -2852,6 +2957,9 @@ export class HexMapRenderer {
   private armyStatic = new Container();
   private armyStaticGraphics = new Graphics();
   private armyFrameGraphics = new Graphics();
+  /** What `armyFrameGraphics` shows this tick; it is redrawn only when that differs from the last tick's (ShapeGraphics). */
+  private armyFrameShapes: ArmyFrameShape[] = [];
+  private readonly armyFrameShown = new ShapeGraphics(this.armyFrameGraphics, drawArmyFrameShape);
   private staticIcons: IconSink = { pool: [], used: 0, parent: this.armyStatic };
   // Decides each frame whether the static part is rebuilt (the caller may change the overlay's arrays in place).
   private armyStaticCache = new ArmyStaticCache();
@@ -3110,6 +3218,11 @@ export class HexMapRenderer {
   private wavesDrawnAtZoom = Number.NaN;
   /** `performance.now()` as of the last 30 fps motion step: the fog's clock while a reveal cross-fade runs. */
   private motionNowMs = performance.now();
+  /**
+   * `Date.now()` as of the last slow-motion step: the clock the marching armies and the trade carts are placed by, so what moves with it
+   * lands on the redraws the water and the clips cause anyway. While an army glides to a changed schedule it follows the 30 fps step.
+   */
+  private markerNowMs = Date.now();
   /** The clock the fog reads (never going back when it switches between the two above). */
   private fogNowMs = 0;
   // `confineCamera` option: user input stays enabled but is clamped to these
@@ -3697,6 +3810,7 @@ export class HexMapRenderer {
     // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
     if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
     if (motionDelta !== null) this.motionNowMs = performance.now();
+    if (waterDelta !== null || (motionDelta !== null && this.armyResyncing())) this.markerNowMs = Date.now();
     if (waterDelta !== null) {
       // While clips play, they advance by whole 12 fps steps (wholeSteps), so a 6 fps clip changes frame on every second step.
       const clipDelta = clampAnimationDeltaMs(waterDelta);
@@ -7270,10 +7384,16 @@ export class HexMapRenderer {
   }
 
   private rebuildMarkers() {
-    // Runs every tick: clearing a Graphics that holds nothing would still mark it changed and cost a render (renderOnChange.ts).
+    // Runs every tick: a Graphics cleared or redrawn, even as the same picture, costs a render of the whole map (renderOnChange.ts).
+    this.armyFrameShapes = [];
+    this.pawShapes = [];
+    this.placeMarkers();
+    this.armyFrameShown.show(this.armyFrameShapes);
+    this.campPawsShown.show(this.pawShapes);
+  }
+
+  private placeMarkers() {
     clearIfDrawn(this.markerLayer);
-    clearIfDrawn(this.armyFrameGraphics);
-    clearIfDrawn(this.campPawLayer);
     // markerLayer.clear() only wipes the Graphics geometry, not the pooled
     // Sprite children parented to it — each pass counts what it used and
     // hides the rest; the label overlay keeps the same books (beginFrame / endFrame).
@@ -7360,7 +7480,7 @@ export class HexMapRenderer {
 
     this.drawCampPaws();
 
-    const now = Date.now();
+    const now = this.markerNowMs;
 
     // Issue #46 phase 3: trade carts in transit, interpolated between their
     // frozen endpoints and fog-gated against their *current* (interpolated)
@@ -7420,26 +7540,8 @@ export class HexMapRenderer {
       const grid = isoGridPosition({ q: marker.q, r: marker.r }, TILE_W, TILE_H);
       const centre = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2 });
       if (!isIslandNearViewport(centre, this.viewport, half * 2)) continue;
-      this.drawPaw(centre.x, centre.y, half, marker.color);
+      this.pawShapes.push({ x: centre.x, y: centre.y, half, color: marker.color });
     }
-  }
-
-  /** One paw: a pad ellipse and four toe circles, on a slightly larger dark copy that reads as the rim. */
-  private drawPaw(x: number, y: number, half: number, color: number) {
-    const rim = 1.5;
-    const pad = { x, y: y + half * 0.35, rx: half * 0.58, ry: half * 0.46 };
-    const toeR = half * 0.24;
-    const toes = [
-      { x: x - half * 0.7, y: y - half * 0.12 },
-      { x: x - half * 0.26, y: y - half * 0.62 },
-      { x: x + half * 0.26, y: y - half * 0.62 },
-      { x: x + half * 0.7, y: y - half * 0.12 },
-    ];
-    const g = this.campPawLayer;
-    g.ellipse(pad.x, pad.y, pad.rx + rim, pad.ry + rim).fill({ color: 0x0b1116, alpha: 0.85 });
-    for (const toe of toes) g.circle(toe.x, toe.y, toeR + rim).fill({ color: 0x0b1116, alpha: 0.85 });
-    g.ellipse(pad.x, pad.y, pad.rx, pad.ry).fill({ color });
-    for (const toe of toes) g.circle(toe.x, toe.y, toeR).fill({ color });
   }
 
   // zip 9's settlement view floats a name badge over the longhouse hex
@@ -7867,6 +7969,7 @@ export class HexMapRenderer {
    */
   setArmyOverlay(data: ArmyOverlayData | null) {
     this.armyOverlay = data;
+    this.markerNowMs = Date.now();
     // Nothing to drag once the draft is gone (dispatch confirmed/cancelled)
     // or the pin count shrank under the index being held.
     if (this.waypointDrag && this.waypointDrag.index >= (data?.draftWaypoints.length ?? 0)) {
@@ -8008,7 +8111,7 @@ export class HexMapRenderer {
    * the armies. `army` is one of the overlay's own markers.
    */
   armyHudScreenPoint(army: ArmyOverlayMarker): { x: number; y: number } {
-    const point = this.resolveArmyPoint(army, Date.now());
+    const point = this.resolveArmyPoint(army, this.markerNowMs);
     return this.toScreen({ x: point.x, y: point.y - CONSTRUCTION_DIAL_LIFT });
   }
 
@@ -8135,6 +8238,27 @@ export class HexMapRenderer {
   }
 
   /**
+   * How far along its leg a marching army is at `nowMs`, in steps of `ARMY_STEP_DEVICE_PX` on screen: a march of hours per hex moves far
+   * less than a pixel per frame, and every change of its position redraws the map (and shades the buildings' cached texture again).
+   */
+  private marchProgress(movement: ArmyOverlayMovement, nowMs: number): RouteProgress | null {
+    const progress = routeProgressAt(
+      movement.path,
+      movement.cumulativeHours,
+      movement.edgeHours,
+      movement.departedAtMs,
+      movement.arrivesAtMs,
+      nowMs,
+    );
+    if (!progress || progress.arrived) return progress;
+    const display = this.routeDisplayWorld(movement.path);
+    const from = display[progress.legIndex]!;
+    const to = display[progress.legIndex + 1]!;
+    const legDevicePx = Math.hypot(to.x - from.x, to.y - from.y) * this.camera.zoom * (this.app?.renderer.resolution ?? 1);
+    return { ...progress, t: steppedLegShare(progress.t, legDevicePx) };
+  }
+
+  /**
    * Where an army's marker belongs this frame, in world space, and whether
    * that is an interpolated point rather than a hex centre.
    *
@@ -8160,16 +8284,7 @@ export class HexMapRenderer {
     t: number;
   } {
     const movement = army.movement;
-    const progress = movement
-      ? routeProgressAt(
-          movement.path,
-          movement.cumulativeHours,
-          movement.edgeHours,
-          movement.departedAtMs,
-          movement.arrivesAtMs,
-          nowMs,
-        )
-      : null;
+    const progress = movement ? this.marchProgress(movement, nowMs) : null;
 
     let target: { x: number; y: number };
     let interpolated = false;
@@ -8318,15 +8433,12 @@ export class HexMapRenderer {
    * end is the destination. `points` are in the sink's own space.
    */
   private drawRoute(
-    sink: ArmyDrawSink,
+    sink: RouteSink,
     points: { x: number; y: number }[],
-    style: { color: number; alpha: number; width: number },
+    style: RouteStyle,
   ) {
     if (points.length < 2) return;
-    const { g, icons } = sink;
-    g.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i++) g.lineTo(points[i].x, points[i].y);
-    g.stroke({ width: style.width, color: style.color, alpha: style.alpha, cap: 'round' });
+    sink.line(points, style);
 
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1];
@@ -8347,19 +8459,10 @@ export class HexMapRenderer {
             alpha: style.alpha,
             rotation,
           },
-          icons,
+          sink.icons,
         )
       ) {
-        // Icon-less fallback: the same triangle the sprite draws, so a
-        // failed icon load costs polish rather than the direction cue itself.
-        const size = ROUTE_ARROW_PX / 2;
-        const cos = Math.cos(rotation);
-        const sin = Math.sin(rotation);
-        const point = (fx: number, fy: number) => [mid.x + fx * cos - fy * sin, mid.y + fx * sin + fy * cos];
-        g.poly([...point(size, 0), ...point(-size, size * 0.8), ...point(-size, -size * 0.8)]).fill({
-          color: style.color,
-          alpha: style.alpha,
-        });
+        sink.arrow(mid, rotation, style);
       }
     }
   }
@@ -8380,6 +8483,12 @@ export class HexMapRenderer {
       if (this.destroyed) return;
       this.rebuildAll();
     });
+  }
+
+  /** Whether an army is gliding to the place a changed schedule puts it (`ARMY_RESYNC_MS`). */
+  private armyResyncing(): boolean {
+    for (const point of this.armyPoints.values()) if (point.resyncFrom) return true;
+    return false;
   }
 
   /** Hides the army overlay's static part (no overlay, or a mode that draws none) and forgets what it showed. */
@@ -8408,7 +8517,11 @@ export class HexMapRenderer {
     const g = this.armyStaticGraphics;
     g.clear();
     this.staticIcons.used = 0;
-    const sink: ArmyDrawSink = { g, icons: this.staticIcons };
+    const sink: RouteSink = {
+      line: (points, style) => strokeRouteLine(g, points, style),
+      arrow: (at, rotation, style) => fillRouteArrow(g, at, rotation, style),
+      icons: this.staticIcons,
+    };
 
     if (overlay.route.length > 1) {
       const points = this.routeDisplayWorld(overlay.route).map((w) => ({ x: w.x * zoom, y: w.y * zoom }));
@@ -8504,8 +8617,17 @@ export class HexMapRenderer {
       return;
     }
 
-    const now = Date.now();
-    const movingSink: ArmyDrawSink = { g: this.armyFrameGraphics, icons: this.movingIcons };
+    const now = this.markerNowMs;
+    const shapes = this.armyFrameShapes;
+    const movingSink: RouteSink = {
+      line: (points, style) => {
+        for (let i = 1; i < points.length; i++) {
+          shapes.push({ kind: 'line', x: points[i - 1]!.x, y: points[i - 1]!.y, toX: points[i]!.x, toY: points[i]!.y, ...style });
+        }
+      },
+      arrow: (at, rotation, { color, alpha }) => shapes.push({ kind: 'arrow', x: at.x, y: at.y, rotation, color, alpha }),
+      icons: this.movingIcons,
+    };
 
     // The overlay's static part (routes, draft line, pins, target icons and rings) is drawn into `armyStatic` in
     // "world x zoom" space, so a pan only moves that container. What moves on its own stays per frame in markerLayer: the
@@ -8520,16 +8642,7 @@ export class HexMapRenderer {
     let split: { legIndex: number; t: number } | null = null;
     if (overlay.route.length > 1) {
       const selected = overlay.armies.find((a) => a.selected);
-      const progress = selected?.movement
-        ? routeProgressAt(
-            selected.movement.path,
-            selected.movement.cumulativeHours,
-            selected.movement.edgeHours,
-            selected.movement.departedAtMs,
-            selected.movement.arrivesAtMs,
-            now,
-          )
-        : null;
+      const progress = selected?.movement ? this.marchProgress(selected.movement, now) : null;
       // Only split when the drawn route really is the leg being travelled —
       // `route` is whichever path the caller chose to show, and a mismatched
       // length means it is not the one `progress` was measured against.
@@ -8618,15 +8731,11 @@ export class HexMapRenderer {
             flipX,
           })
         ) {
-          const r = army.selected ? 9 : 7;
-          this.armyFrameGraphics
-            .poly([p.x - r, p.y, p.x + r * 0.4, p.y - r * 0.4, p.x + r, p.y, p.x + r * 0.4, p.y + r * 0.4])
-            .fill({ color })
-            .stroke({ width: 1.5, color: army.selected ? 0xffffff : 0x0b1116, alpha: 0.9 });
+          shapes.push({ kind: 'ship', x: p.x, y: p.y, color, selected: army.selected });
         }
         // A wake ellipse, not a ground shadow — this marker floats on water,
         // it doesn't stand on land.
-        this.armyFrameGraphics.ellipse(p.x, p.y + size * 0.28, 7, 3).stroke({ width: 1.5, color: 0xbfe3f0, alpha: 0.4 });
+        shapes.push({ kind: 'wake', x: p.x, y: p.y + size * 0.28 });
       } else {
         if (army.selected) {
           this.drawIcon('flag', p.x, p.y, {
@@ -8649,32 +8758,16 @@ export class HexMapRenderer {
             flipX,
           })
         ) {
-          const r = army.selected ? 9 : 7;
-          this.armyFrameGraphics
-            .poly([p.x, p.y - r, p.x + r, p.y, p.x, p.y + r, p.x - r, p.y])
-            .fill({ color })
-            .stroke({ width: 1.5, color: army.selected ? 0xffffff : 0x0b1116, alpha: 0.9 });
+          shapes.push({ kind: 'flag', x: p.x, y: p.y, color, selected: army.selected });
         }
         // A small ground shadow anchors the banner to its point — without it
         // a pole drawn upward from the position reads as hovering above the map.
-        this.armyFrameGraphics.ellipse(p.x, p.y, 7, 3).fill({ color: 0x0b1116, alpha: 0.35 });
+        shapes.push({ kind: 'shadow', x: p.x, y: p.y });
       }
       // The send picker's cue: a ring says "tap me" (dashed) or "this one" (solid). Static, so there is no motion to gate.
       if (army.pick === 'eligible' || army.pick === 'selected') {
         const c = this.armyHitCentre(p, army.isFleet);
-        if (army.pick === 'selected') {
-          this.armyFrameGraphics.circle(c.x, c.y, PICK_RING_RADIUS).stroke({ width: 2.5, color: GOLD, alpha: 1 });
-        } else {
-          const dashes = 14;
-          for (let i = 0; i < dashes; i++) {
-            const a0 = (i / dashes) * Math.PI * 2;
-            const a1 = ((i + 0.55) / dashes) * Math.PI * 2;
-            this.armyFrameGraphics
-              .moveTo(c.x + Math.cos(a0) * PICK_RING_RADIUS, c.y + Math.sin(a0) * PICK_RING_RADIUS)
-              .arc(c.x, c.y, PICK_RING_RADIUS, a0, a1);
-          }
-          this.armyFrameGraphics.stroke({ width: 2, color: GOLD, alpha: 0.95 });
-        }
+        shapes.push({ kind: army.pick === 'selected' ? 'pickSelected' : 'pickEligible', x: c.x, y: c.y });
       }
     }
 
@@ -8719,7 +8812,7 @@ export class HexMapRenderer {
     const centre = top && army ? this.armyHitCentre(top, army.isFleet) : null;
     if (centre && army) {
       const color = army.foreign ? armyMarkerColor(army) : GOLD;
-      this.armyFrameGraphics.circle(centre.x, centre.y, PICK_RING_RADIUS).fill({ color, alpha: 0.12 }).stroke({ width: 2.5, color, alpha: 1 });
+      this.armyFrameShapes.push({ kind: 'hover', x: centre.x, y: centre.y, color });
     }
     const changed = ids.length !== this.hoveredArmyIds.length || ids.some((id, i) => id !== this.hoveredArmyIds[i]);
     const moved = !!centre && (!this.hoveredArmyAt || Math.hypot(centre.x - this.hoveredArmyAt.x, centre.y - this.hoveredArmyAt.y) >= 1);

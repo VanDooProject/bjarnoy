@@ -47,6 +47,36 @@ export function clearIfDrawn(g: Graphics): void {
   if (g.context.instructions.length > 0) g.clear();
 }
 
+/**
+ * A Graphics that is described anew every tick as a list of shapes (flat records) and only cleared and redrawn when the list differs
+ * from the one it shows. Redrawing the same picture would mark the Graphics changed and so cost a render of the whole map.
+ */
+export class ShapeGraphics<T extends object> {
+  private shown: readonly T[] = [];
+  private readonly g: Graphics;
+  private readonly draw: (g: Graphics, shape: T) => void;
+
+  constructor(g: Graphics, draw: (g: Graphics, shape: T) => void) {
+    this.g = g;
+    this.draw = draw;
+  }
+
+  /** Makes the Graphics show `shapes`, in their order. The list is kept: hand over a new one every time. */
+  show(shapes: readonly T[]): void {
+    const same = shapes.length === this.shown.length && shapes.every((shape, i) => sameShape(shape, this.shown[i]!));
+    this.shown = shapes;
+    if (same) return;
+    clearIfDrawn(this.g);
+    for (const shape of shapes) this.draw(this.g, shape);
+  }
+}
+
+/** Whether two shapes of one list position have the same values. Shapes with different fields always differ in `kind`. */
+function sameShape<T extends object>(a: T, b: T): boolean {
+  for (const key in a) if (a[key] !== b[key]) return false;
+  return true;
+}
+
 /** A uniform's last seen value: a copy for arrays, the value itself otherwise. */
 type Snapshot = unknown;
 
