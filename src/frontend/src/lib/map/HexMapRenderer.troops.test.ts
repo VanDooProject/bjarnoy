@@ -108,6 +108,12 @@ describe('HexMapRenderer troop figures', () => {
     expect(renderer.troopFigureOf(guild, marching)?.ring).toEqual({ color: GUILD_REALM_COLOR, dashed: true });
   });
 
+  it('stands on the hex the march has reached, not the one its stepped position is still nearer to', () => {
+    const { renderer } = setup();
+    const crossed = { ...standing, interpolated: true, heading: { x: 1, y: 0 }, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], nearer: { q: 1, r: 0 }, t: 0.49 };
+    expect(renderer.troopFigureOf(army([{ unit: 'spearman', count: 5 }]), crossed)?.hex).toEqual({ q: 1, r: 0 });
+  });
+
   it('puts an army\'s HUD pill over the point it stands on this frame: its hex standing, along its leg on the march', () => {
     const { renderer } = setup();
     const now = Date.now();
@@ -224,6 +230,21 @@ describe('HexMapRenderer troop figures', () => {
       vi.advanceTimersByTime(hour);
       covered.setCovered(false);
       expect(renderer.markerNowMs).toBe(Date.now());
+    });
+
+    it('drops back to the slow marker rate when the overlay goes away while a marker is still gliding', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+      const { renderer, tick } = ticking([march(1)], 'world');
+      tick(2);
+      const gliding = renderer as unknown as { armyResyncing(): boolean };
+      const turned = march(1);
+      turned.movement!.departedAtMs -= hour / 4;
+      renderer.setArmyOverlay({ armies: [turned], route: [], draftWaypoints: [] });
+      tick();
+      expect(gliding.armyResyncing()).toBe(true);
+      renderer.setArmyOverlay(null);
+      tick();
+      expect(gliding.armyResyncing()).toBe(false);
     });
 
     it('leaves the camp paws as drawn from tick to tick', () => {
