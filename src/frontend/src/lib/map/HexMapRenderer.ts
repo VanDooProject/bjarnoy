@@ -2727,7 +2727,7 @@ export class HexMapRenderer {
   private buildGhostRests: { x: number; y: number }[] = [];
   private buildGhostShake: { startedAt: number; reducedMotion: boolean } | null = null;
   // zip 6a: "click to place" — a persistent (not hover-gated) pulsing glow
-  // on `options.highlightCoord`, redrawn every tick since the pulse itself
+  // on `options.highlightCoord`, redrawn on every motion step since the pulse itself
   // is time-based, unlike everything else here which only redraws on a
   // cull rebuild (camera pan/zoom).
   private highlightLayer = new Graphics();
@@ -7825,7 +7825,7 @@ export class HexMapRenderer {
 
   /**
    * Issue #16 "status box": sets (or clears, passing undefined) the pulsing
-   * highlight outline (drawHighlight, redrawn every tick already) without
+   * highlight outline (drawHighlight, redrawn on every motion step already) without
    * going through `updateOptions` — that method unconditionally re-snaps
    * the camera back to the settlement's origin once already founded (see
    * its `wasFounded` branch below), which would cancel out a `panTo` call
