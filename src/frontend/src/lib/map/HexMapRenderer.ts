@@ -2727,7 +2727,7 @@ export class HexMapRenderer {
   private buildGhostRests: { x: number; y: number }[] = [];
   private buildGhostShake: { startedAt: number; reducedMotion: boolean } | null = null;
   // zip 6a: "click to place" — a persistent (not hover-gated) pulsing glow
-  // on `options.highlightCoord`, redrawn every tick since the pulse itself
+  // on `options.highlightCoord`, redrawn on every motion step since the pulse itself
   // is time-based, unlike everything else here which only redraws on a
   // cull rebuild (camera pan/zoom).
   private highlightLayer = new Graphics();
@@ -3766,7 +3766,8 @@ export class HexMapRenderer {
     this.fogField.tick(this.fogNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
     // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
-    this.drawHighlight();
+    // The pulse and its ripples move on the 30 fps step: every redraw of them renders the whole map.
+    if (motionDelta !== null) this.drawHighlight();
     this.drawAreaOverlay();
     this.drawMillSources();
   };
@@ -7824,7 +7825,7 @@ export class HexMapRenderer {
 
   /**
    * Issue #16 "status box": sets (or clears, passing undefined) the pulsing
-   * highlight outline (drawHighlight, redrawn every tick already) without
+   * highlight outline (drawHighlight, redrawn on every motion step already) without
    * going through `updateOptions` — that method unconditionally re-snaps
    * the camera back to the settlement's origin once already founded (see
    * its `wasFounded` branch below), which would cancel out a `panTo` call

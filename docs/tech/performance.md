@@ -220,7 +220,7 @@ texture or a shader uniform. Its motion steps at capped rates, each a `MotionClo
 | --- | ---: |
 | Shared step: building clips, sea, river flow, the world map's wave squiggles, lake gusts, fog drift, while a building clip plays (`CLIP_MOTION_STEP_MS`) | 12 |
 | The same step while no building clip plays: animations off, the world map, no animated building in view (`SLOW_MOTION_STEP_MS`) | 10 |
-| The fog's reveal cross-fade (`MOTION_STEP_MS`) | 30 |
+| The fog's reveal cross-fade, and the pulse and ripples of highlighted hexes (`MOTION_STEP_MS`) | 30 |
 
 Every step that changes something on screen redraws the whole map, so the rate of the motion that is always on decides how often
 an untouched map redraws. One step for all of it means a redraw carries every kind of motion at once instead of the clips and the
