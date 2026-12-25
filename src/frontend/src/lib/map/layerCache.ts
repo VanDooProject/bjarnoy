@@ -11,7 +11,7 @@ import { ShaderStateWatch, sceneHasPendingChanges, shownOnStage } from './render
 export const LAYER_CACHE_MARGIN_SHARE = 0.1;
 /** While the zoom keeps changing, the texture is re-shaded at most this often (ms); it is shaded once more when the zoom settles. */
 export const LAYER_CACHE_ZOOM_RESHADE_MS = 100;
-/** After this many shader changes in a row whose picture was drawn only once, a `directWhenSingleUse` cache draws its nodes directly. */
+/** With the camera still, a `directWhenSingleUse` cache switches after this many pictures in a row that were drawn only once (or, back, more often). */
 export const LAYER_CACHE_SINGLE_USE_CHANGES = 3;
 
 export interface WorldRect {
@@ -103,9 +103,13 @@ export interface LayerCacheFrame {
 /**
  * Tells whether a cached texture is worth having: it is while the camera moves or the same picture is drawn more than once. A texture
  * that is shaded for every draw costs the shade, which also covers the margin, plus the copy, where drawing the nodes costs one pass.
+ * With the camera still the answer changes only after `LAYER_CACHE_SINGLE_USE_CHANGES` pictures in a row speak against it: taking the
+ * cache back shades and draws the map once, so a single draw in between (a hover) must not do it.
  */
 export class ReuseWatch {
-  private singleUses = 0;
+  private worthIt = true;
+  /** How many pictures in a row spoke against `worthIt`. */
+  private against = 0;
   private drawsAtChange = 0;
   private x = 0;
   private y = 0;
@@ -117,16 +121,26 @@ export class ReuseWatch {
     this.x = t.x;
     this.y = t.y;
     this.scale = t.scale;
-    if (moved || draws - this.drawsAtChange > 1) this.singleUses = 0;
-    else if (changed) this.singleUses++;
+    // How often the picture up to now was drawn.
+    const uses = draws - this.drawsAtChange;
     if (changed) this.drawsAtChange = draws;
-    return this.singleUses < LAYER_CACHE_SINGLE_USE_CHANGES;
+    if (moved) this.settle(true);
+    else if (changed) {
+      if (uses > 1 === this.worthIt) this.against = 0;
+      else if (++this.against >= LAYER_CACHE_SINGLE_USE_CHANGES) this.settle(!this.worthIt);
+    } else if (!this.worthIt && uses > LAYER_CACHE_SINGLE_USE_CHANGES) this.settle(true); // nodes that stopped changing
+    return this.worthIt;
+  }
+
+  private settle(worthIt: boolean): void {
+    this.worthIt = worthIt;
+    this.against = 0;
   }
 }
 
 /**
- * Shades `nodes` into a cached texture and shows it in `slot`, the group's place in the world container. While `isCacheOn()` is false the
- * slot holds the nodes themselves instead, as before the cache existed. The nodes keep their own transforms; the cache moves them into a
+ * Shades `nodes` into a cached texture and shows it in `slot`, the group's place in the world container. While `isCacheOn()` is false, or a
+ * `directWhenSingleUse` cache would be shaded for every draw, the slot holds the nodes themselves instead, as before the cache existed. The nodes keep their own transforms; the cache moves them into a
  * detached root that carries the camera.
  */
 export class LayerCache {

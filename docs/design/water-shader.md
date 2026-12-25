@@ -1316,7 +1316,7 @@ export interface WaterDebugFlags {
   bogLakeSheen: boolean;        // default false
   bogLakeCatsPaws: boolean;     // default false
   bogLakeBlops: boolean;        // default true — micro curls appearing at random on the lake, independent of the wind
-  waterCache: boolean;          // default true — sea and river shaded into one cached texture (waterCache.ts); off draws the meshes directly
+  waterCache: boolean;          // default true — sea and river shaded into one cached texture (layerCache.ts) while that is reused; off draws the meshes directly
 }
 export interface WaterDebugTuning {
   foamWidthHexes: number;  // 0.3 — the band is in world units, so this is sized

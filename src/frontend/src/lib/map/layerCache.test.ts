@@ -162,11 +162,26 @@ describe('ReuseWatch', () => {
     for (let i = 0; i < 60; i++) expect(tick({ changed: i % 6 === 0, draw: true, pan: 3 })).toBe(true);
   });
 
-  it('takes the cache back once the same picture is drawn again without the camera moving', () => {
+  it('stays with direct drawing through single draws between the water steps', () => {
     const tick = driver();
-    expect(stand(tick, 10)).toBe(false);
-    tick({ draw: true });
-    expect(tick()).toBe(true);
+    stand(tick, 10);
+    for (let i = 0; i < 600; i++) expect(tick({ changed: i % 6 === 0, draw: i % 6 === 0 || i % 24 === 3 })).toBe(false);
+  });
+
+  it('takes the cache back once pictures keep being drawn more than once', () => {
+    const tick = driver();
+    stand(tick, 10);
+    let reused = false;
+    for (let i = 0; i < 60; i++) reused = tick({ changed: i % 6 === 0, draw: i % 2 === 0 });
+    expect(reused).toBe(true);
+  });
+
+  it('takes the cache back once the water stands still and the map is drawn on', () => {
+    const tick = driver();
+    stand(tick, 10);
+    let reused = false;
+    for (let i = 0; i < 60; i++) reused = tick({ draw: i % 6 === 0 });
+    expect(reused).toBe(true);
   });
 
   it('keeps the cache while something else draws the map between the water steps', () => {
