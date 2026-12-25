@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Texture, TextureSource, UniformGroup } from 'pixi.js';
 import type { RenderGroup } from 'pixi.js';
-import { describe, expect, it } from 'vitest';
-import { CLIP_MOTION_STEP_MS, CLIP_STEP_NOMINAL_MS, MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage, wholeSteps } from './renderOnChange';
+import { describe, expect, it, vi } from 'vitest';
+import { CLIP_MOTION_STEP_MS, CLIP_STEP_NOMINAL_MS, MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, ShapeGraphics, clearIfDrawn, sceneHasPendingChanges, shownOnStage, wholeSteps } from './renderOnChange';
 import { advanceClipFrame } from './clipPlayback';
 
 /**
@@ -73,6 +73,38 @@ describe('sceneHasPendingChanges', () => {
     expect(sceneHasPendingChanges(root)).toBe(false);
     child.x = 5;
     expect(sceneHasPendingChanges(root)).toBe(true);
+  });
+});
+
+describe('ShapeGraphics', () => {
+  type Dot = { x: number; r: number };
+  const setup = () => {
+    const graphics = new Graphics();
+    const drawn: Dot[] = [];
+    const shown = new ShapeGraphics<Dot>(graphics, (g, dot) => {
+      drawn.push(dot);
+      g.circle(dot.x, 0, dot.r).fill(0xffffff);
+    });
+    return { graphics, drawn, shown };
+  };
+
+  it('leaves the Graphics alone while the shapes stay equal', () => {
+    const { graphics, drawn, shown } = setup();
+    shown.show([{ x: 1, r: 2 }]);
+    const clear = vi.spyOn(graphics, 'clear');
+    shown.show([{ x: 1, r: 2 }]);
+    expect(drawn).toHaveLength(1);
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it('redraws all shapes when one changed, came or went, and empties for none', () => {
+    const { graphics, drawn, shown } = setup();
+    shown.show([{ x: 1, r: 2 }]);
+    shown.show([{ x: 1, r: 2 }, { x: 5, r: 2 }]);
+    shown.show([{ x: 1, r: 2 }, { x: 6, r: 2 }]);
+    expect(drawn.map((d) => d.x)).toEqual([1, 1, 5, 1, 6]);
+    shown.show([]);
+    expect(graphics.context.instructions).toHaveLength(0);
   });
 });
 
