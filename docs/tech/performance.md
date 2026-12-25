@@ -301,6 +301,22 @@ clear, the transform the mask was drawn with), so the gust is the first mesh in 
   | idle | 9.8–9.9, 214–216 | 9.8, 142–145 |
   | idle, water motion Off | 9.8, 66–67 | 9.8, 142–143 |
   | drag | 47.5–49.1, 563–564 | 35.1, 640–655 |
+
+  With the cache skipped by itself on a map standing still, same day and machine, before and after, three windows each (settlement with
+  animations On: only windows with the same number of buildings texture shades are compared):
+
+  | Scene | Before: GPU ms/s | After |
+  |---|---:|---:|
+  | World map idle | 213–214 | 144–147 |
+  | World map idle, water motion Off | 69–71 | 68–70 |
+  | World map drag | 524–537 | 510–531 |
+  | Settlement idle, animations On, 6 shades/s | 241 | 178 |
+  | Settlement idle, animations On, 12 shades/s | 262 | 206–208 |
+  | Settlement idle, animations Off | 183–185 | 128–132 |
+  | Settlement drag | 578–600 | 587–591 |
+  | Settlement, 0.5 s drag and 0.5 s still in turn | 422–440 | 421–452 |
+
+  Switching between the two paths causes no long frame (126 switches, none over 18 ms) and no visible jump (1 of 255 at most).
 - All three caches, run 7 (2026-12-13, same machine, Edge, 10 s windows, the drag 5 s; top cache on while clips play), all on vs all off
   vs only the top cache off:
 
