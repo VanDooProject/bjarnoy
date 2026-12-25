@@ -3766,7 +3766,8 @@ export class HexMapRenderer {
     this.fogField.tick(this.fogNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
     // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
-    this.drawHighlight();
+    // The pulse and its ripples move on the 30 fps step: every redraw of them renders the whole map.
+    if (motionDelta !== null) this.drawHighlight();
     this.drawAreaOverlay();
     this.drawMillSources();
   };
