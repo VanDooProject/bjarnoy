@@ -252,7 +252,7 @@ ground and top caches and keeps its own order):
 | Cache | Nodes | Slot | On when | Debug flag (Water debug panel) | Texture sampling |
 |---|---|---|---|---|---|
 | ground | `terrainBase`, bog edge fringe, troop figures' greyed grounds | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
-| water | bog lake gust, sea mesh, river flow mesh | `water` | always | `waterCache`, "Cached water texture" | nearest |
+| water | bog lake gust, sea mesh, river flow mesh | `water` | the camera moves, or the same picture is drawn more than once | `waterCache`, "Cached water texture" | nearest |
 | top | `realmWash`, `borders`, `terrainTop` (troop figures and their greyed tops among its tops) | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
 
 Between the ground and the water sits the hover outline; above the top cache the reach wash, mill reach, pinned highlight and build
@@ -268,6 +268,10 @@ ghost stay live, as do the fog filter, the mist and the markers.
   one. So the texture is shaded 6 times a second and drawn as is on the 6 steps between, instead of every top sprite being drawn 12
   times a second. (Drawing only the animated sprites live over a cache of the rest does not work here: a sprite in front of an animated
   one has to be drawn after it, and that chain covered 836 of the 1238 top sprites.)
+- The water cache is skipped while every picture in it would be drawn only once: the sea moves on every frame an idle map draws, so its
+  texture was shaded, margin included, for a single copy. After three such pictures in a row the meshes are drawn directly
+  (`ReuseWatch`). The cache comes back on the tick the camera moves, or, with the camera still, after three pictures in a row that were
+  drawn more than once, or once the water stops changing (water motion Off) while the map goes on drawing.
 - With a flag off (or in world mode for ground and top) the nodes sit in the slot, in the world container, and are drawn directly.
 - The caches' textures are multisampled when the canvas is (`antialiasPreference`), so vector strokes (borders, bog edges) keep their
   edges; the water texture has none.
@@ -289,6 +293,30 @@ clear, the transform the mask was drawn with), so the gust is the first mesh in 
   cache on vs off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle
   36.5 → 29.3 ms; the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no
   shades while the camera stands still.
+- Water cache flag on vs off, `main` at 23a3bde, 2026-12-25 (Intel UHD, Edge, 1440 × 900, DPR 1, 10 s windows, the drag 5 s, two or three
+  windows each, alternating). This is why the cache is skipped on a map standing still:
+
+  | World map | Cache on: drawn/s, GPU ms/s | Cache off |
+  |---|---|---|
+  | idle | 9.8–9.9, 214–216 | 9.8, 142–145 |
+  | idle, water motion Off | 9.8, 66–67 | 9.8, 142–143 |
+  | drag | 47.5–49.1, 563–564 | 35.1, 640–655 |
+
+  With the cache skipped by itself on a map standing still, same day and machine, before and after, three windows each (settlement with
+  animations On: only windows with the same number of buildings texture shades are compared):
+
+  | Scene | Before: GPU ms/s | After |
+  |---|---:|---:|
+  | World map idle | 213–214 | 144–147 |
+  | World map idle, water motion Off | 69–71 | 68–70 |
+  | World map drag | 524–537 | 510–531 |
+  | Settlement idle, animations On, 6 shades/s | 241 | 178 |
+  | Settlement idle, animations On, 12 shades/s | 262 | 206–208 |
+  | Settlement idle, animations Off | 183–185 | 128–132 |
+  | Settlement drag | 578–600 | 587–591 |
+  | Settlement, 0.5 s drag and 0.5 s still in turn | 422–440 | 421–452 |
+
+  Switching between the two paths causes no long frame (126 switches, none over 18 ms) and no visible jump (1 of 255 at most).
 - All three caches, run 7 (2026-12-13, same machine, Edge, 10 s windows, the drag 5 s; top cache on while clips play), all on vs all off
   vs only the top cache off:
 

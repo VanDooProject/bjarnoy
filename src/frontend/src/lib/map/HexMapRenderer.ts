@@ -3135,7 +3135,8 @@ export class HexMapRenderer {
     // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
     // place of its own under the fringe. It is empty in world mode.
     const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
-    this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
+    // The sea moves on every drawn frame of a map standing still: there a texture would be drawn once and thrown away.
+    this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest', () => false, true);
     // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
     // The troop figures' greyed grounds lie right over the hex grounds, under everything drawn on them (troopFigureLayer.ts).
     this.groundCache = new LayerCache(
@@ -3594,7 +3595,7 @@ export class HexMapRenderer {
   /** Once a tick, after the layers' own ticks, and on a mode switch: re-shades the cached layers that need it. True when a draw is due. */
   private updateLayerCaches(): boolean {
     if (!this.app) return false;
-    const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
+    const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now(), draws: this.drawn };
     // Every cache updates, whatever the others return.
     const water = this.waterCache.update(frame);
     const ground = this.groundCache.update(frame);

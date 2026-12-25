@@ -100,6 +100,7 @@ export interface WaterDebugFlags {
   /**
    * Shade the sea and river meshes into a cached texture (layerCache.ts) and draw that on frames where their output cannot have changed.
    * Off puts the meshes in the world container directly, so every drawn frame runs both shaders, to compare the two paths.
+   * On, a map standing still skips the texture by itself while each picture would be drawn only once (`ReuseWatch`).
    */
   waterCache: boolean;
   /** Shade the ground art and the bog edge fringe into a cached texture (layerCache.ts), settlement view. Off draws them directly. */

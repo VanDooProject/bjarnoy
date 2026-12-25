@@ -11,6 +11,8 @@ import { ShaderStateWatch, sceneHasPendingChanges, shownOnStage } from './render
 export const LAYER_CACHE_MARGIN_SHARE = 0.1;
 /** While the zoom keeps changing, the texture is re-shaded at most this often (ms); it is shaded once more when the zoom settles. */
 export const LAYER_CACHE_ZOOM_RESHADE_MS = 100;
+/** With the camera still, a `directWhenSingleUse` cache switches after this many pictures in a row that were drawn only once (or, back, more often). */
+export const LAYER_CACHE_SINGLE_USE_CHANGES = 3;
 
 export interface WorldRect {
   minX: number;
@@ -94,11 +96,51 @@ export interface LayerCacheFrame {
   viewport: { width: number; height: number };
   /** A clock in ms (for the zoom re-shade rate); only differences matter. */
   nowMs: number;
+  /** How many frames the renderer has drawn so far; only differences matter. */
+  draws: number;
 }
 
 /**
- * Shades `nodes` into a cached texture and shows it in `slot`, the group's place in the world container. While `isCacheOn()` is false the
- * slot holds the nodes themselves instead, as before the cache existed. The nodes keep their own transforms; the cache moves them into a
+ * Tells whether a cached texture is worth having: it is while the camera moves or the same picture is drawn more than once. A texture
+ * that is shaded for every draw costs the shade, which also covers the margin, plus the copy, where drawing the nodes costs one pass.
+ * With the camera still the answer changes only after `LAYER_CACHE_SINGLE_USE_CHANGES` pictures in a row speak against it: taking the
+ * cache back shades and draws the map once, so a single draw in between (a hover) must not do it.
+ */
+export class ReuseWatch {
+  private worthIt = true;
+  /** How many pictures in a row spoke against `worthIt`. */
+  private against = 0;
+  private drawsAtChange = 0;
+  private x = 0;
+  private y = 0;
+  private scale = 0;
+
+  /** Once a tick, before its draw. `changed`: whether the nodes look different from the last tick. */
+  reused(t: WorldTransform, changed: boolean, draws: number): boolean {
+    const moved = t.x !== this.x || t.y !== this.y || t.scale !== this.scale;
+    this.x = t.x;
+    this.y = t.y;
+    this.scale = t.scale;
+    // How often the picture up to now was drawn.
+    const uses = draws - this.drawsAtChange;
+    if (changed) this.drawsAtChange = draws;
+    if (moved) this.settle(true);
+    else if (changed) {
+      if (uses > 1 === this.worthIt) this.against = 0;
+      else if (++this.against >= LAYER_CACHE_SINGLE_USE_CHANGES) this.settle(!this.worthIt);
+    } else if (!this.worthIt && uses > LAYER_CACHE_SINGLE_USE_CHANGES) this.settle(true); // nodes that stopped changing
+    return this.worthIt;
+  }
+
+  private settle(worthIt: boolean): void {
+    this.worthIt = worthIt;
+    this.against = 0;
+  }
+}
+
+/**
+ * Shades `nodes` into a cached texture and shows it in `slot`, the group's place in the world container. While `isCacheOn()` is false, or a
+ * `directWhenSingleUse` cache would be shaded for every draw, the slot holds the nodes themselves instead, as before the cache existed. The nodes keep their own transforms; the cache moves them into a
  * detached root that carries the camera.
  */
 export class LayerCache {
@@ -110,6 +152,7 @@ export class LayerCache {
   private readonly root = new Container();
   private readonly sprite = new Sprite();
   private readonly watch = new ShaderStateWatch();
+  private readonly reuse: ReuseWatch | null;
   private texture: RenderTexture | null = null;
   private textureWidth = 0;
   private textureHeight = 0;
@@ -131,11 +174,12 @@ export class LayerCache {
 
   /**
    * `nodes`: what the cache owns, bottom to top. `shaderMeshes`: the nodes' custom shaders (the cache re-shades when their uniforms or
-   * textures change); may be empty. `isCacheOn`: read every update. `scaleMode`: how the texture is sampled while it is stretched during a zoom. `antialias`: whether the texture is multisampled, read when it is created (vector strokes in the nodes need what the canvas has; sprites and shaders don't).
+   * textures change); may be empty. `isCacheOn`: read every update. `scaleMode`: how the texture is sampled while it is stretched during a zoom. `antialias`: whether the texture is multisampled, read when it is created (vector strokes in the nodes need what the canvas has; sprites and shaders don't). `directWhenSingleUse`: draw the nodes directly while every texture would be drawn only once (`ReuseWatch`); only for nodes whose looks change through their shaders alone.
    */
-  constructor(nodes: readonly Container[], shaderMeshes: readonly Mesh<MeshGeometry, Shader>[], isCacheOn: () => boolean, scaleMode: 'nearest' | 'linear', antialias: () => boolean = () => false) {
+  constructor(nodes: readonly Container[], shaderMeshes: readonly Mesh<MeshGeometry, Shader>[], isCacheOn: () => boolean, scaleMode: 'nearest' | 'linear', antialias: () => boolean = () => false, directWhenSingleUse = false) {
     this.nodes = nodes;
     this.antialias = antialias;
+    this.reuse = directWhenSingleUse ? new ReuseWatch() : null;
     this.isCacheOn = isCacheOn;
     this.scaleMode = scaleMode;
     this.sprite.eventMode = 'none';
@@ -158,7 +202,10 @@ export class LayerCache {
    */
   update(frame: LayerCacheFrame): boolean {
     const shaderChanged = this.watch.changed();
-    const wantCache = this.isCacheOn();
+    const { world, viewport } = frame;
+    const t: WorldTransform = { x: world.position.x, y: world.position.y, scale: world.scale.x };
+    const reused = this.reuse?.reused(t, shaderChanged, frame.draws) ?? true;
+    const wantCache = this.isCacheOn() && reused;
     if (wantCache !== this.cacheOn) {
       this.setPath(wantCache);
       this.invalidated = true;
@@ -168,8 +215,6 @@ export class LayerCache {
     }
     if (!this.cacheOn) return shaderChanged;
 
-    const { world, viewport } = frame;
-    const t: WorldTransform = { x: world.position.x, y: world.position.y, scale: world.scale.x };
     const zoomChanged = t.scale !== this.lastSeenScale;
     this.lastSeenScale = t.scale;
 
