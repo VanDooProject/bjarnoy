@@ -469,6 +469,11 @@ Npgsql/ASP.NET counters (`dotnet-counters`):
   two were the two most expensive statements during a burst. The camp layout (`WorldCamps`), giants (`WorldGiants`) and
   endgame sites (`WorldEndgameSites`) are now cached per world like the rivers, and the camp state and realm are only read
   when a camp stands on the build hex.
+- **Utgard walls on every dispatch** (measured 2026-12-25): a route is planned around the palisades, and that read the Utgard walls of
+  every wasted island for each dispatch attempt, refused ones included. They now come from `WorldEndgameSites` too. 100 players, 297
+  armies sent, about 2,700 attempts, one run each on a fresh database: that query went from 3,633 calls and 3.0 s of Postgres time (the
+  most expensive one) to none in the list of the 25 most expensive. The attempts themselves got only slightly faster (p50 71 → 64 ms),
+  which is within what two runs differ by.
 - **Connection pool under a burst**: with 1,200 build requests in flight every one of them waits for the 100-connection
   Npgsql pool once per query, so all of them reach the 15 s pool timeout or the client's 30 s timeout instead of most
   finishing. That stays the case as long as each build holds a connection for long reads; with the reads above gone and
