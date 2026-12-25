@@ -70,7 +70,7 @@ import { buildingStatsAt, type BuildingLevelStats } from './buildingEconomy';
 import { lerpPoint, routeProgressAt } from '../units/armyProgress';
 import { buildingName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
-import { settlementBadgeSuffix } from './settlementBadge';
+import { BadgeSuffixCache } from './settlementBadge';
 import { loadMarkerIcons, type MarkerIconName, type MarkerIcons } from './markerIcons';
 import { armyFigures, figureCamera, partOffset, unitFrameName } from './unitFigures';
 import { groupMeta, legBlend, type UnitFigureMeta } from './troopGrey';
@@ -3071,6 +3071,7 @@ export class HexMapRenderer {
   private markerOcclusion: OcclusionCircle | null = null;
   /** Per-badge visibility 0..1 (`markerFadeStep`), keyed by settlement id. Absent = 1. */
   private badgeVisibility = new Map<string, number>();
+  private badgeSuffixes = new BadgeSuffixCache();
   /** The building HUD markers are shown over the settlement (`setSettlementBadgeCovered`): the badges fade out. */
   private settlementBadgeCovered = false;
   // Issue #16 "ring menu": while a RingMenu is open, its DOM overlay sits on
@@ -7326,10 +7327,10 @@ export class HexMapRenderer {
     const reach = worldModel.generation.islandMaxReach;
     const cullMarginPx = reach > 0 ? reach * TILE_W * this.camera.zoom : Infinity;
     for (const island of islands) {
-      if (fogActive && !worldModel.isExplored(island.q, island.r)) continue;
       const grid = isoGridPosition({ q: island.q, r: island.r }, TILE_W, TILE_H);
       const center = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2 });
       if (!isIslandNearViewport(center, this.viewport, cullMarginPx)) continue;
+      if (fogActive && !worldModel.isExplored(island.q, island.r)) continue;
       const mineIsland = island.id === myIslandId;
       // Reference placement: below the island's shape entirely, not
       // over its tiles or clipping its bottom edge. Islands are generated at
@@ -7472,17 +7473,20 @@ export class HexMapRenderer {
     const grid = isoGridPosition(labelHex, TILE_W, TILE_H);
     const center = { x: grid.x + TILE_W / 2, y: grid.y + TILE_H / 2 };
     const zoomScale = Math.max(1, this.camera.zoom / SETTLEMENT_DEFAULT_ZOOM);
-    const t = (key: string, named?: Record<string, unknown>) => i18n.global.t(key, named ?? {}) as string;
-    const badge = overlay.badgeLabel(`badge:${settlement.id}`, {
-      wx: center.x,
-      wy: center.y,
-      name: settlement.name,
-      suffix: settlementBadgeSuffix(settlement, settlement.ownerId === playerId, worldModel.isBeachCamp(settlement.id), {
+    const suffix = this.badgeSuffixes.get(settlement, settlement.ownerId === playerId, worldModel.isBeachCamp(settlement.id), i18n.global.locale.value, () => {
+      const t = (key: string, named?: Record<string, unknown>) => i18n.global.t(key, named ?? {}) as string;
+      return {
         you: t('hud.mapLabel.you'),
         beachCamp: buildingName('beachcamp'),
         level: (level) => t('hud.realmPanel.levelShort', { level }),
         join: (who, kind) => t('hud.mapLabel.suffix', { who, kind }),
-      }),
+      };
+    });
+    const badge = overlay.badgeLabel(`badge:${settlement.id}`, {
+      wx: center.x,
+      wy: center.y,
+      name: settlement.name,
+      suffix,
       color: realmColor(settlement, playerId),
     });
 

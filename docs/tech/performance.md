@@ -1165,6 +1165,29 @@ and the atlas worker plus first map frame (260–283 ms at 3.2 s). First content
 download during the intro any more; the showcase sets and the frozen and wasted packs (131 pages, 67 MB) still do, from about
 9 s. `screenPxPerUnit` in the landing's per-frame layout takes 0.45–0.88 s of self time over 20 s.
 
+## Rendering baseline (measured 2026-12-25)
+
+`main` at 23a3bde (art 6e4244b) on the machine of the December baselines above, Edge 1440 × 900, DPR 1, production build. The baseline of
+2026-12-14 (2d31330) was rebuilt and measured again the same day, alternating with `main`.
+
+| Scene | 2d31330 today: drawn/s, GPU ms/s | `main` |
+| --- | ---: | ---: |
+| Settlement idle | 12.2, 293–309 | 12.6–13.4, 305–318 |
+| Settlement drag 10 s | 31.7–33.1, 628–644 | 34.1–36.9, 611–623 |
+| World map idle | 9.8–9.9, 211–215 | 9.8–9.9, 211–215 |
+| World map drag 10 s | 47.2–48.0, 544–552 | 47.3–51.7, 532–559 |
+
+- **No rendering change between the two commits.** Idle GPU ms/s from before this date can't be compared: at 10 to 12 drawn frames a
+  second the GPU sometimes drops to about 40% of its speed (a fixed test shader takes 1.42 instead of 0.57 ms), which doubles the reading.
+  Run a fixed shader beside every idle window and drop the slow ones.
+- **Load, both commits the same day.** Page open to map ready 5.3–7.4 → 2.8–2.9 s. Click to the settlement 4.1–4.8 → 4.8–5.7 s, so
+  both steps together got shorter. The likely reason is that `main` no longer loads all building art before the first map shows, so some
+  of that work now falls into the click; this was not traced.
+- **Texture memory**, estimated: settlement 463 MB (terrain pages 190, building pages 144, render textures 109, other 19), 436 after a
+  pan, world map 426, 82 after 90 s there. The baseline of 2026-12-14 read 678.
+- **Leaks:** none from 44 switches between settlement and world map in 5 minutes (textures, DOM nodes and listeners stable). The JS heap
+  grew from 39.0 to 42.6 MB, as much as in a run that stayed in the settlement.
+
 ## Landing load behind the intro (measured 2026-12-13)
 
 The landing intro plays while the founding-preview map behind it loads its terrain and building pages; the intro exits once
@@ -1284,6 +1307,20 @@ What loads when:
   released: their entries leave the map's textures, then their pages are destroyed (`releaseStaticFamilies`; pages belong to one
   family, so this is exact), and the animation pages no remaining unit needs are destroyed with them.
 - **Not changed.** The docs pages and the showcase read art through the manifests and CSS images, not through these loaders.
+
+## Work around the map: badges and docs tables (measured 2026-12-25)
+
+- **Badges and island names.** `rebuildMarkers` runs on every display frame, drawn or not, because the labels follow the camera. It built
+  the settlement badge's text from five message lookups each time. `BadgeSuffixCache` keeps the text per settlement and rebuilds it when
+  the level, the owner, the beach camp state or the language changes. Islands are culled by the viewport before their fog is looked up.
+  One call in the demo (one settlement, 555 islands; headless Chromium in a cloud sandbox, 6000 calls): settlement 34 → 7 µs, world map
+  72 → 32 µs. The badge's share grows with every settlement on the map.
+- **Docs tables.** Each table on a docs page measured itself, with a style write and a layout read of its own. `docsTableMeasure.ts`
+  measures all tables that need it in one go. Opening the tech tree page (32 tables, same machine, three runs each, medians):
+  219 → 82 layouts, 226 → 94 style recalculations. The page's main-thread time did not change beyond the noise: 1004–1083 → 906–946 ms
+  from the docs hub, but 2195–2269 → 2158–2284 ms in a second set of runs that loaded the page directly.
+- **Checked and left alone.** The intro smoke reads the scene's size from the svg on every step (`IntroSmoke.vue`). Taking it from a
+  `ResizeObserver` instead changed neither layout nor style time: the browser does the same work later in the frame.
 
 ## Possible next steps
 

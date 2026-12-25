@@ -23,3 +23,22 @@ export function settlementBadgeSuffix(
   const kind = isBeachCamp ? text.beachCamp : text.level(settlement.level);
   return text.join(mine ? text.you : settlement.ownerName, kind);
 }
+
+/**
+ * The badge suffixes last built, per settlement. The badges are placed on every display frame and their texts change about never, while
+ * building one looks up and formats several messages. An entry is rebuilt when anything it was built from differs, `locale` included.
+ */
+export class BadgeSuffixCache {
+  private readonly built = new Map<string, { locale: string; mine: boolean; isBeachCamp: boolean; level: number; ownerName: string; suffix: string }>();
+
+  get(settlement: { id: string; level: number; ownerName: string }, mine: boolean, isBeachCamp: boolean, locale: string, text: () => BadgeSuffixText): string {
+    const { id, level, ownerName } = settlement;
+    const last = this.built.get(id);
+    if (last && last.level === level && last.ownerName === ownerName && last.mine === mine && last.isBeachCamp === isBeachCamp && last.locale === locale) {
+      return last.suffix;
+    }
+    const suffix = settlementBadgeSuffix(settlement, mine, isBeachCamp, text());
+    this.built.set(id, { locale, mine, isBeachCamp, level, ownerName, suffix });
+    return suffix;
+  }
+}
