@@ -80,6 +80,9 @@ fire lit, nothing moving). The saga starts only on a click.
 
 - Every beat has a spoken clip in English and German. Beats 1–5 are the skald's voice; the call, "Land! Laaaaand!", is a
   second voice, the lookout. The caption stays "Land!".
+- The English voice clips come from open models that may be used commercially: Kokoro-82M (Apache 2.0, voice `am_michael`) for
+  the skald, Chatterbox Turbo (MIT, with another Kokoro voice as its reference) for the lookout. `scripts/shorts/saga_voice.py`
+  in the 3D_assets repo makes them: it puts each phrase at a fixed second, so a new take keeps the clip's length.
 - The clips of the player's language load before the map tiles, in beat order, also while the sound is off.
 - Each clip starts with its beat, also while the sound is off, so turning the sound on joins the clip at the
   point the beat has reached.
@@ -181,9 +184,6 @@ What a visitor without a settlement sees after "Go to the map": the island previ
     at the lowest (0.25 + 0.75 of the light).
   - Darkening (a full-scene dark layer): 0 to 0.45 by 0.3 s, held to 0.7 s, to 0.1 by 1 s, to 0 by 3.4 s.
   - The prophecy beat's own fire flare, light and arm animations are unchanged; it starts from the end state above.
-- The English voice clips come from open models that may be used commercially: Kokoro-82M (Apache 2.0, voice `am_michael`) for
-  the skald, Chatterbox Turbo (MIT, with another Kokoro voice as its reference) for the lookout. `scripts/shorts/saga_voice.py`
-  in the 3D_assets repo makes them: it puts each phrase at a fixed second, so a new take keeps the clip's length.
 - All code, no loaded assets except the voice clips (`src/frontend/src/intro/audio/{en,de}/<n>-<beat>.mp3`):
   scenes are inline SVG in the components, animated with CSS (transform and opacity only, so it stays smooth
   while the map loads).
