@@ -981,6 +981,132 @@ Next on the list, each 2–11 %:
 Raw summaries, `results.json` and the `pg_stat_statements` tables are in `C:\Users\user\bjarnoy-bench\results\`
 (`mainline-u*`) on the desktop.
 
+## Server profile under load (measured 2026-12-25)
+
+`main` at `23a3bde` against the build of the previous baseline (`e8ad783`), server only, plus a CPU profile, connection setting A/B
+runs, runs with marching armies and a code review. No code was changed for it.
+
+**Not comparable with the 12-14 table above.** This ran in a cloud sandbox (4 vCPU Xeon 2.1 GHz, 15.7 GB, Postgres 18 in Docker,
+no browser), so the old build was measured again on the same machine. API, Postgres and load generator share the four cores.
+
+```
+node scripts/load-bench/run.mjs --users N --new-worlds 1 --order-every 20 --bursts 1 --burst 10 \
+  --phase-seconds 60 --setup-concurrency 16 --no-browser
+```
+
+### Results
+
+| Players (ready) | Build | All routes p50 / p95 (players phase) | Steady orders p50 / p95 | Orders within 1 s | Burst: first to last response | Machine CPU mean (players / burst) | Timeouts (30 s) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 (95) | 12-14 | 43 ms / 4.5 s | 24 ms / 2.1 s | 93 % | 9.5 s | 26 % / 49 % | 0 |
+| 100 (95) | `main` | 58 ms / 5.1 s | 25 ms / 3.6 s | 90 % | 10.4 s | 29 % / 51 % | 0 |
+| 300 (285) | 12-14 | 2.1 s / 11.9 s | 44 ms / 12.5 s | 63 % | 24.6 s | 66 % / 85 % | 0 |
+| 300 (286) | `main` | 2.0 s / 12.4 s | 43 ms / 13.0 s | 63 % | 25.3 s | 67 % / 86 % | 0 |
+| 1000 (948) | `main` | 15.0 s / 28.3 s | 21.5 s / 28.0 s | 0 % | 5,595 of 9,480 orders timed out | 96 % / 98 % | 21,015 |
+
+- **No regression and no gain since 12-14.** One run per cell, so single-digit percentages mean nothing. The old build was not
+  run at 1000 players, where `main` has no CPU left.
+- **No 5xx in any run.**
+- **Most of the latency is the connect storm.** All players connect at once, every stream starts with a `resync`, and a `resync`
+  refetches 20 routes. At 300 players about 1,400 queries wait for the 30 pool connections for about 20 s. A server restart
+  or deploy does the same to real clients: the client's reconnect was not measured here, but it gets the same `resync`.
+- When nothing happens the server is idle (recovery p50 4 ms at 1000 players).
+
+### Queries per request
+
+One request at a time, 20 players, no other load (`DISCARD ALL` not counted; a few scheduler queries are in the numbers):
+
+| Route | Queries | p50 |
+| --- | ---: | ---: |
+| `/worlds/{id}/renown` | 14.6 | 16 ms |
+| `/worlds/{id}/own-build-orders` | 14.5 | 18 ms |
+| `/worlds/{id}/armies` (no army in the field) | 13.6 | 25 ms |
+| `/settlements/{id}` | 13.3 | 21 ms |
+| `/worlds/{id}/settlements` | 12.3 | 22 ms |
+| `/worlds/{id}/rival-buildings` | 10.8 | 12 ms |
+| `/worlds/{id}/claim-holders` | 10.7 | 18 ms |
+| `/worlds/{id}/camps` | 10.2 | 13 ms |
+| `/worlds/{id}/fog-chunks` / `fog-overview` | 8.2 / 7.0 | 11 ms |
+| trade board / mine / shipments | 5.2 / 3.3 / 3.2 | 5–9 ms |
+| the other seven | 1.0–1.4 | 2–4 ms |
+
+**One `resync` is 135 queries per player.** Single queries are fast (0.02–0.9 ms); their number is the load. Two things
+repeat most:
+
+- `ExploredAreaService.GetAsync` (world row, viewer, guild, settlements with buildings, armies, realms) runs again in each of
+  the fog, settlements, rival buildings, camps, claim holders and armies reads.
+- The whole world row is read about once per request (48,000 reads in one 300 player run).
+
+### Connection settings, A/B
+
+300 players, 40 s phases, same database, the API restarted per run:
+
+| Connection string extra | All routes p50 (players) | Burst: first to last | Settle phase | Postgres CPU (players / burst, % of a core) | Postgres memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| none | 3.5 s | 22.3 s | 48 s | 127 / 143 | 207 MB |
+| none, repeated at the end | 3.3 s | 22.2 s | 52 s | 132 / 135 | 249 MB |
+| `No Reset On Close=true` | 3.6 s | 21.1 s | 48 s | 131 / 130 | 225 MB |
+| `Max Auto Prepare=200` | 2.5 s | 16.7 s | 36 s | 87 / 87 | 417 MB |
+| both | 2.0 s | 16.5 s | 31 s | 72 / 83 | 393 MB |
+
+Nothing is prepared today, so Postgres parses and plans every query again. With automatic preparation the burst finishes about 25 %
+sooner and Postgres uses 35–45 % less CPU, for about 200 MB more Postgres memory (30 connections). `DISCARD ALL` looks bad in
+`pg_stat_statements` (up to 10 % of the time), but removing it alone gains nothing measurable.
+
+### Marching armies
+
+The load bench never sends an army, so none of the earlier baselines covers this. About 100 players, armies on long marches:
+
+| Armies in the field in the world | `GET /worlds/{id}/armies` p50, one at a time |
+| ---: | ---: |
+| 0 | 19 ms |
+| 198 | 89 ms |
+| 489 | 180 ms |
+
+- Dispatching took 337 ms p50 (673 ms p95) with 8 orders at a time.
+- During the dispatches the most expensive query was `SELECT "UtgardWalls"` of every wasted island: 7–9 ms, run for every dispatch
+  attempt, 14.1 s of Postgres time for 291 armies (about 1,200 more attempts were refused). The second was the read of every travelling army of the world.
+
+### Generation version 3
+
+New worlds still default to version 2. 100 players on a radius 4000 world of each version, one army each:
+
+- World creation 205 s (v3) and 244 s (v2), one run each. The v3 run also had the start-up work described below on top.
+- The first `/tiles` windows are slower on v3: 171 ms p50 and 2.4 s max, against 89 ms and 199 ms. The water of an island is computed
+  on its first touch.
+- After that the reads are within a few milliseconds of each other.
+
+### Findings, by expected effect
+
+1. **No prepared statements** (`DatabaseServiceCollectionExtensions.WithDefaultPoolSize`). See the A/B table. A default in the
+   connection string, next to the pool size.
+2. **135 queries per `resync`, sent by everyone at once.** Share the explored area and the world row between requests (short cache,
+   dropped by the same events that nudge the client), and spread the clients' first refetch after a reconnect over a few seconds.
+3. **Army cost grows with players × armies.** Settling one army loads every travelling army of the world with its units, tracked
+   (`FieldBattleService.TryResolveAsync`), and an armies read settles each own army. `ForeignArmyService.GetAsync` then loads all of them
+   again and filters by sight in memory. Limit both to the area of the route or of the sight.
+4. **Utgard walls read whole-world per dispatch** (`WorldPalisades.TimelineAsync`). It ignores the `area` it is given for this query.
+   The walls hardly ever change: cache them per world.
+5. **Peak plans are computed again after every restart.** The due schedulers' first scan resolves the claims of every settled island,
+   and each one needs its mountain peak plan (about 120 ms per island shape on this machine, 82 % of the API's CPU in that phase). With
+   seven worlds and about 1,600 settled islands one core was busy for more than three minutes after the start. One 300 player world
+   (about 235 settled islands) should take around 30 s (calculated, not measured). Several samplers per world (claim ground, map, water
+   locator) each keep their own plans. Share one sampler's plans, or store them.
+6. **Reads that settle race each other.** `GET`s settle a settlement but do not enter `SettlementWriteGate`. When orders come due, parallel
+   reads insert the same building and all but one fail on `IX_placed_buildings_SettlementId_Q_R` and run again: about 10 per A/B run and
+   655 in the profiled, slower run. In the 300 player sweep 4 `GET /settlements/{id}` answered 409.
+7. **Report lists have no limit.** The battle, camp, army and field report lists load the player's whole history with all lines, sort it in
+   memory and are all refetched on every report. Not measured: the bench has no reports. The cost grows for as long as a world runs.
+8. **Admin world list** (`WorldService.GetSpawnCapacityAsync`). Still a whole-world read for every world: 238 ms p50 with 2 worlds, 2.1 s with 6.
+   It is 5–11 % of the Postgres time here only because the bench polls it during setup; the admin page polls it only while a world is
+   being created. Low priority.
+9. **Version 3: one global lock per hex lookup** (`IslandWaterSource.GetOrAdd`). 8 % of the profile samples wait on it while eight players at a time loaded
+   tiles and dispatched armies. A lock-free read before the lock is enough. Only matters once version 3 is the default.
+
+From the code review only, not measured: `SightScanner` and `ArmyDueSource` rescan the whole world for one owner's change;
+`PlayerRealms.ResolveIslandPartsAsync` lets parallel readers resolve the same island at the same time; `FoundAsync` loads and tracks
+the whole island row, rivers and bogs included.
+
 ## Intro smoke (measured 2026-12-12)
 
 The landing intro's smoke columns were a flat colour masked by the rising fog texture, masked again by the swaying
