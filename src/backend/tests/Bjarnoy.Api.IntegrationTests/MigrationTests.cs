@@ -491,7 +491,7 @@ public sealed class MigrationTests
         }
     }
 
-    /// <summary>An army already marching when the route-box migration runs gets the box around its stored route; one without a route keeps 0.</summary>
+    /// <summary>An army already marching when the route-box migration runs gets the box around its stored route; one without a route keeps the column default, a box around everything.</summary>
     [Fact]
     public async Task The_army_route_box_migration_fills_the_box_of_armies_already_marching()
     {
@@ -529,7 +529,7 @@ public sealed class MigrationTests
                 (int, int, int, int) BoxOf(Guid id) => (armies[id].RouteQMin, armies[id].RouteQMax, armies[id].RouteRMin, armies[id].RouteRMax);
 
                 Assert.Equal((-3, 5, -12, 10), BoxOf(marching));
-                Assert.Equal((0, 0, 0, 0), BoxOf(atHome));
+                Assert.Equal((int.MinValue, int.MaxValue, int.MinValue, int.MaxValue), BoxOf(atHome));
             }
         }
         finally

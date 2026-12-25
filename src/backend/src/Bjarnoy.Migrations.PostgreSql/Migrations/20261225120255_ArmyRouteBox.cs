@@ -10,33 +10,35 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // The default is a box around everything: an army inserted by a server that does not know these columns yet
+            // (still running while this migration ran) is never left out of a read. This version always writes the real box.
             migrationBuilder.AddColumn<int>(
                 name: "RouteQMax",
                 table: "armies",
                 type: "integer",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: int.MaxValue);
 
             migrationBuilder.AddColumn<int>(
                 name: "RouteQMin",
                 table: "armies",
                 type: "integer",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: int.MinValue);
 
             migrationBuilder.AddColumn<int>(
                 name: "RouteRMax",
                 table: "armies",
                 type: "integer",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: int.MaxValue);
 
             migrationBuilder.AddColumn<int>(
                 name: "RouteRMin",
                 table: "armies",
                 type: "integer",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: int.MinValue);
 
             // Armies already marching: the box around their stored routes ("q,r q,r ...", HexListConverter).
             migrationBuilder.Sql(
