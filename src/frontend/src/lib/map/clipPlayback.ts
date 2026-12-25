@@ -123,8 +123,12 @@ export function sharedClockPlayback(
  */
 function clockRemainderMs(clip: ClipTiming, clockMs: number): number {
   const stepMs = 1000 / clip.fps;
-  const steps = clockMs / stepMs;
-  return Math.max(0, steps - Math.floor(steps + 1e-6)) * stepMs;
+  return Math.max(0, clockMs / stepMs - wholeStepsAt(clip, clockMs)) * stepMs;
+}
+
+/** The whole frame-steps in `ms`, with the tolerance of `clipFrameIndex`. */
+function wholeStepsAt(clip: ClipTiming, ms: number): number {
+  return Math.floor(ms / (1000 / clip.fps) + 1e-6);
 }
 
 /**
@@ -207,7 +211,8 @@ export function actionFrameIndex(clip: ClipTiming, schedule: ActionSchedule, ela
 
 /**
  * `advanceClipFrame` for an action loop on its `schedule`: adds `deltaMs` and returns the frame now due if it changed. A held loop
- * (`held`, e.g. the building stands outside its realm) does not advance and shows frame 0.
+ * (`held`, e.g. the building stands outside its realm) stays on its frame-step and shows frame 0; only the sub-frame remainder runs on, so
+ * a released loop still changes its frame with the others (`clockRemainderMs`).
  */
 export function advanceActionFrame(
   clip: ClipTiming,
@@ -216,7 +221,9 @@ export function advanceActionFrame(
   deltaMs: number,
   held: boolean,
 ): number | undefined {
-  if (!held) state.playedMs += deltaMs;
+  const heldSteps = wholeStepsAt(clip, state.playedMs);
+  state.playedMs += deltaMs;
+  if (held) state.playedMs -= (wholeStepsAt(clip, state.playedMs) - heldSteps) * (1000 / clip.fps);
   const frame = held ? 0 : actionFrameIndex(clip, schedule, state.playedMs);
   if (frame === state.frame) return undefined;
   state.frame = frame;

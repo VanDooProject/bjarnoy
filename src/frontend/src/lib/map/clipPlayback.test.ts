@@ -281,4 +281,29 @@ describe('clips spawned at different times', () => {
     }
     expect(treeSteps).toBe(300);
   });
+
+  it('keeps a held action loop in step, on the frame it was held at', () => {
+    for (const heldSteps of [1, 2, 7]) {
+      let clock = 5 * STEP_MS;
+      const trees = sharedClockPlayback(sway, clock);
+      const action = actionStart(felling, schedule, 0.2, clock);
+      const heldAt = Math.floor(action.playedMs / (1000 / 6) + 1e-6);
+      for (let i = 0; i < heldSteps; i++) {
+        clock += STEP_MS;
+        advanceClipFrame(sway, trees, STEP_MS);
+        advanceActionFrame(felling, schedule, action, STEP_MS, true);
+        expect(Math.floor(action.playedMs / (1000 / 6) + 1e-6)).toBe(heldAt);
+      }
+      let actionSteps = 0;
+      for (let i = 0; i < 100; i++) {
+        const moved = advanceClipFrame(sway, trees, STEP_MS) !== undefined;
+        // The first frame after the hold replaces the idle frame 0, whatever the step.
+        if (advanceActionFrame(felling, schedule, action, STEP_MS, false) !== undefined && i > 0) {
+          actionSteps++;
+          expect(moved).toBe(true);
+        }
+      }
+      expect(actionSteps).toBeGreaterThan(20);
+    }
+  });
 });
