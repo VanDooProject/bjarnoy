@@ -475,6 +475,29 @@ Npgsql/ASP.NET counters (`dotnet-counters`):
   #1019's per-settlement write gate, the burst finishes in 12.7 s with 3 errors. On `main` the pool (100) plus the push
   listener and sender also exceed Postgres's default `max_connections` (100), which shows as `53300: sorry, too many clients`.
 
+## Rendering baseline, 2026-12-25
+
+`main` at 23a3bde (art 6e4244b) on the machine of the baselines below, Edge 1440 × 900, DPR 1, production build. The baseline of
+2026-12-14 (2d31330) was rebuilt and measured again the same day, alternating with `main`.
+
+| Scene | 2d31330 today: drawn/s, GPU ms/s | `main` |
+| --- | ---: | ---: |
+| Settlement idle | 12.2, 293–309 | 12.6–13.4, 305–318 |
+| Settlement drag 10 s | 31.7–33.1, 628–644 | 34.1–36.9, 611–623 |
+| World map idle | 9.8–9.9, 211–215 | 9.8–9.9, 211–215 |
+| World map drag 10 s | 47.2–48.0, 544–552 | 47.3–51.7, 532–559 |
+
+- **No rendering change between the two commits.** Idle GPU ms/s from before this date can't be compared: at 10 to 12 drawn frames a
+  second the GPU sometimes drops to about 40% of its speed (a fixed test shader takes 1.42 instead of 0.57 ms), which doubles the reading.
+  Run a fixed shader beside every idle window and drop the slow ones.
+- **Load, both commits the same day.** Page open to map ready 5.3–7.4 → 2.8–2.9 s. Click to the settlement 4.1–4.8 → 4.8–5.7 s, so
+  both steps together got shorter. The likely reason is that `main` no longer loads all building art before the first map shows, so some
+  of that work now falls into the click; this was not traced.
+- **Texture memory**, estimated: settlement 463 MB (terrain pages 190, building pages 144, render textures 109, other 19), 436 after a
+  pan, world map 426, 82 after 90 s there. The baseline of 2026-12-14 read 678.
+- **Leaks:** none from 44 switches between settlement and world map in 5 minutes (textures, DOM nodes and listeners stable). The JS heap
+  grew from 39.0 to 42.6 MB, as much as in a run that stayed in the settlement.
+
 ## Rendering baseline (measured 2026-11-26)
 
 One machine, four framings, one set of numbers to compare later changes
